@@ -11,6 +11,7 @@ const TABLES = [
   "payments",
   "payment_allocations",
   "payment_reports",
+  "invoice_links",
 ];
 
 type Tx = Prisma.TransactionClient;
@@ -57,13 +58,13 @@ describe.skipIf(!dbTestsEnabled)("invoice database protections", () => {
       const rls = await tx.$queryRaw<{ relname: string; relrowsecurity: boolean }[]>`
         select relname, relrowsecurity from pg_class
         where relname in ('invoice_settings', 'invoice_counters', 'invoices', 'invoice_lines',
-                          'payments', 'payment_allocations', 'payment_reports')`;
+                          'payments', 'payment_allocations', 'payment_reports', 'invoice_links')`;
       expect(rls.map((r) => r.relname).sort()).toEqual([...TABLES].sort());
       for (const row of rls) expect(row.relrowsecurity, row.relname).toBe(true);
     });
   });
 
-  it("gives the public roles no access, and gives the portal role nothing yet", async () => {
+  it("gives the public roles no table access, and the portal role no table-wide access (its column grants are frozen in portal-role.db.test.ts)", async () => {
     await withRollback(async (tx) => {
       const roles = await tx.$queryRaw<{ rolname: string }[]>`
         select rolname from pg_roles where rolname in ('anon', 'authenticated', 'ace_portal')`;
@@ -80,6 +81,84 @@ describe.skipIf(!dbTestsEnabled)("invoice database protections", () => {
       const [col] = await tx.$queryRaw<{ allowed: boolean }[]>`
         select has_column_privilege('ace_portal', 'customers', 'billingTiming', 'select') as allowed`;
       expect(col?.allowed).toBe(false);
+    });
+  });
+
+  it("gives the portal role exactly the invoice columns it needs, and never the hidden ones", async () => {
+    await withRollback(async (tx) => {
+      const can = async (table: string, column: string, privilege: string) => {
+        const [row] = await tx.$queryRaw<{ allowed: boolean }[]>`
+          select has_column_privilege('ace_portal', ${table}, ${column}, ${privilege}) as allowed`;
+        return row?.allowed === true;
+      };
+      for (const [table, column] of [
+        ["invoices", "bankSnapshot"],
+        ["invoices", "totalCents"],
+        ["invoices", "recipientName"],
+        ["invoice_lines", "description"],
+        ["payments", "amountCents"],
+        ["payments", "voidedAt"],
+        ["payment_allocations", "amountCents"],
+        ["payment_reports", "status"],
+        ["invoice_links", "tokenHash"],
+        ["invoice_settings", "alertEmail"],
+      ] as const) {
+        expect(await can(table, column, "select"), `select ${table}.${column}`).toBe(true);
+      }
+      for (const [table, column] of [
+        ["invoices", "contentHash"],
+        ["invoices", "voidReason"],
+        ["invoices", "issuedById"],
+        ["invoices", "emailStatus"],
+        ["payments", "reference"],
+        ["payments", "note"],
+        ["payments", "voidReason"],
+        ["payment_reports", "reference"],
+        ["invoice_links", "createdById"],
+        ["invoice_settings", "bankName"],
+        ["invoice_settings", "accountNumber"],
+        ["invoice_counters", "lastSeq"],
+        ["contacts", "whatsappOk"],
+      ] as const) {
+        expect(await can(table, column, "select"), `select ${table}.${column}`).toBe(false);
+      }
+      // The portal can write only a new payment report and the two link view times; never an invoice or a payment.
+      for (const [table, column] of [
+        ["invoices", "totalCents"],
+        ["invoices", "status"],
+        ["invoice_lines", "amountCents"],
+        ["payments", "amountCents"],
+        ["payment_allocations", "amountCents"],
+        ["invoice_settings", "alertEmail"],
+      ] as const) {
+        for (const p of ["update", "insert"]) {
+          expect(await can(table, column, p), `${p} ${table}.${column}`).toBe(false);
+        }
+      }
+      expect(await can("payment_reports", "paidOn", "insert")).toBe(true);
+      expect(await can("payment_reports", "resolvedAt", "insert")).toBe(false);
+      expect(await can("payment_reports", "status", "update")).toBe(false);
+      expect(await can("invoice_links", "firstViewedAt", "update")).toBe(true);
+      expect(await can("invoice_links", "expiresAt", "update")).toBe(false);
+    });
+  });
+
+  it("allows only one waiting payment report per invoice, and no report dated before 2000", async () => {
+    await withRollback(async (tx) => {
+      const indexes = await tx.$queryRaw<{ indexdef: string }[]>`
+        select indexdef from pg_indexes where indexname = 'payment_reports_one_waiting_per_invoice'`;
+      expect(indexes).toHaveLength(1);
+      expect(indexes[0]?.indexdef).toMatch(/UNIQUE/);
+      expect(indexes[0]?.indexdef).toMatch(/WAITING/);
+      const checks = await tx.$queryRaw<{ conname: string }[]>`
+        select conname from pg_constraint
+        where conname in ('payment_reports_paid_on_sane', 'invoice_links_expires_after_created',
+                          'invoice_settings_alert_email_form')`;
+      expect(checks.map((c) => c.conname).sort()).toEqual([
+        "invoice_links_expires_after_created",
+        "invoice_settings_alert_email_form",
+        "payment_reports_paid_on_sane",
+      ]);
     });
   });
 
