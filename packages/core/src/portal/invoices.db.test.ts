@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DomainError } from "../customers/access";
 import { formatCustomerNumber } from "../customers/number";
-import { makeIssuedInvoice, makePayment } from "../invoices/test-helpers";
+import { makeBillingCustomer, makeIssuedInvoice, makePayment, tag } from "../invoices/test-helpers";
 import { formatInvoiceReference } from "../invoices/reference";
 import { addDays, fromDateString, todaySA } from "../quotes/reference";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
@@ -11,7 +11,7 @@ import {
   listPortalInvoices,
   listPortalStatementCustomers,
 } from "./invoices";
-import { asPortal, makeClient, scopeOf } from "./test-helpers";
+import { addPortalContact, asPortal, makeClient, scopeOf } from "./test-helpers";
 
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 
@@ -79,6 +79,20 @@ async function draftFor(tx: Tx, customerId: string): Promise<string> {
     select: { id: true },
   });
   return inv.id;
+}
+
+/**
+ * An issued invoice of another (made-up) customer, issued a moment from now so it is the newest in the database:
+ * the portal statement takes ACE's bank and business details from the newest issued invoice.
+ */
+async function newestElsewhere(tx: Tx, snapshot: unknown, secondsAhead = 60): Promise<void> {
+  const other = await makeBillingCustomer(tx);
+  const id = await issued(tx, { customerId: other.customerId, dueDate: future() }, snapshot);
+  await tx.invoice.update({
+    where: { id },
+    data: { issuedAt: new Date(Date.now() + secondsAhead * 1000) },
+    select: { id: true },
+  });
 }
 
 async function refOf(tx: Tx, id: string): Promise<string> {
@@ -280,6 +294,16 @@ describe.skipIf(!dbTestsEnabled)("portal invoices, run as ace_portal", () => {
         expect(paidDoc?.doc.status).toBe("PAID");
         expect(paidDoc?.doc.showPayment).toBe(false);
         expect(paidDoc?.canReport).toBe(false);
+        // Paid in full only by a payment that was later voided: nothing counts as paid, all of it is owed.
+        const voidedDoc = await getPortalInvoice(tx, scope, voidedPayment);
+        expect(voidedDoc?.doc).toMatchObject({
+          status: "UNPAID",
+          totalLabel: "R200.00",
+          paidLabel: null,
+          balanceLabel: null,
+          showPayment: true,
+        });
+        expect(voidedDoc?.canReport).toBe(true);
         expect(JSON.stringify([list, one, paidDoc])).not.toContain(PAYMENT_REF);
         expect(JSON.stringify([list, one])).not.toContain("ZZ-CLIENT-REF");
       });
@@ -391,6 +415,7 @@ describe.skipIf(!dbTestsEnabled)("portal statements, run as ace_portal", () => {
       const complexRef = await refOf(tx, forComplex);
       const voidRef = await refOf(tx, voided);
       const period = { from: addDays(todaySA(), -60), to: todaySA() };
+      await newestElsewhere(tx, FROZEN);
 
       await asPortal(tx, async () => {
         const agencyScope = await scopeOf(tx, agency.email);
@@ -449,6 +474,136 @@ describe.skipIf(!dbTestsEnabled)("portal statements, run as ace_portal", () => {
         expect(doc.outstanding.map((o) => o.reference).sort()).toEqual([ownRef, complexRef].sort());
         expect(JSON.stringify(statement)).not.toContain(PAYMENT_REF);
         expect(JSON.stringify(statement)).not.toContain("R990.00");
+      });
+    });
+  });
+
+  it("shows ACE's current details from the newest issued invoice of anyone, with the customer's own reference", async () => {
+    await withRollback(async (tx) => {
+      const c = await makeClient(tx);
+      const OLD = {
+        ...FROZEN,
+        bank: { ...FROZEN.bank, bankName: "ZZ Old Bank", accountNumber: "2222222222" },
+      };
+      const NEW = {
+        ...FROZEN,
+        bank: { ...FROZEN.bank, bankName: "ZZ New Bank", accountNumber: "3333333333" },
+        business: { ...FROZEN.business, tradingName: "ZZ New Trading" },
+        paymentReference: "C-8888",
+      };
+      await issued(
+        tx,
+        { customerId: c.customerId, dueDate: future(), issuedOn: addDays(todaySA(), -10) },
+        OLD,
+      );
+      await newestElsewhere(tx, NEW, 60);
+      // An even newer invoice with a broken copy is skipped, not used and not fatal.
+      await newestElsewhere(tx, { broken: true }, 120);
+      const number = formatCustomerNumber(
+        (
+          await tx.customer.findUniqueOrThrow({
+            where: { id: c.customerId },
+            select: { number: true },
+          })
+        ).number,
+      );
+
+      await asPortal(tx, async () => {
+        const scope = await scopeOf(tx, c.email);
+        const statement = await getPortalStatement(tx, scope, c.customerId, {
+          from: addDays(todaySA(), -30),
+          to: todaySA(),
+        });
+        expect(statement?.doc.bank).toEqual(NEW.bank);
+        expect(statement?.doc.business.tradingName).toBe("ZZ New Trading");
+        expect(statement?.doc.paymentReference).toBe(number);
+        const text = JSON.stringify(statement);
+        expect(text).not.toContain("ZZ Old Bank");
+        expect(text).not.toContain("C-8888");
+      });
+    });
+  });
+});
+
+describe.skipIf(!dbTestsEnabled)("portal invoices when a complex moves to another agency", () => {
+  it("the old agency keeps what it paid for, the new agency never sees it, the trustee sees all", async () => {
+    await withRollback(async (tx) => {
+      const a = await makeClient(tx);
+      const d = await makeClient(tx);
+      const complex = await makeClient(tx, { managedById: a.customerId });
+      const both = `${tag()}.both@example.com`;
+      await addPortalContact(tx, a.customerId, { email: both });
+      await addPortalContact(tx, d.customerId, { email: both });
+
+      const paidByA = await issued(tx, {
+        customerId: complex.customerId,
+        billToCustomerId: a.customerId,
+        dueDate: future(),
+      });
+      const selfBilled = await issued(tx, { customerId: complex.customerId, dueDate: future() });
+
+      const visible = async (email: string) => {
+        const scope = await scopeOf(tx, email);
+        const list = await listPortalInvoices(tx, scope);
+        return {
+          scope,
+          rows: new Map(list.groups.flatMap((g) => g.invoices).map((i) => [i.id, i])),
+          groups: list.groups,
+        };
+      };
+
+      // Before the move: A sees both complex invoices (pays one), D sees nothing of the complex.
+      await asPortal(tx, async () => {
+        const seenByA = await visible(a.email);
+        expect([...seenByA.rows.keys()].sort()).toEqual([paidByA, selfBilled].sort());
+        expect(seenByA.rows.get(paidByA)?.canReport).toBe(true);
+        expect(seenByA.rows.get(selfBilled)?.canReport).toBe(false);
+        const seenByD = await visible(d.email);
+        expect(seenByD.rows.size).toBe(0);
+      });
+
+      await tx.customer.update({
+        where: { id: complex.customerId },
+        data: { managedById: d.customerId },
+        select: { id: true },
+      });
+      const paidByD = await issued(tx, {
+        customerId: complex.customerId,
+        billToCustomerId: d.customerId,
+        dueDate: future(),
+      });
+
+      await asPortal(tx, async () => {
+        // A still sees, and may report on, the invoice it pays; nothing else of the complex.
+        const seenByA = await visible(a.email);
+        expect([...seenByA.rows.keys()]).toEqual([paidByA]);
+        expect(seenByA.rows.get(paidByA)?.canReport).toBe(true);
+        expect(seenByA.groups.find((g) => g.customerId === complex.customerId)?.managed).toBe(true);
+        expect((await getPortalInvoice(tx, seenByA.scope, paidByA))?.canReport).toBe(true);
+        expect(await getPortalInvoice(tx, seenByA.scope, selfBilled)).toBeNull();
+        expect(await getPortalInvoice(tx, seenByA.scope, paidByD)).toBeNull();
+
+        // D sees the complex's own and D-billed invoices, never the old one A paid for.
+        const seenByD = await visible(d.email);
+        expect([...seenByD.rows.keys()].sort()).toEqual([selfBilled, paidByD].sort());
+        expect(seenByD.rows.get(paidByD)?.canReport).toBe(true);
+        expect(await getPortalInvoice(tx, seenByD.scope, paidByA)).toBeNull();
+
+        // The trustee sees every invoice of their complex, and reports only on what the complex pays.
+        const seenByTrustee = await visible(complex.email);
+        expect([...seenByTrustee.rows.keys()].sort()).toEqual(
+          [paidByA, selfBilled, paidByD].sort(),
+        );
+        expect(seenByTrustee.rows.get(selfBilled)?.canReport).toBe(true);
+        expect(seenByTrustee.rows.get(paidByA)?.canReport).toBe(false);
+        expect(seenByTrustee.rows.get(paidByD)?.canReport).toBe(false);
+
+        // Someone at both agencies sees all three and pays two of them.
+        const seenByBoth = await visible(both);
+        expect([...seenByBoth.rows.keys()].sort()).toEqual([paidByA, selfBilled, paidByD].sort());
+        expect(seenByBoth.rows.get(paidByA)?.canReport).toBe(true);
+        expect(seenByBoth.rows.get(paidByD)?.canReport).toBe(true);
+        expect(seenByBoth.rows.get(selfBilled)?.canReport).toBe(false);
       });
     });
   });

@@ -29,6 +29,28 @@ export const PORTAL_INVOICES_PER_PAGE = 50;
 
 const isUuid = (value: string) => z.uuid().safeParse(value).success;
 
+/**
+ * Which issued or void invoices the person sees, as a WHERE clause:
+ * - the work was for one of their own customers; or
+ * - one of their own customers pays it (the payer always sees what it pays, even after a complex it billed
+ *   for has moved to another agency); or
+ * - the work was for a complex they see through its agency AND the bill-to is in their scope (so when a
+ *   complex moves from agency A to agency D, D's people do not see the old invoices billed to A).
+ */
+export function portalInvoiceVisibility(scope: PortalScope): Prisma.InvoiceWhereInput {
+  return {
+    status: { in: [...PORTAL_INVOICE_STATUSES] },
+    OR: [
+      { customerId: { in: [...scope.ownCustomerIds] } },
+      { billToCustomerId: { in: [...scope.ownCustomerIds] } },
+      {
+        customerId: { in: [...scope.managedCustomerIds] },
+        billToCustomerId: { in: [...scope.customerIds] },
+      },
+    ],
+  };
+}
+
 /** "Paying party": the person has a contact of their own at the invoice's bill-to customer. */
 const paysFor = (scope: PortalScope, billToCustomerId: string): boolean =>
   scope.contacts.some((c) => c.customerId === billToCustomerId);
@@ -66,7 +88,8 @@ export type PortalInvoiceRow = {
   paidCents: number;
   /** What is still owed; 0 on a paid or void invoice. */
   balanceCents: number;
-  dueOn: string;
+  /** YYYY-MM-DD. The database requires it on an issued or void invoice; null only if it were ever missing. */
+  dueOn: string | null;
   status: PortalInvoiceStatus;
   /** The person is the paying party and the invoice is issued with money still owed. */
   canReport: boolean;
@@ -77,7 +100,10 @@ export type PortalInvoiceRow = {
 export type PortalInvoiceGroup = {
   customerId: string;
   customerName: string;
-  /** True for a complex seen through its managing agency. */
+  /**
+   * True when the customer is not one of the person's own: a complex seen through its managing agency, or a
+   * complex that has since moved away whose old invoices the person's customer paid for.
+   */
   managed: boolean;
   invoices: PortalInvoiceRow[];
 };
@@ -85,7 +111,7 @@ export type PortalInvoiceGroup = {
 export type PortalInvoiceList = { groups: PortalInvoiceGroup[]; hasMore: boolean };
 
 /**
- * The invoices of every customer in the scope (own and managed complexes), newest first, 50 a page, grouped
+ * The invoices the person may see (see portalInvoiceVisibility), newest first, 50 a page, grouped
  * by the customer the work was for (own customers first, then complexes, each by name). Paid, part paid and
  * overdue come from the same money rules as the staff screens: allocations of payments that are not voided.
  */
@@ -98,10 +124,7 @@ export async function listPortalInvoices(
   const page = Number.isFinite(asked) && asked >= 1 ? Math.min(asked, 10_000) : 1;
   const today = todaySA(opts.now ?? new Date());
   const rows = await store.invoice.findMany({
-    where: {
-      customerId: { in: [...scope.customerIds] },
-      status: { in: [...PORTAL_INVOICE_STATUSES] },
-    },
+    where: portalInvoiceVisibility(scope),
     orderBy: [{ issuedAt: "desc" }, { numberYear: "desc" }, { numberSeq: "desc" }, { id: "desc" }],
     skip: (page - 1) * PORTAL_INVOICES_PER_PAGE,
     take: PORTAL_INVOICES_PER_PAGE + 1,
@@ -117,15 +140,18 @@ export async function listPortalInvoices(
       issuedAt: true,
       dueDate: true,
       totalCents: true,
+      lines: { select: { amountCents: true } },
     },
   });
   const hasMore = rows.length > PORTAL_INVOICES_PER_PAGE;
   const shown = rows.slice(0, PORTAL_INVOICES_PER_PAGE);
   if (shown.length === 0) return { groups: [], hasMore: false };
 
+  // The names of the customers the visible invoices were for (a complex that has moved to another agency is
+  // named on the invoices its old agency paid for, so this goes by the visible rows, not the scope).
   const customerIds = [...new Set(shown.map((r) => r.customerId))];
   const customers = await store.customer.findMany({
-    where: { id: { in: customerIds.filter((id) => scope.customerIds.includes(id)) } },
+    where: { id: { in: customerIds } },
     select: { id: true, displayName: true },
   });
   const allocated = await allocatedByInvoice(
@@ -143,24 +169,23 @@ export async function listPortalInvoices(
   const waitingIds = new Set(waiting.map((w) => w.invoiceId));
   const askableIds = new Set(askable.map((r) => r.id));
 
-  const managed = new Set(scope.managedCustomerIds);
+  const own = new Set(scope.ownCustomerIds);
   const groups = new Map<string, PortalInvoiceGroup>();
   for (const c of customers) {
     groups.set(c.id, {
       customerId: c.id,
       customerName: c.displayName,
-      managed: managed.has(c.id),
+      managed: !own.has(c.id),
       invoices: [],
     });
   }
   for (const r of shown) {
     const group = groups.get(r.customerId);
     if (!group) continue;
-    const totalCents = r.totalCents ?? 0;
+    const totalCents = r.totalCents ?? sumLineCents(r.lines);
     const paidCents = allocated.get(r.id) ?? 0;
     const status = portalStatus(r, totalCents, paidCents, today);
     const balanceCents = status === "VOID" ? 0 : Math.max(0, totalCents - paidCents);
-    const issuedOn = r.issuedAt ? todaySA(r.issuedAt) : today;
     const month = monthOf(r.serviceMonth);
     group.invoices.push({
       id: r.id,
@@ -170,7 +195,7 @@ export async function listPortalInvoices(
       totalCents,
       paidCents,
       balanceCents,
-      dueOn: r.dueDate ? toDateString(r.dueDate) : issuedOn,
+      dueOn: r.dueDate ? toDateString(r.dueDate) : null,
       status,
       canReport: askableIds.has(r.id) && balanceCents > 0,
       reportWaiting: waitingIds.has(r.id),
@@ -281,7 +306,7 @@ export type PortalInvoiceView = {
   pdfName: string;
 };
 
-/** One invoice, if its customer is in the scope and it is issued or void. Anything else is null (not found). */
+/** One invoice, if the person may see it (portalInvoiceVisibility). Anything else is null (not found). */
 export async function getPortalInvoice(
   store: PortalStore,
   scope: PortalScope,
@@ -291,7 +316,7 @@ export async function getPortalInvoice(
   if (!isUuid(id)) return null;
   const built = await buildPortalInvoiceDocument(
     store,
-    { id: id.toLowerCase(), customerId: { in: [...scope.customerIds] } },
+    { AND: [{ id: id.toLowerCase() }, portalInvoiceVisibility(scope)] },
     now,
   );
   if (!built) return null;
@@ -351,7 +376,7 @@ export type PortalStatement = {
  * "Payment received" followed by the references of the INVOICES it was applied to.
  *
  * The portal cannot read the live bank and business settings, so ACE's details come from the frozen copy on
- * the customer's most recently issued invoice (the payment reference is the customer number, as on the staff
+ * the newest issued invoice of any customer (the payment reference is this customer's number, as on the staff
  * statement). Null unless the customer is one of the person's own and has an issued invoice; a bad period
  * throws a DomainError with a plain sentence before the database is touched.
  */
@@ -383,14 +408,21 @@ export async function getPortalStatement(
   });
   if (!customer) return null;
 
-  const latest = await store.invoice.findFirst({
-    where: { billToCustomerId: id, status: "ISSUED" },
-    orderBy: [{ issuedAt: "desc" }, { numberYear: "desc" }, { numberSeq: "desc" }, { id: "desc" }],
+  // THE ONE DELIBERATE UNSCOPED READ in the portal invoice code: ACE's own current bank and business details.
+  // The portal cannot read the live settings, so they come from the frozen copy on the newest issued invoice
+  // of ANY customer (that copy holds only ACE's own details). Only the bankSnapshot column is read, and only
+  // its bank and business parts are used; nothing else of that row is read or returned. The newest few are
+  // tried in case one is broken.
+  const recent = await store.invoice.findMany({
+    where: { status: "ISSUED" },
+    orderBy: [{ issuedAt: "desc" }, { numberYear: "desc" }, { numberSeq: "desc" }],
+    take: 5,
     select: { bankSnapshot: true },
   });
-  if (!latest) return null;
-  const frozen = invoiceSnapshotSchema.safeParse(latest.bankSnapshot);
-  if (!frozen.success) return null;
+  const frozen = recent
+    .map((r) => invoiceSnapshotSchema.safeParse(r.bankSnapshot))
+    .find((p) => p.success)?.data;
+  if (!frozen) return null;
 
   // Only ISSUED invoices: drafts and void invoices never count (so no allocation to a void invoice can count).
   const invoices = await store.invoice.findMany({
@@ -405,6 +437,8 @@ export async function getPortalStatement(
       customer: { select: { id: true, displayName: true } },
     },
   });
+  // The paying-party rule: no issued invoice billed to this customer, no statement.
+  if (invoices.length === 0) return null;
   const payments = await store.payment.findMany({
     where: { payerCustomerId: id, voidedAt: null },
     select: { id: true, receivedOn: true, amountCents: true },
@@ -456,7 +490,7 @@ export async function getPortalStatement(
     doc: buildStatementDocument({
       data,
       customer: { name: customer.displayName, number: customer.number, address },
-      snapshot: { ...frozen.data, paymentReference: number },
+      snapshot: { bank: frozen.bank, business: frozen.business, paymentReference: number },
       generatedOn: today,
       logoVersion: await getLogoVersionForClient(store),
     }),
