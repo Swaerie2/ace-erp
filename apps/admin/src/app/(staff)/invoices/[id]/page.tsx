@@ -7,13 +7,17 @@ import {
   formatMonthLabel,
   formatZAR,
   fromDateString,
+  getCustomer,
   getDb,
   getInvoice,
+  getInvoiceLinkStatus,
   INVOICE_ACTION_LABELS,
+  INVOICE_LINK_MESSAGES,
   invoiceSettingsStatus,
   listInvoiceActivity,
   loadInvoiceDocument,
   PAYMENT_REPORT_STATUS_LABELS,
+  toWhatsAppNumber,
 } from "@ace/core";
 import { InvoiceDocumentView } from "@ace/ui/invoice-document";
 import Link from "next/link";
@@ -28,11 +32,13 @@ import {
   deleteInvoiceDraftAction,
   dismissReportAction,
   resendInvoiceEmailAction,
+  revokeInvoiceLinksAction,
 } from "../actions";
 import { PendingButton } from "../pending-button";
 import { InvoiceStatusBadge } from "../status-badge";
 import { DraftForm } from "./draft-form";
 import { IssueForm, VoidForm } from "./invoice-forms";
+import { WhatsAppBlock, type WhatsAppContact } from "./whatsapp-block";
 
 const NOTICES: Record<string, NoticeText> = {
   saved: { text: "Draft saved.", ok: true },
@@ -46,6 +52,11 @@ const NOTICES: Record<string, NoticeText> = {
     ok: true,
   },
   dismissed: { text: "Report dismissed.", ok: true },
+  "links-cancelled": {
+    text: "All links cancelled. Any link already sent no longer works.",
+    ok: true,
+  },
+  "links-none": { text: "There were no working links to cancel.", ok: true },
   "report-resolved": { text: "That report has already been dealt with.", ok: false },
   archived: { text: "Restore this customer before invoicing.", ok: false },
   cannot: {
@@ -84,7 +95,8 @@ export default async function InvoicePage({
   const db = getDb();
   const inv = await getInvoice(db, actor, id);
   if (!inv) notFound();
-  const [loaded, history, settings] = await Promise.all([
+  const issued = inv.status === "ISSUED";
+  const [loaded, history, settings, linkStatus, billToCustomer] = await Promise.all([
     // A damaged issued invoice (its saved details unreadable) still shows the rest of the page.
     loadInvoiceDocument(db, actor, id).catch((error: unknown) => {
       if (error instanceof DomainError) return "damaged" as const;
@@ -92,6 +104,9 @@ export default async function InvoicePage({
     }),
     listInvoiceActivity(db, actor, id),
     invoiceSettingsStatus(db, actor),
+    // The WhatsApp block is for issued invoices only: nothing is read for a draft or a voided one.
+    issued ? getInvoiceLinkStatus(db, actor, id) : Promise.resolve(null),
+    issued ? getCustomer(db, actor, inv.billTo.id) : Promise.resolve(null),
   ]);
   const doc = loaded && loaded !== "damaged" ? loaded.doc : null;
   const anonymised = Boolean(inv.customer.anonymisedAt);
@@ -103,6 +118,31 @@ export default async function InvoicePage({
   const payerName = doc?.billTo.name ?? inv.billTo.displayName;
   const billedElsewhere = inv.billTo.id !== inv.customer.id;
   const owing = inv.status === "ISSUED" && inv.balanceCents > 0;
+  // WhatsApp: the bill-to customer's contacts that have a phone, each with a plain status. Only the last
+  // digits of a number are shown, and only ids, labels and statuses cross to the browser.
+  const whatsappContacts: WhatsAppContact[] = (billToCustomer?.contacts ?? []).flatMap((c) => {
+    if (!c.phone) return [];
+    const digits = c.phone.replace(/D/g, "");
+    const ending = digits.length >= 3 ? ` (cell ending ${digits.slice(-3)})` : "";
+    return [
+      {
+        id: c.id,
+        label: `${c.name}${c.role ? `, ${c.role}` : ""}${ending}`,
+        status:
+          toWhatsAppNumber(c.phone) === null
+            ? ("no-number" as const)
+            : c.whatsappOk
+              ? ("ok" as const)
+              : ("no-permission" as const),
+      },
+    ];
+  });
+  const whatsappBlockedReason =
+    billToCustomer && (billToCustomer.anonymisedAt || billToCustomer.status === "ARCHIVED")
+      ? INVOICE_LINK_MESSAGES.billToInactive
+      : inv.balanceCents < 1
+        ? "This invoice is fully paid, so there is nothing to ask the client to pay."
+        : null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -279,6 +319,53 @@ export default async function InvoicePage({
                 <VoidForm id={inv.id} />
               </div>
             </details>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {issued && linkStatus ? (
+        <Section title="Send on WhatsApp">
+          {whatsappContacts.length > 0 ? (
+            <WhatsAppBlock
+              invoiceId={inv.id}
+              contacts={whatsappContacts}
+              blockedReason={whatsappBlockedReason}
+            />
+          ) : (
+            <p className="text-sm text-charcoal/70">
+              {whatsappBlockedReason ??
+                `${payerName} has no contact with a phone number yet. Add a cell number on the contact, tick OK to message on WhatsApp, then come back here.`}{" "}
+              <Link
+                href={`/customers/${inv.billTo.id}?tab=contacts`}
+                className="inline-flex min-h-10 items-center text-forest underline"
+              >
+                Open the contacts
+              </Link>
+            </p>
+          )}
+          <div className="space-y-1 border-t border-charcoal/10 pt-3">
+            <p className="text-sm">
+              Links made: {linkStatus.active} active. Last made{" "}
+              {linkStatus.lastCreatedAt ? day(linkStatus.lastCreatedAt) : "never"}. Client viewed{" "}
+              {linkStatus.firstViewedAt ? day(linkStatus.firstViewedAt) : "not yet"}.
+            </p>
+            <p className="text-xs text-charcoal/60">
+              &quot;Viewed&quot; is only a hint. Automatic link previews are ignored, but some mail
+              scanners may still count as a view.
+            </p>
+          </div>
+          {linkStatus.active > 0 ? (
+            <form action={revokeInvoiceLinksAction} className="flex flex-wrap items-center gap-3">
+              <input type="hidden" name="id" value={inv.id} />
+              <PendingButton
+                label="Cancel all links"
+                pendingLabel="Cancelling..."
+                className={secondaryButtonClass}
+              />
+              <span className="min-w-0 text-sm text-charcoal/70">
+                Every link already sent stops working. You can make a new one at any time.
+              </span>
+            </form>
           ) : null}
         </Section>
       ) : null}
