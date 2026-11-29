@@ -41,6 +41,10 @@ import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
 import { errorsFrom, failure, formValues, withPrefix, type FormState } from "@/lib/form";
 
+/** Shown beside the phone box when "OK to message on WhatsApp" is ticked but no number was entered. */
+const WHATSAPP_NEEDS_NUMBER =
+  "WhatsApp needs a cell number. Add one, or untick OK to message on WhatsApp.";
+
 export async function createCustomerAction(
   _prev: FormState,
   formData: FormData,
@@ -56,12 +60,19 @@ export async function createCustomerAction(
   const wantsProperty = hasPropertyInput(values, "property_");
   const property = wantsProperty ? propertySchema.safeParse(withPrefix(values, "property_")) : null;
 
+  const whatsappNeedsNumber = contact.success && contact.data.whatsappOk && !contact.data.phone;
   const fieldErrors = {
     ...(customer.success ? {} : errorsFrom(customer.error)),
     ...(contact.success ? {} : errorsFrom(contact.error, "contact_")),
+    ...(whatsappNeedsNumber ? { contact_phone: WHATSAPP_NEEDS_NUMBER } : {}),
     ...(property && !property.success ? errorsFrom(property.error, "property_") : {}),
   };
-  if (!customer.success || !contact.success || (property && !property.success)) {
+  if (
+    !customer.success ||
+    !contact.success ||
+    whatsappNeedsNumber ||
+    (property && !property.success)
+  ) {
     return { fieldErrors, values, nonce: Date.now() };
   }
 
@@ -165,6 +176,9 @@ export async function saveContactAction(_prev: FormState, formData: FormData): P
 
   const parsed = contactSchema.safeParse(values);
   if (!parsed.success) return { fieldErrors: errorsFrom(parsed.error), values, nonce: Date.now() };
+  if (parsed.data.whatsappOk && !parsed.data.phone) {
+    return { fieldErrors: { phone: WHATSAPP_NEEDS_NUMBER }, values, nonce: Date.now() };
+  }
 
   let portalSwitchedOff = false;
   try {

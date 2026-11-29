@@ -13,7 +13,10 @@ export async function saveInvoiceSettingsAction(
   const staff = await requireStaff(["OWNER"]);
   const actor = await toActor(staff);
   const values = formValues(formData);
+  // The alert email goes in only when the form posted the box: a blank box clears it, and a form without
+  // the box leaves it alone (no key at all: an absent field is never turned into "" or undefined).
   const parsed = invoiceSettingsFormSchema.safeParse({
+    ...(values.alertEmail !== undefined ? { alertEmail: values.alertEmail } : {}),
     bankName: values.bankName ?? "",
     accountHolder: values.accountHolder ?? "",
     accountNumber: values.accountNumber ?? "",

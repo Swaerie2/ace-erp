@@ -14,6 +14,7 @@ export type SettingsValues = {
   accountType: string;
   onceOffDueDays: string;
   lateFee: string;
+  alertEmail: string;
 };
 
 export function SettingsForm({ initial, saved }: { initial: SettingsValues; saved: boolean }) {
@@ -84,6 +85,19 @@ export function SettingsForm({ initial, saved }: { initial: SettingsValues; save
             hint="Suggested on the next monthly invoice for each overdue invoice. 0 switches the suggestion off."
             defaultValue={v.lateFee}
             error={e.lateFee}
+          />
+        </fieldset>
+        <fieldset className="space-y-4 rounded-2xl bg-white/70 p-4 ring-1 ring-charcoal/10">
+          <legend className="px-1 font-display text-lg font-semibold text-forest">Alerts</legend>
+          <TextField
+            label="Alert email"
+            name="alertEmail"
+            type="text"
+            inputMode="email"
+            autoComplete="off"
+            hint="We email this address when a client reports a payment. The email says only that a report is waiting."
+            defaultValue={v.alertEmail}
+            error={e.alertEmail}
           />
         </fieldset>
       </div>
