@@ -122,7 +122,7 @@ export default async function InvoicePage({
   // digits of a number are shown, and only ids, labels and statuses cross to the browser.
   const whatsappContacts: WhatsAppContact[] = (billToCustomer?.contacts ?? []).flatMap((c) => {
     if (!c.phone) return [];
-    const digits = c.phone.replace(/D/g, "");
+    const digits = c.phone.replace(/\D/g, "");
     const ending = digits.length >= 3 ? ` (cell ending ${digits.slice(-3)})` : "";
     return [
       {
@@ -140,9 +140,11 @@ export default async function InvoicePage({
   const whatsappBlockedReason =
     billToCustomer && (billToCustomer.anonymisedAt || billToCustomer.status === "ARCHIVED")
       ? INVOICE_LINK_MESSAGES.billToInactive
-      : inv.balanceCents < 1
-        ? "This invoice is fully paid, so there is nothing to ask the client to pay."
-        : null;
+      : anonymised
+        ? INVOICE_LINK_MESSAGES.customerAnonymised
+        : inv.balanceCents < 1
+          ? "This invoice is fully paid, so there is nothing to ask the client to pay."
+          : null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -334,13 +336,18 @@ export default async function InvoicePage({
           ) : (
             <p className="text-sm text-charcoal/70">
               {whatsappBlockedReason ??
-                `${payerName} has no contact with a phone number yet. Add a cell number on the contact, tick OK to message on WhatsApp, then come back here.`}{" "}
-              <Link
-                href={`/customers/${inv.billTo.id}?tab=contacts`}
-                className="inline-flex min-h-10 items-center text-forest underline"
-              >
-                Open the contacts
-              </Link>
+                `${payerName} has no contact with a phone number yet. Add a cell number on the contact, tick OK to message on WhatsApp, then come back here.`}
+              {whatsappBlockedReason === null ? (
+                <>
+                  {" "}
+                  <Link
+                    href={`/customers/${inv.billTo.id}?tab=contacts`}
+                    className="inline-flex min-h-10 items-center text-forest underline"
+                  >
+                    Open the contacts
+                  </Link>
+                </>
+              ) : null}
             </p>
           )}
           <div className="space-y-1 border-t border-charcoal/10 pt-3">

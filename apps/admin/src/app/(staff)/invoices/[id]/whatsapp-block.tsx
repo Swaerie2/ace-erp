@@ -38,7 +38,7 @@ export function WhatsAppBlock({
   const [contactId, setContactId] = useState(firstReady?.id ?? "");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [blockedWindowUrl, setBlockedWindowUrl] = useState<string | null>(null);
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [nonce, setNonce] = useState<number | undefined>(undefined);
   const busy = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -52,18 +52,31 @@ export function WhatsAppBlock({
     if (!ready || busy.current) return; // a double tap must not make two links
     busy.current = true;
     setError(null);
-    setBlockedWindowUrl(null);
+    setFallbackUrl(null);
+    // The new tab is opened now, inside the tap, so browsers allow it. It is pointed at WhatsApp once the
+    // server answers, and closed again if it does not. It is cut off from this page straight away.
+    const tab = window.open("", "_blank");
+    if (tab) {
+      tab.opener = null;
+      try {
+        tab.document.body.textContent = "Opening WhatsApp...";
+      } catch {
+        // A blank tab is fine.
+      }
+    }
     startTransition(async () => {
       try {
         const result = await createInvoiceLinkAction(invoiceId, contactId);
-        if ("url" in result) {
-          const opened = window.open(result.url, "_blank", "noopener");
-          // Some browsers block a tab opened after a wait: then a plain link below does the same thing.
-          if (!opened) setBlockedWindowUrl(result.url);
+        if (result && "url" in result) {
+          // The address goes only to the new tab. With no tab (a pop-up blocker), a plain link is shown.
+          if (tab) tab.location.href = result.url;
+          else setFallbackUrl(result.url);
         } else {
-          setError(result.error);
+          tab?.close();
+          if (result && "error" in result) setError(result.error);
         }
       } catch {
+        tab?.close();
         setError("The WhatsApp message could not be prepared. Refresh the page and try again.");
       } finally {
         busy.current = false;
@@ -89,7 +102,7 @@ export function WhatsAppBlock({
           value={contactId}
           onChange={(e) => {
             setContactId(e.target.value);
-            setBlockedWindowUrl(null);
+            setFallbackUrl(null);
           }}
           className={inputClass}
         >
@@ -113,13 +126,14 @@ export function WhatsAppBlock({
       </button>
       <p className="text-xs text-charcoal/60">
         This opens WhatsApp in a new tab with the message and a private link ready. You press send
-        there yourself.
+        there yourself. Each press makes a new link. Links sent before keep working (up to 10 at
+        once).
       </p>
-      {blockedWindowUrl ? (
+      {fallbackUrl ? (
         <p className="text-sm">
-          Your browser did not open WhatsApp.{" "}
+          Your browser stopped the new tab from opening.{" "}
           <a
-            href={blockedWindowUrl}
+            href={fallbackUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex min-h-10 items-center font-semibold text-forest underline"
