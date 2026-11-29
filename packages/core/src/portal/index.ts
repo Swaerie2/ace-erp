@@ -43,5 +43,19 @@ export {
   type PortalQuoteState,
   type PortalQuoteSummary,
 } from "./home";
+export {
+  PORTAL_INVOICES_PER_PAGE,
+  getPortalInvoice,
+  getPortalStatement,
+  listPortalInvoices,
+  listPortalStatementCustomers,
+  type PortalInvoiceGroup,
+  type PortalInvoiceList,
+  type PortalInvoiceRow,
+  type PortalInvoiceStatus,
+  type PortalInvoiceView,
+  type PortalStatement,
+  type PortalStatementCustomer,
+} from "./invoices";
 export { grantPortalAccess, type InviteDeps, type TxRunner } from "./access";
 export { getLogoForClientPdf, getLogoVersionForClient } from "./logo";
