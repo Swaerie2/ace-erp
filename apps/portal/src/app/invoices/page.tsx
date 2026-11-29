@@ -25,6 +25,7 @@ const MAX_PAGE = 10_000;
 const linkClass = "inline-flex min-h-10 items-center text-sm font-semibold text-forest underline";
 
 function InvoiceRow({ invoice }: { invoice: PortalInvoiceRow }) {
+  const due = dueLabel(invoice.dueOn, invoice.status);
   return (
     <li>
       <Link
@@ -46,7 +47,7 @@ function InvoiceRow({ invoice }: { invoice: PortalInvoiceRow }) {
             {invoice.paidCents > 0 && invoice.balanceCents > 0 ? (
               <span className="block">Still owed {formatZAR(invoice.balanceCents)}</span>
             ) : null}
-            <span className="block">{dueLabel(invoice.dueOn, invoice.status)}</span>
+            {due ? <span className="block">{due}</span> : null}
             {invoice.reportWaiting ? <span className="block">Payment reported</span> : null}
           </span>
           <span
@@ -60,13 +61,27 @@ function InvoiceRow({ invoice }: { invoice: PortalInvoiceRow }) {
   );
 }
 
-function InvoiceGroup({ group, agencyView }: { group: PortalInvoiceGroup; agencyView: boolean }) {
+function InvoiceGroup({
+  group,
+  agencyView,
+  ownGroups,
+}: {
+  group: PortalInvoiceGroup;
+  agencyView: boolean;
+  /** How many of the listed groups are the person's own (not a managed complex). */
+  ownGroups: number;
+}) {
+  // "Your own account" only names the one group that is theirs; with several, each keeps its own name.
+  const title =
+    agencyView && !group.managed
+      ? ownGroups === 1
+        ? "Your own account"
+        : `${group.customerName} (your account)`
+      : group.customerName;
   return (
     <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-charcoal/10 sm:p-5">
       <h2 className="flex flex-wrap items-center gap-2 font-display text-lg font-semibold text-forest">
-        <span className="min-w-0 break-words">
-          {agencyView && !group.managed ? "Your own account" : group.customerName}
-        </span>
+        <span className="min-w-0 break-words">{title}</span>
         {group.managed ? (
           <span className="rounded-full bg-forest/10 px-2.5 py-0.5 font-sans text-xs font-semibold text-forest">
             Complex
@@ -93,6 +108,7 @@ export default async function InvoicesPage({
   // The scope is enforced inside the query: only invoices the person may see are listed.
   const list = await listPortalInvoices(getPortalDb(), session.scope, { page });
   const agencyView = list.groups.some((g) => g.managed);
+  const ownGroups = list.groups.filter((g) => !g.managed).length;
   const back = (
     <Link href="/" prefetch={false} className={linkClass}>
       Back to the start page
@@ -133,7 +149,12 @@ export default async function InvoicesPage({
             </p>
           )}
           {list.groups.map((g) => (
-            <InvoiceGroup key={g.customerId} group={g} agencyView={agencyView} />
+            <InvoiceGroup
+              key={g.customerId}
+              group={g}
+              agencyView={agencyView}
+              ownGroups={ownGroups}
+            />
           ))}
           {list.hasMore ? (
             <p>

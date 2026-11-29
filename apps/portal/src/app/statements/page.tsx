@@ -114,7 +114,8 @@ export default async function StatementsPage({
     try {
       statement = await getPortalStatement(db, session.scope, customerId, { from, to });
     } catch (error) {
-      // A plain sentence from core (the period is checked above, so this is rare).
+      // The period was checked above, so a plain sentence from core here is about the statement itself
+      // (for example an invoice whose saved details cannot be read): shown as a general alert.
       if (!(error instanceof DomainError)) throw error;
       problem = error.message;
     }
@@ -174,18 +175,26 @@ export default async function StatementsPage({
               name="to"
               defaultValue={to}
               required
-              aria-invalid={errors?.to || problem ? true : undefined}
-              aria-describedby={errors?.to ? "to-error" : problem ? "period-error" : undefined}
+              aria-invalid={errors?.to ? true : undefined}
+              aria-describedby={errors?.to ? "to-error" : undefined}
               className={fieldClass}
             />
             <FieldError id="to-error" message={errors?.to} />
           </div>
         </div>
-        <FieldError id="period-error" message={problem ?? undefined} />
         <button type="submit" className={secondaryButtonClass}>
           Show statement
         </button>
       </form>
+      {problem ? (
+        // Not about a date box: the period was fine, but the statement itself could not be built.
+        <p
+          role="alert"
+          className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 ring-1 ring-red-200"
+        >
+          {problem}
+        </p>
+      ) : null}
       {statement && pdfHref ? (
         <>
           <p>

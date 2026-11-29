@@ -21,18 +21,28 @@ export const INVOICE_STATUS_STYLES: Record<PortalInvoiceStatus, string> = {
 
 const CANCELLED_BANNER = "This invoice has been cancelled. Nothing is owed on it.";
 
+/** A cancelled or paid invoice is not waiting on a due date, so none is shown for it. */
+const showsDueDate = (status: PortalInvoiceStatus): boolean =>
+  status !== "VOID" && status !== "PAID";
+
 /**
  * The invoice document as a client sees it: a void invoice reads "Cancelled" (the shared document says
- * "voided", which is staff wording). Everything else is unchanged. Used for the screen and the PDF.
+ * "voided", which is staff wording). A cancelled or paid invoice shows no due date. Everything else is
+ * unchanged. Used for the screen and the PDF.
  */
 export function clientInvoiceDoc(doc: InvoiceDocument): InvoiceDocument {
-  if (doc.status !== "VOID") return doc;
-  return { ...doc, statusLabel: INVOICE_STATUS_LABELS.VOID, banner: CANCELLED_BANNER };
+  const base = doc.status === "VOID" || doc.status === "PAID" ? { ...doc, dueDate: null } : doc;
+  if (doc.status !== "VOID") return base;
+  return { ...base, statusLabel: INVOICE_STATUS_LABELS.VOID, banner: CANCELLED_BANNER };
 }
 
 /** "21 Nov 2026" from a YYYY-MM-DD string. */
 export const dayLabel = (date: string): string => formatDateSA(fromDateString(date));
 
-/** The due date in words. Never invents one when it is missing. */
-export const dueLabel = (dueOn: string | null, status: PortalInvoiceStatus): string =>
-  dueOn === null ? "No due date" : `${status === "OVERDUE" ? "Was due" : "Due"} ${dayLabel(dueOn)}`;
+/** The due date in words, or null when none should be shown (cancelled and paid invoices). Never invents one. */
+export const dueLabel = (dueOn: string | null, status: PortalInvoiceStatus): string | null => {
+  if (!showsDueDate(status)) return null;
+  return dueOn === null
+    ? "No due date"
+    : `${status === "OVERDUE" ? "Was due" : "Due"} ${dayLabel(dueOn)}`;
+};

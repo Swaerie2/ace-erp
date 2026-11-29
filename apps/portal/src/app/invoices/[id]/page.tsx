@@ -50,9 +50,11 @@ export default async function PortalInvoicePage({
       >
         Back to your invoices
       </Link>
+      <h1 className="sr-only">Your invoice</h1>
       {/* A waiting report comes first: canReport does not look at waiting reports. */}
       {invoice.reportWaiting ? (
         <Notice
+          headingLevel={2}
           title={justReported ? "Thank you for telling us" : "Payment reported"}
           tone={justReported ? "good" : "info"}
         >

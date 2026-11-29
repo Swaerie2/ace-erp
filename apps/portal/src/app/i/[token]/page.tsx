@@ -44,6 +44,7 @@ export default async function InvoiceLinkPage({ params }: { params: Promise<{ to
 
   return (
     <PageShell>
+      <h1 className="sr-only">Your invoice</h1>
       <InvoiceDocumentView doc={clientInvoiceDoc(invoice.doc)} logoSrc={logoSrc} />
       <p>
         <PdfLink href={pdfHref} />
