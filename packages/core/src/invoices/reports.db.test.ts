@@ -3,7 +3,12 @@ import { ForbiddenError } from "../customers/access";
 import { fromDateString, todaySA } from "../quotes/reference";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import { recordPayment } from "./payments";
-import { dismissPaymentReport, getPaymentReport, listPaymentReports } from "./reports";
+import {
+  countWaitingReports,
+  dismissPaymentReport,
+  getPaymentReport,
+  listPaymentReports,
+} from "./reports";
 import { auditFor, crew, makeBillingCustomer, makeIssuedInvoice, manager } from "./test-helpers";
 
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
@@ -16,6 +21,40 @@ async function report(tx: Tx, invoiceId: string) {
   });
   return r.id;
 }
+
+describe.skipIf(!dbTestsEnabled)("waiting reports count", () => {
+  it("counts only WAITING reports, for owner and manager, and refuses crew", async () => {
+    await withRollback(async (tx) => {
+      const before = await countWaitingReports(tx, manager);
+      const c = await makeBillingCustomer(tx);
+      const mk = () =>
+        makeIssuedInvoice(tx, {
+          customerId: c.customerId,
+          dueDate: "2099-01-31",
+          totalCents: 1000,
+        });
+      const [a, b, d, e] = [await mk(), await mk(), await mk(), await mk()];
+      const waitingA = await report(tx, a);
+      await report(tx, b);
+      const confirmed = await report(tx, d);
+      const dismissed = await report(tx, e);
+      expect(await countWaitingReports(tx, manager)).toBe(before + 4);
+      await tx.paymentReport.update({
+        where: { id: confirmed },
+        data: { status: "CONFIRMED", resolvedAt: new Date(), resolvedById: manager.id },
+      });
+      await tx.paymentReport.update({
+        where: { id: dismissed },
+        data: { status: "DISMISSED", resolvedAt: new Date(), resolvedById: manager.id },
+      });
+      expect(await countWaitingReports(tx, manager)).toBe(before + 2);
+      expect(await countWaitingReports(tx, { id: manager.id, role: "OWNER" })).toBe(before + 2);
+      await dismissPaymentReport(tx, manager, waitingA);
+      expect(await countWaitingReports(tx, manager)).toBe(before + 1);
+      await expect(countWaitingReports(tx, crew)).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
+});
 
 describe.skipIf(!dbTestsEnabled)("reported payments", () => {
   it("are listed while waiting, and confirming records the payment in the same step", async () => {

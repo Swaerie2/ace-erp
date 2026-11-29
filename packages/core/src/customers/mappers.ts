@@ -29,6 +29,7 @@ export function contactData(c: ContactInput) {
     phone: c.phone ?? null,
     receivesQuotes: c.receivesQuotes,
     receivesInvoices: c.receivesInvoices,
+    whatsappOk: c.whatsappOk,
   };
 }
 

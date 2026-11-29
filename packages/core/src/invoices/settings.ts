@@ -19,6 +19,9 @@ const SETTINGS_SELECT = {
   updatedAt: true,
 } as const;
 
+/** The owner's settings page also reads the staff alert address; nothing else (and no manager view) does. */
+const OWNER_SETTINGS_SELECT = { ...SETTINGS_SELECT, alertEmail: true } as const;
+
 export type InvoiceSettingsRow = {
   bankName: string;
   accountHolder: string;
@@ -40,13 +43,18 @@ export async function readInvoiceSettings(
   });
 }
 
-/** Owner only: the settings page. */
+export type OwnerInvoiceSettings = InvoiceSettingsRow & { alertEmail: string };
+
+/** Owner only: the settings page, including the staff alert email (managers never see it). */
 export async function getInvoiceSettings(
   store: Pick<Db, "invoiceSettings">,
   actor: Actor,
-): Promise<InvoiceSettingsRow> {
+): Promise<OwnerInvoiceSettings> {
   assertRole(actor, OWNER_ONLY);
-  return readInvoiceSettings(store);
+  return store.invoiceSettings.findUniqueOrThrow({
+    where: { id: "singleton" },
+    select: OWNER_SETTINGS_SELECT,
+  });
 }
 
 /** What managers need to know without seeing the bank details. */
@@ -76,8 +84,12 @@ export async function updateInvoiceSettings(
 ): Promise<void> {
   assertRole(actor, OWNER_ONLY);
   await store.$queryRaw`select "id" from "invoice_settings" where "id" = 'singleton' for update`;
-  const current = await readInvoiceSettings(store);
+  const current = await store.invoiceSettings.findUniqueOrThrow({
+    where: { id: "singleton" },
+    select: OWNER_SETTINGS_SELECT,
+  });
   const before: Record<string, unknown> = {
+    alertEmail: current.alertEmail,
     bankName: current.bankName,
     accountHolder: current.accountHolder,
     accountNumber: current.accountNumber,

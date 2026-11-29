@@ -20,6 +20,7 @@ export {
   setBillingTiming,
   updateInvoiceSettings,
   type InvoiceSettingsRow,
+  type OwnerInvoiceSettings,
 } from "./settings";
 export {
   INVOICE_FILTERS,
@@ -58,7 +59,12 @@ export {
   type OpenInvoice,
   type PaymentView,
 } from "./payments";
-export { dismissPaymentReport, getPaymentReport, listPaymentReports } from "./reports";
+export {
+  countWaitingReports,
+  dismissPaymentReport,
+  getPaymentReport,
+  listPaymentReports,
+} from "./reports";
 export { getStatement } from "./statements";
 export {
   buildInvoiceDocument,

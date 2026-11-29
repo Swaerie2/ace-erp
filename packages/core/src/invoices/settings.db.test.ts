@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DomainError, ForbiddenError } from "../customers/access";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
-import { invoiceSnapshotSchema } from "./schemas";
+import { invoiceSettingsFormSchema, invoiceSnapshotSchema } from "./schemas";
 import {
   buildInvoiceSnapshot,
   getInvoiceSettings,
@@ -61,6 +61,101 @@ describe.skipIf(!dbTestsEnabled)("invoice settings", () => {
       expect(text).not.toContain("9876543210");
       expect(text).not.toContain("ZZ Test Bank");
       expect(text).not.toContain("ACE Garden Services");
+    });
+  });
+});
+
+describe.skipIf(!dbTestsEnabled)("invoice settings alert email", () => {
+  const ALERT = "zz.alerts@example.com";
+  const form = {
+    bankName: INPUT.bankName,
+    accountHolder: INPUT.accountHolder,
+    accountNumber: INPUT.accountNumber,
+    branchCode: INPUT.branchCode,
+    accountType: INPUT.accountType,
+    onceOffDueDays: "10",
+    lateFee: "150",
+  };
+
+  it("the owner saves and reads it; empty is allowed; it starts empty", async () => {
+    await withRollback(async (tx) => {
+      await tx.invoiceSettings.update({ where: { id: "singleton" }, data: { alertEmail: "" } });
+      expect((await getInvoiceSettings(tx, owner)).alertEmail).toBe("");
+      await updateInvoiceSettings(tx, owner, { ...INPUT, alertEmail: ALERT });
+      expect((await getInvoiceSettings(tx, owner)).alertEmail).toBe(ALERT);
+      await updateInvoiceSettings(tx, owner, { ...INPUT, alertEmail: "" });
+      expect((await getInvoiceSettings(tx, owner)).alertEmail).toBe("");
+    });
+  });
+
+  it("a save that leaves the box out keeps the saved address", async () => {
+    await withRollback(async (tx) => {
+      await updateInvoiceSettings(tx, owner, { ...INPUT, alertEmail: ALERT });
+      await updateInvoiceSettings(tx, owner, { ...INPUT, lateFeeCents: 20000 });
+      expect((await getInvoiceSettings(tx, owner)).alertEmail).toBe(ALERT);
+    });
+  });
+
+  it("an uppercase address is stored lowercase; an invalid one is refused before it can be saved", async () => {
+    await withRollback(async (tx) => {
+      const parsed = invoiceSettingsFormSchema.parse({
+        ...form,
+        alertEmail: " ZZ.Alerts@Example.COM ",
+      });
+      await updateInvoiceSettings(tx, owner, parsed);
+      expect((await getInvoiceSettings(tx, owner)).alertEmail).toBe(ALERT);
+      expect(
+        invoiceSettingsFormSchema.safeParse({ ...form, alertEmail: "not an email" }).success,
+      ).toBe(false);
+    });
+  });
+
+  it("the database itself refuses an uppercase or malformed address", async () => {
+    await withRollback(async (tx) => {
+      await expect(
+        tx.invoiceSettings.update({ where: { id: "singleton" }, data: { alertEmail: "A@B.com" } }),
+      ).rejects.toThrow();
+    });
+  });
+
+  it("managers cannot read or write it, and their status view does not show it", async () => {
+    await withRollback(async (tx) => {
+      await updateInvoiceSettings(tx, owner, { ...INPUT, alertEmail: ALERT });
+      await expect(getInvoiceSettings(tx, manager)).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(
+        updateInvoiceSettings(tx, manager, { ...INPUT, alertEmail: "zz.other@example.com" }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      expect((await getInvoiceSettings(tx, owner)).alertEmail).toBe(ALERT);
+      const status = await invoiceSettingsStatus(tx, manager);
+      expect(Object.keys(status).sort()).toEqual(["bankReady", "lateFeeCents", "onceOffDueDays"]);
+      expect(JSON.stringify(status)).not.toContain(ALERT);
+    });
+  });
+
+  it("the audit line names the field and never the address; an unchanged save writes nothing", async () => {
+    await withRollback(async (tx) => {
+      await tx.invoiceSettings.update({ where: { id: "singleton" }, data: { alertEmail: "" } });
+      await updateInvoiceSettings(tx, owner, { ...INPUT });
+      const base = (await auditFor(tx, "invoice_settings", "singleton")).filter(
+        (l) => l.actorId === owner.id,
+      ).length;
+      await updateInvoiceSettings(tx, owner, { ...INPUT, alertEmail: ALERT });
+      const savedAt = (await readInvoiceSettings(tx)).updatedAt;
+      // The same address again, and an empty box on an empty setting elsewhere, write nothing.
+      await updateInvoiceSettings(tx, owner, { ...INPUT, alertEmail: ALERT });
+      expect((await readInvoiceSettings(tx)).updatedAt).toEqual(savedAt);
+      const lines = (await auditFor(tx, "invoice_settings", "singleton")).filter(
+        (l) => l.actorId === owner.id,
+      );
+      expect(lines).toHaveLength(base + 1);
+      expect(lines.map((l) => l.after)).toContainEqual({ changed: ["alertEmail"] });
+      expect(JSON.stringify(lines)).not.toContain("zz.alerts");
+      await updateInvoiceSettings(tx, owner, { ...INPUT, alertEmail: "" });
+      const after = (await auditFor(tx, "invoice_settings", "singleton")).filter(
+        (l) => l.actorId === owner.id,
+      );
+      expect(after).toHaveLength(base + 2);
+      expect(JSON.stringify(after)).not.toContain("zz.alerts");
     });
   });
 });

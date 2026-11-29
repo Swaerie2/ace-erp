@@ -7,6 +7,12 @@ import { INVOICE_MESSAGES, lockReportRow, logInvoiceEvent, type InvoiceStore } f
 /** Ids from the app are checked before they reach a uuid column (a bad one would make Postgres refuse). */
 const isUuid = (value: string) => z.uuid().safeParse(value).success;
 
+/** How many "I have paid" reports are waiting for staff: one count query, for the staff menu. */
+export async function countWaitingReports(store: InvoiceStore, actor: Actor): Promise<number> {
+  assertRole(actor, MANAGEMENT);
+  return store.paymentReport.count({ where: { status: "WAITING" } });
+}
+
 /** "I have paid" reports (written by the portal in stage 5b). Waiting ones by default, newest first, at most 200. */
 export async function listPaymentReports(
   store: InvoiceStore,
