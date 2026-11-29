@@ -581,6 +581,55 @@ describe.skipIf(!dbTestsEnabled)("ace_portal row rules for invoices and payment 
     });
   });
 
+  it("cannot read a draft invoice's lines or allocations, but reads an issued invoice's", async () => {
+    await withRollback(async (tx) => {
+      const c = await customer(tx);
+      const d = await draft(tx, c);
+      const i = await issued(tx, c);
+      const pay = await tx.payment.create({
+        data: {
+          payerCustomerId: c,
+          receivedOn: day("2099-01-01"),
+          amountCents: 2000,
+          recordedById: "staff",
+        },
+        select: { id: true },
+      });
+      for (const inv of [d, i]) {
+        await tx.invoiceLine.create({
+          data: {
+            invoiceId: inv.id,
+            sortOrder: 1,
+            kind: "ONCE_OFF",
+            description: "ZZ E2E line",
+            amountCents: 1000,
+          },
+          select: { id: true },
+        });
+      }
+      await tx.paymentAllocation.create({
+        data: { paymentId: pay.id, invoiceId: d.id, amountCents: 500 },
+        select: { id: true },
+      });
+      await tx.paymentAllocation.create({
+        data: { paymentId: pay.id, invoiceId: i.id, amountCents: 500 },
+        select: { id: true },
+      });
+      await tx.$executeRawUnsafe(AS_PORTAL);
+      const count = async (table: string, invoiceId: string) =>
+        (
+          await tx.$queryRawUnsafe<{ id: string }[]>(
+            `select "id" from ${table} where "invoiceId" = '${invoiceId}'::uuid`,
+          )
+        ).length;
+      expect(await count("invoice_lines", d.id)).toBe(0);
+      expect(await count("payment_allocations", d.id)).toBe(0);
+      expect(await count("invoice_lines", i.id)).toBe(1);
+      expect(await count("payment_allocations", i.id)).toBe(1);
+      await tx.$executeRawUnsafe(`RESET ROLE`);
+    });
+  });
+
   it("can add a WAITING report for an issued invoice, and a 100 character reference", async () => {
     await withRollback(async (tx) => {
       const inv = await issued(tx, await customer(tx));

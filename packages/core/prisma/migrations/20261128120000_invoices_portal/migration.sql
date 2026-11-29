@@ -88,12 +88,17 @@ GRANT SELECT (
 ) ON "invoices" TO "ace_portal";
 CREATE POLICY "ace_portal_access" ON "invoices" AS PERMISSIVE FOR SELECT TO "ace_portal" USING ("status" <> 'DRAFT');
 
+-- Lines and allocations are readable only when their invoice is visible to the portal role. The subquery on
+-- "invoices" runs as the portal role and so goes through the invoices policy above: a draft's lines and
+-- allocations are never readable, even if a query forgets its own filter.
 GRANT SELECT ("id", "invoiceId", "sortOrder", "kind", "description", "amountCents") ON "invoice_lines" TO "ace_portal";
-CREATE POLICY "ace_portal_access" ON "invoice_lines" AS PERMISSIVE FOR SELECT TO "ace_portal" USING (true);
+CREATE POLICY "ace_portal_access" ON "invoice_lines" AS PERMISSIVE FOR SELECT TO "ace_portal"
+  USING (EXISTS (SELECT 1 FROM "invoices" i WHERE i."id" = "invoice_lines"."invoiceId"));
 
 -- Payments: enough to work out what is owed, never the typed reference, note or void reason.
 GRANT SELECT ("id", "paymentId", "invoiceId", "amountCents") ON "payment_allocations" TO "ace_portal";
-CREATE POLICY "ace_portal_access" ON "payment_allocations" AS PERMISSIVE FOR SELECT TO "ace_portal" USING (true);
+CREATE POLICY "ace_portal_access" ON "payment_allocations" AS PERMISSIVE FOR SELECT TO "ace_portal"
+  USING (EXISTS (SELECT 1 FROM "invoices" i WHERE i."id" = "payment_allocations"."invoiceId"));
 
 GRANT SELECT ("id", "payerCustomerId", "receivedOn", "amountCents", "voidedAt") ON "payments" TO "ace_portal";
 CREATE POLICY "ace_portal_access" ON "payments" AS PERMISSIVE FOR SELECT TO "ace_portal" USING (true);
