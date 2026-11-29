@@ -403,6 +403,31 @@ describe.skipIf(!dbTestsEnabled)("reportPayment, run as ace_portal", () => {
     });
   });
 
+  it("refuses the id of a DRAFT invoice with the not-found words (the database hides drafts)", async () => {
+    await withRollback(async (tx) => {
+      const c = await makeClient(tx);
+      const draft = await tx.invoice.create({
+        data: {
+          customerId: c.customerId,
+          billToCustomerId: c.customerId,
+          kind: "ONCE_OFF",
+          lines: {
+            create: [{ sortOrder: 1, kind: "ONCE_OFF", description: "ZZ draft", amountCents: 100 }],
+          },
+        },
+        select: { id: true },
+      });
+      await asPortal(tx, async () => {
+        const scope = await scopeOf(tx, c.email);
+        expect(await reportPayment(tx, scope, draft.id, ok())).toEqual({
+          outcome: "REFUSED",
+          message: "That invoice could not be found.",
+        });
+      });
+      expect(await reportsOf(tx, draft.id)).toEqual([]);
+    });
+  });
+
   it("refuses a reference with control or invisible characters, or one that is too long", async () => {
     await withRollback(async (tx) => {
       const c = await makeClient(tx);

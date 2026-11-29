@@ -115,8 +115,9 @@ export async function createInvoiceLink(
 }
 
 /**
- * Stops every active link of an invoice working ("Cancel all links"). Owner or manager. Nothing is written
- * (and no lock is taken) when there is no active link; otherwise one audit line with the count.
+ * Stops every active link of an invoice working ("Cancel all links"). Owner or manager. Works for an issued or
+ * a void invoice (voiding does not revoke links). Nothing is written when there is no active link; otherwise
+ * one audit line with the count. Lock order: the invoice's customers (sorted), then the invoice.
  */
 export async function revokeInvoiceLinks(
   store: InvoiceStore,
@@ -128,11 +129,13 @@ export async function revokeInvoiceLinks(
   if (!isUuid(invoiceId)) throw new DomainError(INVOICE_MESSAGES.notFound);
   const id = invoiceId.toLowerCase();
   const inv = await readInvoice(store, id);
-  if ((await store.invoiceLink.count({ where: activeWhere(id, now) })) === 0) return { revoked: 0 };
   // An anonymised customer's links were deleted with the anonymise; nothing is left to revoke.
   if (inv.customer.anonymisedAt || inv.billTo.anonymisedAt) return { revoked: 0 };
+  // The locks come first (the same order as making a link), so a link being made at the same moment is
+  // either finished before the count or waits for this to end: it cannot be missed when the count is zero.
   await lockCustomersInOrder(store, [inv.customerId, inv.billToCustomerId]);
   await lockInvoiceRows(store, [id]);
+  if ((await store.invoiceLink.count({ where: activeWhere(id, now) })) === 0) return { revoked: 0 };
   const { count } = await store.invoiceLink.updateMany({
     where: activeWhere(id, now),
     data: { revokedAt: now },

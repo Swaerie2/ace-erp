@@ -75,7 +75,7 @@ export async function getInvoiceViaLink(
 
 /**
  * Notes that a live link was opened: the first view once (only while it is still empty), the last view every
- * time. Conditional updates only, which return a count and no row (the portal role may not read the other
+ * time (never moving it back to an older time). Conditional updates only, which return a count and no row (the portal role may not read the other
  * columns back). The app skips this for bots and link previews.
  */
 export async function recordInvoiceLinkView(
@@ -90,5 +90,10 @@ export async function recordInvoiceLinkView(
     where: { ...live, firstViewedAt: null },
     data: { firstViewedAt: now },
   });
-  await store.invoiceLink.updateMany({ where: live, data: { lastViewedAt: now } });
+  // Only ever moves forward: a request that carries an older time (clock skew, a slow request) cannot
+  // set the last view back.
+  await store.invoiceLink.updateMany({
+    where: { ...live, OR: [{ lastViewedAt: null }, { lastViewedAt: { lt: now } }] },
+    data: { lastViewedAt: now },
+  });
 }

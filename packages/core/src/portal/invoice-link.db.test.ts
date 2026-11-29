@@ -273,6 +273,41 @@ describe.skipIf(!dbTestsEnabled)("private invoice links, portal side, run as ace
       await asPortal(tx, () => recordInvoiceLinkView(tx, token, late));
       const after = await tx.invoiceLink.findUniqueOrThrow({ where: { tokenHash: sha(token) } });
       expect(after.lastViewedAt?.getTime()).toBe(t2.getTime());
+
+      // An older time never moves the last view back (the first view is kept as well).
+      await asPortal(tx, () => recordInvoiceLinkView(tx, token, t1));
+      const older = await tx.invoiceLink.findUniqueOrThrow({ where: { tokenHash: sha(token) } });
+      expect(older.lastViewedAt?.getTime()).toBe(t2.getTime());
+      expect(older.firstViewedAt?.getTime()).toBe(t1.getTime());
+    });
+  });
+
+  it("stops working when ONLY the bill-to customer (the agency) is anonymised", async () => {
+    await withRollback(async (tx) => {
+      const agency = await makeBillingCustomer(tx);
+      const complex = await makeBillingCustomer(tx, { managedById: agency.customerId });
+      const invoiceId = await issued(tx, {
+        customerId: complex.customerId,
+        billToCustomerId: agency.customerId,
+      });
+      const { token } = await createInvoiceLink(tx, manager, invoiceId);
+      // Works while both are active.
+      expect(await asPortal(tx, () => resolveInvoiceLink(tx, token))).toEqual({ invoiceId });
+      // Marked anonymised directly (the real anonymise also deletes the rows; this checks the read itself).
+      await tx.customer.update({
+        where: { id: agency.customerId },
+        data: { anonymisedAt: new Date() },
+        select: { id: true },
+      });
+      const work = await tx.customer.findUniqueOrThrow({
+        where: { id: complex.customerId },
+        select: { anonymisedAt: true },
+      });
+      expect(work.anonymisedAt).toBeNull();
+      await asPortal(tx, async () => {
+        expect(await resolveInvoiceLink(tx, token)).toBeNull();
+        expect(await getInvoiceViaLink(tx, token)).toBeNull();
+      });
     });
   });
 });

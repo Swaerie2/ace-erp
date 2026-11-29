@@ -263,6 +263,26 @@ describe.skipIf(!dbTestsEnabled)("staff invoice links", () => {
     });
   });
 
+  it("refuses an anonymised work customer even when the agency it is billed to is active", async () => {
+    await withRollback(async (tx) => {
+      const agency = await makeBillingCustomer(tx);
+      const complex = await issuedFor(tx, agency.customerId);
+      // Marked anonymised directly (the real anonymise also deletes the rows; this checks the refusal itself).
+      await tx.customer.update({
+        where: { id: complex.customerId },
+        data: { anonymisedAt: new Date() },
+        select: { id: true },
+      });
+      await expect(createInvoiceLink(tx, manager, complex.invoiceId)).rejects.toThrow(
+        INVOICE_LINK_MESSAGES.customerAnonymised,
+      );
+      expect(INVOICE_LINK_MESSAGES.customerAnonymised).toBe(
+        "This customer has been anonymised, so no link can be made.",
+      );
+      expect(await tx.invoiceLink.count({ where: { invoiceId: complex.invoiceId } })).toBe(0);
+    });
+  });
+
   it("works for a complex billed to its agency", async () => {
     await withRollback(async (tx) => {
       const agency = await makeBillingCustomer(tx);
@@ -309,6 +329,63 @@ describe.skipIf(!dbTestsEnabled)("staff invoice links", () => {
       await expect(revokeInvoiceLinks(tx, owner, randomUUID())).rejects.toThrow(
         INVOICE_MESSAGES.notFound,
       );
+    });
+  });
+
+  it("takes the customer and invoice locks before it counts the active links", async () => {
+    await withRollback(async (tx) => {
+      const { invoiceId } = await issuedFor(tx);
+      const calls: string[] = [];
+      // Records the order of the lock queries (the customers' row update, the invoice row lock) and the link
+      // count, then passes every call straight through.
+      const wrap = (fn: unknown, self: object, label: string) => {
+        return (...args: unknown[]) => {
+          calls.push(label);
+          return (fn as (...a: unknown[]) => unknown).apply(self, args);
+        };
+      };
+      const spy = new Proxy(tx, {
+        get(target, prop, receiver) {
+          const value = Reflect.get(target, prop, receiver);
+          if (prop === "$queryRaw") return wrap(value, target, "lock");
+          if (prop === "customer" || prop === "invoiceLink") {
+            return new Proxy(value as object, {
+              get(inner, innerProp, innerReceiver) {
+                const fn = Reflect.get(inner, innerProp, innerReceiver);
+                if (prop === "customer" && innerProp === "updateMany")
+                  return wrap(fn, inner, "lock");
+                if (prop === "invoiceLink" && innerProp === "count")
+                  return wrap(fn, inner, "count");
+                return fn;
+              },
+            });
+          }
+          return value;
+        },
+      }) as typeof tx;
+      // No active link: nothing is written, but the locks were still taken first (a link made at the same
+      // moment by another request cannot be missed).
+      expect(await revokeInvoiceLinks(spy, manager, invoiceId)).toEqual({ revoked: 0 });
+      expect(calls.indexOf("count")).toBeGreaterThan(calls.lastIndexOf("lock"));
+      expect(calls.filter((c) => c === "lock").length).toBeGreaterThanOrEqual(2);
+      expect(await auditFor(tx, "invoice", invoiceId)).toEqual([]);
+    });
+  });
+
+  it("cancels the links of a voided invoice (voiding does not revoke them)", async () => {
+    await withRollback(async (tx) => {
+      const { invoiceId } = await issuedFor(tx);
+      await createInvoiceLink(tx, manager, invoiceId, at(0));
+      await tx.invoice.update({
+        where: { id: invoiceId },
+        data: { status: "VOID", voidedAt: new Date(), voidReason: "ZZ void" },
+        select: { id: true },
+      });
+      expect(await getInvoiceLinkStatus(tx, manager, invoiceId, at(5))).toMatchObject({
+        active: 1,
+      });
+      expect(await revokeInvoiceLinks(tx, manager, invoiceId, at(5))).toEqual({ revoked: 1 });
+      expect(await activeIds(tx, invoiceId, at(5))).toEqual([]);
     });
   });
 
