@@ -43,20 +43,24 @@ export function whatsappUrl(number: string, text: string): string {
   return `https://wa.me/${number}?text=${encodeURIComponent(wellFormed(text))}`;
 }
 
-export type InvoiceWhatsAppStatus = "UNPAID" | "PART_PAID" | "OVERDUE";
-
 export type InvoiceWhatsAppInput = {
   /** The contact's name as stored; only the first word is used. */
   firstName: string;
   reference: string;
-  /** What is still owed, in cents (the balance, which is the total while nothing has been paid). */
+  /**
+   * The amount to show, in cents: the full invoice total when nothing has been paid, and the balance still
+   * owed when `partPaid` is true.
+   */
   amountCents: number;
   /** The due date as YYYY-MM-DD. */
   dueOn: string;
   /** The whole private link, as one web address. It is never shortened or cut. */
   link: string;
   businessName: string;
-  status: InvoiceWhatsAppStatus;
+  /** The due date has passed (the wording changes from "is due" to "was due"). */
+  overdue: boolean;
+  /** Something has been paid already: the wording shows the balance owed. */
+  partPaid: boolean;
 };
 
 /**
@@ -81,10 +85,10 @@ export function buildInvoiceWhatsAppMessage(input: InvoiceWhatsAppInput): string
 
   const render = (): string => {
     const invoice = [`your`, business, `invoice`, reference].filter((p) => p !== "").join(" ");
-    const owed =
-      input.status === "PART_PAID"
-        ? `${invoice} has a balance of ${amount} and is due ${date}.`
-        : `${invoice} for ${amount} ${input.status === "OVERDUE" ? "was" : "is"} due ${date}.`;
+    const when = `${input.overdue ? "was" : "is"} due ${date}.`;
+    const owed = input.partPaid
+      ? `${invoice} has a balance of ${amount} and ${when}`
+      : `${invoice} for ${amount} ${when}`;
     return `Hi ${name}, ${owed} View or download it here: ${input.link} Thank you.`;
   };
 

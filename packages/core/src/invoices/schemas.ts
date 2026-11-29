@@ -342,6 +342,14 @@ export const allocationFormSchema = z
 export const EARLIEST_REPORT_DATE = "2000-01-01";
 export const MAX_REPORT_REFERENCE = 60;
 const PAID_ON_MESSAGE = "Choose the date you paid.";
+/**
+ * Beyond the control characters isPlainText refuses, a report reference (typed by a client) may not hold C1
+ * controls, line and paragraph separators, or format characters (zero-width, bidi overrides and the like).
+ * This is stricter than isPlainText on purpose and applies to this field only.
+ */
+const INVISIBLE = /[\u0080-\u009f\u2028\u2029\p{Cf}]/u;
+/** At least one character that can be seen. */
+const VISIBLE = /[^\s\p{Cf}]/u;
 
 /**
  * What a client enters under "I have paid". Whether the date is in the future or before the invoice was issued
@@ -357,7 +365,9 @@ export const reportPaymentSchema = z.object({
     .trim()
     .min(1, "Enter your bank reference.")
     .max(MAX_REPORT_REFERENCE, tooLong(MAX_REPORT_REFERENCE))
-    .refine(plainText, SPECIAL_CHARACTERS),
+    .refine(plainText, SPECIAL_CHARACTERS)
+    .refine((v) => !INVISIBLE.test(v), SPECIAL_CHARACTERS)
+    .refine((v) => VISIBLE.test(v), "Enter your bank reference."),
 });
 export type ReportPaymentInput = z.output<typeof reportPaymentSchema>;
 

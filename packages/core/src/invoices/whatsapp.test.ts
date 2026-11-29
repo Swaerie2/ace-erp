@@ -19,9 +19,13 @@ const base = {
   dueOn: "2026-12-14",
   link: LINK,
   businessName: "ACE Garden Services",
-  status: "UNPAID" as const,
+  overdue: false,
+  partPaid: false,
 };
 const EM_DASH = String.fromCharCode(0x2014);
+// Built from code points so no editor or formatter can normalise them away.
+const U_UMLAUT = String.fromCharCode(0xfc);
+const E_COMBINING_ACUTE = String.fromCharCode(0x65, 0x301); // "e" then a separate combining accent
 
 describe("toWhatsAppNumber", () => {
   it("turns the stored +27 mobile format into digits only", () => {
@@ -76,22 +80,28 @@ describe("buildInvoiceWhatsAppMessage wording", () => {
     expect(text).toContain(formatDateSA(fromDateString("2026-12-14")));
   });
   it("says was due when overdue", () => {
-    const text = buildInvoiceWhatsAppMessage({ ...base, status: "OVERDUE" });
+    const text = buildInvoiceWhatsAppMessage({ ...base, overdue: true });
     expect(text).toBe(
       `Hi Thandi, your ACE Garden Services invoice INV-2026-0042 for R1,150.00 was due 14 Dec 2026. View or download it here: ${LINK} Thank you.`,
     );
     expect(text).not.toContain(" is due ");
   });
   it("shows the balance owed when part paid", () => {
-    const text = buildInvoiceWhatsAppMessage({ ...base, status: "PART_PAID", amountCents: 40050 });
+    const text = buildInvoiceWhatsAppMessage({ ...base, partPaid: true, amountCents: 40050 });
     expect(text).toBe(
       `Hi Thandi, your ACE Garden Services invoice INV-2026-0042 has a balance of R400.50 and is due 14 Dec 2026. View or download it here: ${LINK} Thank you.`,
     );
   });
-  it("shows a part paid invoice that is past due as past due", () => {
-    // Overdue wins over part paid when the caller says OVERDUE; the amount is still what is owed.
-    const text = buildInvoiceWhatsAppMessage({ ...base, status: "OVERDUE", amountCents: 40050 });
-    expect(text).toContain("for R400.50 was due 14 Dec 2026.");
+  it("shows the balance and was due when part paid and overdue", () => {
+    const text = buildInvoiceWhatsAppMessage({
+      ...base,
+      overdue: true,
+      partPaid: true,
+      amountCents: 40050,
+    });
+    expect(text).toBe(
+      `Hi Thandi, your ACE Garden Services invoice INV-2026-0042 has a balance of R400.50 and was due 14 Dec 2026. View or download it here: ${LINK} Thank you.`,
+    );
   });
   it("formats small and large amounts", () => {
     expect(buildInvoiceWhatsAppMessage({ ...base, amountCents: 50 })).toContain("for R0.50 is due");
@@ -130,8 +140,10 @@ describe("buildInvoiceWhatsAppMessage wording", () => {
     });
     expect(text).not.toContain(EM_DASH);
     expect(text).toContain("ACE - Garden Services");
-    for (const status of ["UNPAID", "PART_PAID", "OVERDUE"] as const) {
-      expect(buildInvoiceWhatsAppMessage({ ...base, status })).not.toContain(EM_DASH);
+    for (const overdue of [false, true]) {
+      for (const partPaid of [false, true]) {
+        expect(buildInvoiceWhatsAppMessage({ ...base, overdue, partPaid })).not.toContain(EM_DASH);
+      }
     }
   });
   it("is one tidy line: whitespace and line breaks inside the names are flattened", () => {
@@ -167,7 +179,7 @@ describe("buildInvoiceWhatsAppMessage first name", () => {
     expect(hi("Anne-Marie Joubert")).toBe("Hi Anne-Marie");
   });
   it("keeps accents and non-Latin names", () => {
-    expect(hi("Zoë Mller")).toBe("Hi Zoë");
+    expect(hi(`Zoë M${U_UMLAUT}ller`)).toBe("Hi Zoë");
     expect(hi("Renée")).toBe("Hi Renée");
     expect(hi("Sipho Dlamini")).toBe("Hi Sipho");
     expect(hi("李明 Wang")).toBe("Hi 李明");
@@ -189,8 +201,11 @@ describe("buildInvoiceWhatsAppMessage first name", () => {
     expect(encodeURIComponent(text)).toBeTruthy(); // throws on a lone surrogate
   });
   it("never cuts a name with a combining accent at the limit", () => {
-    // 39 letters then e + combining acute: the accent must stay with its letter or go with it.
-    const text = buildInvoiceWhatsAppMessage({ ...base, firstName: `${"B".repeat(39)}é` });
+    // 39 letters then e + combining acute (two code units, one visible letter): the accent must stay with its letter or go with it.
+    const text = buildInvoiceWhatsAppMessage({
+      ...base,
+      firstName: `${"B".repeat(39)}${E_COMBINING_ACUTE}`,
+    });
     const name = (text.split(",")[0] ?? "").slice("Hi ".length);
     expect(name).toBe("B".repeat(39));
   });

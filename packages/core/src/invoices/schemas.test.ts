@@ -529,6 +529,46 @@ describe("reportPaymentSchema", () => {
       expect(messageFor({ ...ok, reference }, "reference")).toBe("Remove the special characters.");
     }
   });
+  it("refuses invisible and format characters in the reference", () => {
+    const cp = (...codes: number[]) => String.fromCharCode(...codes);
+    const bad = [
+      cp(0x200b), // zero-width space only
+      cp(0x200b, 0x200b, 0x20),
+      cp(0xfeff),
+      cp(0x202e) + "1234", // right-to-left override
+      "INV" + cp(0x202e) + "2026",
+      "INV" + cp(0x200d) + "2026", // zero-width joiner
+      "INV" + cp(0x2066) + "2026", // bidi isolate
+      "INV" + cp(0x80) + "2026", // C1 control
+      "INV" + cp(0x9f),
+      "INV" + cp(0x2028) + "2026", // line separator
+      "INV" + cp(0x2029) + "2026", // paragraph separator
+    ];
+    for (const reference of bad) {
+      const message = messageFor({ ...ok, reference }, "reference");
+      expect(["Remove the special characters.", "Enter your bank reference."], reference).toContain(
+        message,
+      );
+      expect(reportPaymentSchema.safeParse({ ...ok, reference }).success, reference).toBe(false);
+    }
+    expect(messageFor({ ...ok, reference: cp(0x202e) + "1234" }, "reference")).toBe(
+      "Remove the special characters.",
+    );
+  });
+  it("accepts normal references with spaces, slashes, hyphens, digits and accents", () => {
+    const cp = (...codes: number[]) => String.fromCharCode(...codes);
+    for (const reference of [
+      "INV-2026-0042",
+      "EFT 12345/67",
+      "Smith & Sons - Nov",
+      "ref#99 100%",
+      "Zo" + cp(0xeb) + " M" + cp(0xfc) + "ller",
+      "Cafe" + cp(0x301) + " 42", // a separate combining accent is not a format character
+      "\u674e\u660e 2026",
+    ]) {
+      expect(reportPaymentSchema.safeParse({ ...ok, reference }).success, reference).toBe(true);
+    }
+  });
   it("keeps accents, symbols and emoji in the reference", () => {
     const reference = "Zoë & Sons #1 100% \u{1F600}";
     expect(reportPaymentSchema.parse({ ...ok, reference }).reference).toBe(reference);
