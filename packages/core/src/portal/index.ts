@@ -13,7 +13,7 @@ export {
 export { normaliseEmail } from "./email-address";
 export { needsWelcome, type PortalScope, type ScopeContact } from "./scope";
 export { assertEmailConfigured, sendEmail, type EmailMessage } from "./email/send";
-export { signInCodeEmail, welcomeEmail } from "./email/templates";
+export { paymentReportAlertEmail, signInCodeEmail, welcomeEmail } from "./email/templates";
 export type { PortalStore } from "./store";
 export {
   getPortalSession,
@@ -57,5 +57,7 @@ export {
   type PortalStatement,
   type PortalStatementCustomer,
 } from "./invoices";
+export { REPORT_PAYMENT_MESSAGES, reportPayment, type ReportPaymentResult } from "./report-payment";
+export { reportPaymentInputFromForm, type ReportPaymentInput } from "../invoices/schemas";
 export { grantPortalAccess, type InviteDeps, type TxRunner } from "./access";
 export { getLogoForClientPdf, getLogoVersionForClient } from "./logo";

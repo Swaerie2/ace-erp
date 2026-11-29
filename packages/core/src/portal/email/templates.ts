@@ -7,6 +7,7 @@ export const SIGN_IN_SUBJECT = "Your ACE sign-in code";
 export const WELCOME_SUBJECT = "Welcome to the ACE client portal";
 export const INVOICE_SUBJECT = "Your ACE invoice";
 export const INVOICES_SUBJECT = "Your ACE invoices";
+export const PAYMENT_REPORT_ALERT_SUBJECT = "A client has reported a payment";
 
 export function escapeHtml(value: string): string {
   return value
@@ -60,6 +61,19 @@ export function welcomeEmail(input: { to: string; name: string; signInUrl: strin
       `<p style="margin:0;color:#6b6457">Enter this email address and we will email you a short code. There is no password.</p>`,
   );
   return { to: input.to, subject: WELCOME_SUBJECT, text, html };
+}
+
+const PAYMENT_REPORT_ALERT_TEXT =
+  "A client has reported a payment in the ACE portal. Open Payments, Reported payments to check it.";
+
+/**
+ * The staff alert after a client says "I have paid". Fixed subject and body: no names, amounts, references or
+ * links, so nothing personal or secret travels by email (staff open the staff app to see the report).
+ */
+export function paymentReportAlertEmail(to: string): EmailMessage {
+  const text = [PAYMENT_REPORT_ALERT_TEXT, "", "ACE Garden Services"].join("\n");
+  const html = wrap(`<p style="margin:0">${escapeHtml(PAYMENT_REPORT_ALERT_TEXT)}</p>`);
+  return { to, subject: PAYMENT_REPORT_ALERT_SUBJECT, text, html };
 }
 
 export type InvoiceEmailItem = {

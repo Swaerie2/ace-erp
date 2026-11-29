@@ -234,13 +234,13 @@ const mentions = (value: unknown, word: string): boolean =>
     : typeof value === "string" && value.includes(word);
 
 /**
- * True only when the database refused a second live monthly invoice for the same customer and month (the
- * partial unique index `invoices_monthly_once_per_month`). Any other unique error (an invoice number, an
- * allocation pair) gives false. Use it only around creating a MONTHLY DRAFT, and put the catch OUTSIDE the
- * interactive transaction: after a unique violation (23505) Postgres has aborted that transaction, so the only
- * safe reaction is to let it roll back and then report the customer as skipped.
+ * True only when the database refused a row because of the unique index named `index`. Older Prisma errors
+ * name only the fields (`meta.target`); then `field` (a column only that index covers among the table's
+ * unique indexes) identifies it. Any other unique error gives false, so it is never swallowed by mistake.
+ * Put the catch OUTSIDE the interactive transaction: after a unique violation (23505) Postgres has aborted
+ * that transaction, so the only safe reaction is to let it roll back.
  */
-export function isMonthlyDuplicate(error: unknown): boolean {
+export function isUniqueViolationOf(error: unknown, index: string, field: string): boolean {
   if (typeof error !== "object" || error === null) return false;
   const e = error as DbErrorShape;
   const meta = typeof e.meta === "object" && e.meta !== null ? e.meta : {};
@@ -250,15 +250,23 @@ export function isMonthlyDuplicate(error: unknown): boolean {
     e.constraint,
     cause?.originalMessage,
     cause?.constraint?.index,
-  ].some((v) => mentions(v, MONTHLY_INDEX));
+  ].some((v) => mentions(v, index));
   if (e.code === "P2002") {
     const target = meta.target;
-    const targetIsMonth = Array.isArray(target)
-      ? target.includes("serviceMonth")
-      : target === "serviceMonth";
-    return namesIndex || mentions(target, MONTHLY_INDEX) || targetIsMonth;
+    const targetIsField = Array.isArray(target) ? target.includes(field) : target === field;
+    return namesIndex || mentions(target, index) || targetIsField;
   }
   // Raw Postgres errors (node-postgres code 23505, or Prisma's raw-query P2010 wrapping one).
   const raw = e.code === "23505" || cause?.originalCode === "23505";
   return raw && namesIndex;
+}
+
+/**
+ * True only when the database refused a second live monthly invoice for the same customer and month (the
+ * partial unique index `invoices_monthly_once_per_month`). Any other unique error (an invoice number, an
+ * allocation pair) gives false. Use it only around creating a MONTHLY DRAFT, and put the catch OUTSIDE the
+ * interactive transaction (see isUniqueViolationOf), then report the customer as skipped.
+ */
+export function isMonthlyDuplicate(error: unknown): boolean {
+  return isUniqueViolationOf(error, MONTHLY_INDEX, "serviceMonth");
 }
