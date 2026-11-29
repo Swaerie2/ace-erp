@@ -1,7 +1,8 @@
 "use server";
 
-import { DomainError, getPortalDb } from "@ace/core";
+import { DomainError, getPortalDb, todaySA } from "@ace/core";
 import {
+  REPORT_PAYMENT_MESSAGES,
   paymentReportAlertEmail,
   reportPayment,
   reportPaymentInputFromForm,
@@ -45,7 +46,13 @@ export async function reportPaymentAction(
   const guarded = await guardAction(values);
   if ("refused" in guarded) return guarded.refused;
   const parsed = reportPaymentInputFromForm(formData);
-  if (!parsed.ok) return { fieldErrors: parsed.fieldErrors, values, nonce: Date.now() };
+  if (!parsed.ok) {
+    // Show a future date next to the date box even while another box is also wrong (core checks it again).
+    const fieldErrors: Record<string, string> = { ...parsed.fieldErrors };
+    if (!fieldErrors.paidOn && values.paidOn > todaySA())
+      fieldErrors.paidOn = REPORT_PAYMENT_MESSAGES.future;
+    return { fieldErrors, values, nonce: Date.now() };
+  }
   let result: ReportPaymentResult;
   try {
     // reportPayment runs its own transaction and checks the scope inside every query.
@@ -54,7 +61,16 @@ export async function reportPaymentAction(
     if (error instanceof DomainError) return { error: error.message, values, nonce: Date.now() };
     throw error;
   }
-  if (result.outcome === "REFUSED") return { error: result.message, values, nonce: Date.now() };
+  if (result.outcome === "REFUSED") {
+    // The two date refusals belong next to the date box; everything else is a message for the whole form.
+    if (
+      result.message === REPORT_PAYMENT_MESSAGES.future ||
+      result.message === REPORT_PAYMENT_MESSAGES.beforeIssue
+    ) {
+      return { fieldErrors: { paidOn: result.message }, values, nonce: Date.now() };
+    }
+    return { error: result.message, values, nonce: Date.now() };
+  }
   if (result.alertTo) sendAlertLater(result.alertTo);
   // A fixed notice code only: nothing typed goes into the address.
   redirect(`/invoices/${encodeURIComponent(invoiceId)}?notice=reported`);
