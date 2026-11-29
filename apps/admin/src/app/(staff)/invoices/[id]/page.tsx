@@ -96,6 +96,8 @@ export default async function InvoicePage({
   const inv = await getInvoice(db, actor, id);
   if (!inv) notFound();
   const issued = inv.status === "ISSUED";
+  // Links can be listed and cancelled for an issued or a void invoice (voiding does not stop a link working).
+  const linkable = issued || inv.status === "VOID";
   const [loaded, history, settings, linkStatus, billToCustomer] = await Promise.all([
     // A damaged issued invoice (its saved details unreadable) still shows the rest of the page.
     loadInvoiceDocument(db, actor, id).catch((error: unknown) => {
@@ -104,8 +106,9 @@ export default async function InvoicePage({
     }),
     listInvoiceActivity(db, actor, id),
     invoiceSettingsStatus(db, actor),
-    // The WhatsApp block is for issued invoices only: nothing is read for a draft or a voided one.
-    issued ? getInvoiceLinkStatus(db, actor, id) : Promise.resolve(null),
+    // The link status is read for an issued or a voided invoice, never a draft. The contacts are for sending,
+    // which only an issued invoice allows.
+    linkable ? getInvoiceLinkStatus(db, actor, id) : Promise.resolve(null),
     issued ? getCustomer(db, actor, inv.billTo.id) : Promise.resolve(null),
   ]);
   const doc = loaded && loaded !== "damaged" ? loaded.doc : null;
@@ -325,36 +328,46 @@ export default async function InvoicePage({
         </Section>
       ) : null}
 
-      {issued && linkStatus ? (
-        <Section title="Send on WhatsApp">
-          {whatsappContacts.length > 0 ? (
-            <WhatsAppBlock
-              invoiceId={inv.id}
-              contacts={whatsappContacts}
-              blockedReason={whatsappBlockedReason}
-            />
+      {linkable && linkStatus ? (
+        <Section title={issued ? "Send on WhatsApp" : "Links to this invoice"}>
+          {issued ? (
+            whatsappContacts.length > 0 ? (
+              <WhatsAppBlock
+                invoiceId={inv.id}
+                contacts={whatsappContacts}
+                blockedReason={whatsappBlockedReason}
+              />
+            ) : (
+              <p className="text-sm text-charcoal/70">
+                {whatsappBlockedReason ??
+                  `${payerName} has no contact with a phone number yet. Add a cell number on the contact, tick OK to message on WhatsApp, then come back here.`}
+                {whatsappBlockedReason === null ? (
+                  <>
+                    {" "}
+                    <Link
+                      href={`/customers/${inv.billTo.id}?tab=contacts`}
+                      className="inline-flex min-h-10 items-center text-forest underline"
+                    >
+                      Open the contacts
+                    </Link>
+                  </>
+                ) : null}
+              </p>
+            )
           ) : (
             <p className="text-sm text-charcoal/70">
-              {whatsappBlockedReason ??
-                `${payerName} has no contact with a phone number yet. Add a cell number on the contact, tick OK to message on WhatsApp, then come back here.`}
-              {whatsappBlockedReason === null ? (
-                <>
-                  {" "}
-                  <Link
-                    href={`/customers/${inv.billTo.id}?tab=contacts`}
-                    className="inline-flex min-h-10 items-center text-forest underline"
-                  >
-                    Open the contacts
-                  </Link>
-                </>
-              ) : null}
+              This invoice is cancelled. Its links still open a page that says Cancelled. Cancel the
+              links to stop that.
             </p>
           )}
           <div className="space-y-1 border-t border-charcoal/10 pt-3">
             <p className="text-sm">
               Links made: {linkStatus.active} active. Last made{" "}
-              {linkStatus.lastCreatedAt ? day(linkStatus.lastCreatedAt) : "never"}. Client viewed{" "}
-              {linkStatus.firstViewedAt ? day(linkStatus.firstViewedAt) : "not yet"}.
+              {linkStatus.lastCreatedAt ? day(linkStatus.lastCreatedAt) : "never"}. Client{" "}
+              {linkStatus.firstViewedAt
+                ? `first viewed ${day(linkStatus.firstViewedAt)}${linkStatus.lastViewedAt ? `, last viewed ${day(linkStatus.lastViewedAt)}` : ""}`
+                : "has not viewed it yet"}
+              .
             </p>
             <p className="text-xs text-charcoal/60">
               &quot;Viewed&quot; is only a hint. Automatic link previews are ignored, but some mail
@@ -370,7 +383,8 @@ export default async function InvoicePage({
                 className={secondaryButtonClass}
               />
               <span className="min-w-0 text-sm text-charcoal/70">
-                Every link already sent stops working. You can make a new one at any time.
+                Every link already sent stops working.
+                {issued ? " You can make a new one at any time." : ""}
               </span>
             </form>
           ) : null}

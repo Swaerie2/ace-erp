@@ -68,12 +68,17 @@ export function WhatsAppBlock({
       try {
         const result = await createInvoiceLinkAction(invoiceId, contactId);
         if (result && "url" in result) {
-          // The address goes only to the new tab. With no tab (a pop-up blocker), a plain link is shown.
-          if (tab) tab.location.href = result.url;
+          // The address goes only to the new tab. With no tab (a pop-up blocker) or one that was closed
+          // before the server answered, a plain link is shown instead.
+          if (tab && !tab.closed) tab.location.href = result.url;
           else setFallbackUrl(result.url);
         } else {
           tab?.close();
-          if (result && "error" in result) setError(result.error);
+          setError(
+            result && "error" in result
+              ? result.error
+              : "The WhatsApp message could not be prepared. Refresh the page and try again.",
+          );
         }
       } catch {
         tab?.close();
@@ -131,7 +136,7 @@ export function WhatsAppBlock({
       </p>
       {fallbackUrl ? (
         <p className="text-sm">
-          Your browser stopped the new tab from opening.{" "}
+          The new tab did not open or was closed.{" "}
           <a
             href={fallbackUrl}
             target="_blank"
