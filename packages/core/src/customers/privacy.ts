@@ -32,7 +32,8 @@ export async function exportCustomerData(store: Store, actor: Actor, id: string)
  * Permanently removes a customer's personal details but keeps the record, its number and any
  * money amounts, so old invoices still add up. Owner only, cannot be undone.
  * An agency that still manages complexes is refused; a complex loses its Managed by link; the contacts' portal sign-ins end.
- * Invoices keep their numbers and amounts but lose the frozen recipient, typed wording, references and notes; drafts are deleted.
+ * Invoices keep their numbers and amounts but lose the frozen recipient, typed wording, references and notes; drafts and
+ * private invoice links are deleted.
  * Call it inside one transaction (`inTx`) so the updates succeed or fail together.
  *
  * Order matters. The customer row is what carries `anonymisedAt`, so it is written LAST: if

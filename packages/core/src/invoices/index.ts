@@ -69,4 +69,12 @@ export {
   type InvoiceDocumentInput,
   type StatementDocument,
 } from "./document";
+// hashInvoiceLinkToken is used by the portal side directly; it is not exported here.
+export {
+  INVOICE_LINK_MESSAGES,
+  createInvoiceLink,
+  getInvoiceLinkStatus,
+  revokeInvoiceLinks,
+  type InvoiceLinkStatus,
+} from "./links";
 export { checkInvoiceEmailable, emailIssuedInvoices, type InvoiceEmailDeps } from "./emails";

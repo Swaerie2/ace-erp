@@ -57,6 +57,13 @@ export {
   type PortalStatement,
   type PortalStatementCustomer,
 } from "./invoices";
+// Private invoice links take no scope: the unguessable token is the authority (see invoice-link.ts).
+export {
+  getInvoiceViaLink,
+  recordInvoiceLinkView,
+  resolveInvoiceLink,
+  type InvoiceLinkView,
+} from "./invoice-link";
 export { REPORT_PAYMENT_MESSAGES, reportPayment, type ReportPaymentResult } from "./report-payment";
 export { reportPaymentInputFromForm, type ReportPaymentInput } from "../invoices/schemas";
 export { grantPortalAccess, type InviteDeps, type TxRunner } from "./access";

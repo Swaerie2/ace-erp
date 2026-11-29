@@ -14,6 +14,7 @@ export type InvoiceStore = Pick<
   | "payment"
   | "paymentAllocation"
   | "paymentReport"
+  | "invoiceLink"
   | "customer"
   | "contact"
   | "property"

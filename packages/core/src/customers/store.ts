@@ -18,6 +18,7 @@ export type Store = Pick<
   | "invoiceLine"
   | "payment"
   | "paymentReport"
+  | "invoiceLink"
 >;
 
 /** Runs several writes as one all-or-nothing step. */

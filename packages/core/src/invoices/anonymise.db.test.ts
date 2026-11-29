@@ -3,7 +3,9 @@ import { formatCustomerNumber } from "../customers/number";
 import { anonymiseCustomer, exportCustomerData } from "../customers/privacy";
 import { fromDateString } from "../quotes/reference";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
+import { scrubInvoicesForAnonymise } from "./anonymise";
 import { loadInvoiceDocument } from "./document";
+import { createInvoiceLink } from "./links";
 import { getStatement } from "./statements";
 import {
   makeBillingCustomer,
@@ -292,6 +294,64 @@ describe.skipIf(!dbTestsEnabled)("anonymise and export with invoices", () => {
       expect(theirs.invoices[0]).toMatchObject({ recipientName: "ZZ E2E Recipient" });
       expect(theirs.payments.map((p) => p.reference)).toEqual(["ZZ AGENCY REF"]);
       expect(theirs.paymentReports.map((r) => r.reference)).toEqual(["ZZ REPORT REF"]);
+    });
+  });
+
+  it("deletes the private links of invoices billed to or for the customer, only those, and a repeat finds nothing", async () => {
+    await withRollback(async (tx) => {
+      const agency = await makeBillingCustomer(tx);
+      // A complex once billed to the agency (an agency that still manages is refused, so no managed link now).
+      const complex = await makeBillingCustomer(tx);
+      const other = await makeBillingCustomer(tx);
+      const own = await makeIssuedInvoice(tx, {
+        customerId: complex.customerId,
+        dueDate: "2099-01-31",
+      });
+      const viaAgency = await makeIssuedInvoice(tx, {
+        customerId: complex.customerId,
+        billToCustomerId: agency.customerId,
+        dueDate: "2099-01-31",
+      });
+      const agencyOwn = await makeIssuedInvoice(tx, {
+        customerId: agency.customerId,
+        dueDate: "2099-01-31",
+      });
+      const elsewhere = await makeIssuedInvoice(tx, {
+        customerId: other.customerId,
+        dueDate: "2099-01-31",
+      });
+      for (const id of [own, viaAgency, agencyOwn, elsewhere]) {
+        await createInvoiceLink(tx, manager, id);
+      }
+      await createInvoiceLink(tx, manager, own);
+
+      expect((await exportCustomerData(tx, owner, complex.customerId)).invoiceLinkCount).toBe(3);
+      const exported = await exportCustomerData(tx, owner, agency.customerId);
+      expect(exported.invoiceLinkCount).toBe(2);
+      expect(JSON.stringify(exported)).not.toContain("tokenHash");
+
+      await anonymiseCustomer(tx, owner, complex.customerId, formatCustomerNumber(complex.number));
+      const left = async () =>
+        (
+          await tx.invoiceLink.findMany({
+            where: { invoiceId: { in: [own, viaAgency, agencyOwn, elsewhere] } },
+            select: { invoiceId: true },
+          })
+        )
+          .map((l) => l.invoiceId)
+          .sort();
+      // Both the complex's own invoice and the one billed to the agency for its work lose their links.
+      expect(await left()).toEqual([agencyOwn, elsewhere].sort());
+
+      // The invoice part of anonymise again: nothing more to delete, no error.
+      await scrubInvoicesForAnonymise(tx, complex.customerId);
+      expect(await left()).toEqual([agencyOwn, elsewhere].sort());
+      await expect(
+        anonymiseCustomer(tx, owner, complex.customerId, formatCustomerNumber(complex.number)),
+      ).rejects.toThrow("This customer is already anonymised.");
+
+      await anonymiseCustomer(tx, owner, agency.customerId, formatCustomerNumber(agency.number));
+      expect(await left()).toEqual([elsewhere]);
     });
   });
 

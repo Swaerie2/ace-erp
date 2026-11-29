@@ -56,6 +56,7 @@ function fakeStore(
     },
     payment: { updateMany: record("payment.updateMany") },
     paymentReport: { updateMany: record("paymentReport.updateMany") },
+    invoiceLink: { deleteMany: record("invoiceLink.deleteMany") },
     portalSession: { deleteMany: record("portalSession.deleteMany") },
     portalCode: { deleteMany: record("portalCode.deleteMany") },
     auditLog: { create: record("auditLog.create") },
@@ -158,6 +159,14 @@ describe("anonymiseCustomer write order", () => {
     });
     expect(calls.find((c) => c.op === "paymentReport.updateMany")?.data).toEqual({
       reference: null,
+    });
+    // Private invoice links of invoices billed to or for the customer are deleted, before any invoice is
+    // deleted (the link's foreign key restricts) and before the customer row is marked.
+    expect(ops).toContain("invoiceLink.deleteMany");
+    expect(ops.indexOf("invoiceLink.deleteMany")).toBeLessThan(ops.indexOf("invoice.deleteMany"));
+    expect(ops.indexOf("invoiceLink.deleteMany")).toBeLessThan(scrubIndex);
+    expect(calls.find((c) => c.op === "invoiceLink.deleteMany")?.where).toEqual({
+      invoice: { OR: [{ customerId: ID }, { billToCustomerId: ID }] },
     });
     // One line-wording update per line kind.
     expect(ops.filter((op) => op === "invoiceLine.updateMany")).toHaveLength(5);
