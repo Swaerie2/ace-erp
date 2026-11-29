@@ -412,7 +412,7 @@ describe.skipIf(!dbTestsEnabled)("reportPayment, run as ace_portal", () => {
       });
       await asPortal(tx, async () => {
         const scope = await scopeOf(tx, c.email);
-        for (const reference of ["ZZ\u0000REF", "ZZ\nREF", "ZZ‮REF", "ZZ​REF"]) {
+        for (const reference of ["ZZ\u0000REF", "ZZ\nREF", "ZZ\u202EREF", "ZZ\u200BREF"]) {
           expect(await reportPayment(tx, scope, invoiceId, ok(reference)), reference).toEqual({
             outcome: "REFUSED",
             message: SPECIAL_CHARACTERS,
