@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
       { source: "/sign-in", headers: signedInHeaders },
       { source: "/sign-in/:path*", headers: signedInHeaders },
       { source: "/quotes/:path*", headers: signedInHeaders },
+      { source: "/invoices/:path*", headers: signedInHeaders },
+      { source: "/statements/:path*", headers: signedInHeaders },
       // Listed last: when two rules set the same header, the later one wins (Referrer-Policy).
       { source: "/q/:path*", headers: privateLinkHeaders },
     ];
