@@ -36,12 +36,12 @@ export function Contact({ phone, email }: { phone: string; email: string }) {
   return <p>{[phone, email].filter(Boolean).join(" · ")}</p>;
 }
 
-/** What link previews and crawlers see: nothing about the quote. */
-export function BarePage() {
+/** What link previews and crawlers see: nothing about the quote or invoice. */
+export function BarePage({ kind = "quotation" }: { kind?: "quotation" | "invoice" }) {
   return (
     <PageShell>
-      <Notice title="Your quotation from ACE Garden Services">
-        <p>Open this link in your browser to read your quotation.</p>
+      <Notice title={`Your ${kind} from ACE Garden Services`}>
+        <p>Open this link in your browser to read your {kind}.</p>
       </Notice>
     </PageShell>
   );
