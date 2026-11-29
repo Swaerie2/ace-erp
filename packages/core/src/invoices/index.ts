@@ -6,6 +6,7 @@ export * from "./money";
 export * from "./reference";
 export * from "./schemas";
 export * from "./statement-math";
+export * from "./whatsapp";
 export {
   INVOICE_MESSAGES,
   InvoiceDraftConflictError,

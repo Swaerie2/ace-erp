@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseRandToCents } from "../customers/schemas";
+import { normaliseEmail } from "../portal/email-address";
 import { isValidDateString } from "../quotes/reference";
 import { isMonthString } from "./dates";
 import { BILLING_TIMINGS, INVOICE_LINE_KINDS } from "./labels";
@@ -39,6 +40,20 @@ export const reasonSchema = z
 
 // --- settings ---------------------------------------------------------------------------------
 
+/**
+ * The staff address that is told when a client reports a payment. An empty box means no alerts. Trimmed and
+ * lowercase, read like a contact email (the database insists on lowercase too).
+ */
+export const alertEmailSchema = z.string().transform((v, ctx) => {
+  if (v.trim() === "") return "";
+  const email = normaliseEmail(v);
+  if (email === null) {
+    ctx.addIssue({ code: "custom", message: "Enter a valid email address." });
+    return z.NEVER;
+  }
+  return email;
+});
+
 export const invoiceSettingsFormSchema = z
   .object({
     bankName: z.string().trim().max(80, tooLong(80)).refine(plainText, SPECIAL_CHARACTERS),
@@ -63,6 +78,7 @@ export const invoiceSettingsFormSchema = z
         "Enter a whole number of days from 0 to 90.",
       )
       .transform(Number),
+    alertEmail: alertEmailSchema.optional(),
     lateFee: z.string().transform((v, ctx) => {
       const cents = v.trim() === "" ? 0 : parseRandToCents(v);
       if (cents === null || cents > 1_000_000) {
@@ -319,3 +335,52 @@ export const allocationFormSchema = z
     }),
   })
   .transform(({ amount, ...rest }) => ({ ...rest, amountCents: amount }));
+
+// --- "I have paid" reports --------------------------------------------------------------------
+
+/** payment_reports.paidOn must not be before this (the database refuses earlier dates). */
+export const EARLIEST_REPORT_DATE = "2000-01-01";
+export const MAX_REPORT_REFERENCE = 60;
+const PAID_ON_MESSAGE = "Choose the date you paid.";
+
+/**
+ * What a client enters under "I have paid". Whether the date is in the future or before the invoice was issued
+ * is checked where today's date and the invoice are known (the portal function), not here.
+ */
+export const reportPaymentSchema = z.object({
+  paidOn: z
+    .string()
+    .trim()
+    .refine((v) => isValidDateString(v) && v >= EARLIEST_REPORT_DATE, PAID_ON_MESSAGE),
+  reference: z
+    .string()
+    .trim()
+    .min(1, "Enter your bank reference.")
+    .max(MAX_REPORT_REFERENCE, tooLong(MAX_REPORT_REFERENCE))
+    .refine(plainText, SPECIAL_CHARACTERS),
+});
+export type ReportPaymentInput = z.output<typeof reportPaymentSchema>;
+
+/**
+ * Reads the "I have paid" form (a plain record, or the FormData itself). Only the two known boxes are read;
+ * anything else posted is ignored. A missing or non-text box counts as empty. Errors are keyed by box name.
+ */
+export function reportPaymentInputFromForm(
+  values: Record<string, string | undefined> | FormData,
+): FormParse<ReportPaymentInput> {
+  const read = (name: string): string => {
+    const value = values instanceof FormData ? values.get(name) : values[name];
+    return typeof value === "string" ? value : "";
+  };
+  const parsed = reportPaymentSchema.safeParse({
+    paidOn: read("paidOn"),
+    reference: read("reference"),
+  });
+  if (parsed.success) return { ok: true, input: parsed.data };
+  const fieldErrors: Record<string, string> = {};
+  for (const [field, messages] of Object.entries(z.flattenError(parsed.error).fieldErrors)) {
+    const first = (messages as string[] | undefined)?.[0];
+    if (first) fieldErrors[field] = first;
+  }
+  return { ok: false, fieldErrors };
+}

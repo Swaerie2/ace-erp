@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_LINE_CENTS } from "./money";
 import {
+  alertEmailSchema,
   allocationFormSchema,
   bankDetailsReady,
   draftInputFromForm,
@@ -8,6 +9,8 @@ import {
   invoiceSettingsFormSchema,
   paymentInputFromForm,
   reasonSchema,
+  reportPaymentInputFromForm,
+  reportPaymentSchema,
 } from "./schemas";
 
 const ID1 = "11111111-1111-4111-8111-111111111111";
@@ -426,5 +429,169 @@ describe("invoice settings", () => {
     };
     expect(bankDetailsReady(full)).toBe(true);
     expect(bankDetailsReady({ ...full, branchCode: " " })).toBe(false);
+  });
+});
+
+describe("alert email", () => {
+  it("accepts an empty box and a valid address", () => {
+    expect(alertEmailSchema.parse("")).toBe("");
+    expect(alertEmailSchema.parse("   ")).toBe("");
+    expect(alertEmailSchema.parse("staff@example.com")).toBe("staff@example.com");
+  });
+  it("trims and lowercases like a contact email", () => {
+    expect(alertEmailSchema.parse("  Staff.Alerts@Example.COM  ")).toBe("staff.alerts@example.com");
+  });
+  it("refuses things that are not an email address", () => {
+    for (const bad of [
+      "staff",
+      "staff@",
+      "@example.com",
+      "staff@example",
+      "two words@example.com",
+      "a@example.com, b@example.com",
+      "staff@example.com\nbcc: x@example.com",
+      `${"a".repeat(250)}@example.com`,
+    ]) {
+      const result = alertEmailSchema.safeParse(bad);
+      expect(result.success, bad).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe("Enter a valid email address.");
+    }
+  });
+  it("is optional on the settings form and leaves existing behaviour unchanged", () => {
+    const form = {
+      bankName: "ZZ Test Bank",
+      accountHolder: "ACE Garden Services",
+      accountNumber: "1234567890",
+      branchCode: "250655",
+      accountType: "Business cheque",
+      onceOffDueDays: "14",
+      lateFee: "100",
+    };
+    const without = invoiceSettingsFormSchema.parse(form);
+    expect("alertEmail" in without).toBe(false);
+    expect(invoiceSettingsFormSchema.parse({ ...form, alertEmail: "" }).alertEmail).toBe("");
+    expect(
+      invoiceSettingsFormSchema.parse({ ...form, alertEmail: " Alerts@Example.com " }).alertEmail,
+    ).toBe("alerts@example.com");
+    const bad = invoiceSettingsFormSchema.safeParse({ ...form, alertEmail: "nope" });
+    expect(bad.success).toBe(false);
+    expect(bad.error?.issues.map((i) => String(i.path[0]))).toEqual(["alertEmail"]);
+  });
+});
+
+describe("reportPaymentSchema", () => {
+  const ok = { paidOn: "2026-11-20", reference: "ZZ E2E Smith" };
+  const messageFor = (input: Record<string, unknown>, field: string) =>
+    reportPaymentSchema.safeParse(input).error?.issues.find((i) => i.path[0] === field)?.message;
+
+  it("accepts a date and a reference, and trims the reference", () => {
+    expect(reportPaymentSchema.parse({ ...ok, reference: "  INV-2026-0042 Smith  " })).toEqual({
+      paidOn: "2026-11-20",
+      reference: "INV-2026-0042 Smith",
+    });
+  });
+  it("accepts the dates at the edges", () => {
+    expect(reportPaymentSchema.safeParse({ ...ok, paidOn: "2000-01-01" }).success).toBe(true);
+    expect(reportPaymentSchema.safeParse({ ...ok, paidOn: "2024-02-29" }).success).toBe(true);
+  });
+  it("refuses a date that is not real or not in the right shape", () => {
+    for (const paidOn of [
+      "",
+      "2026-02-30",
+      "2025-02-29",
+      "2026-13-01",
+      "20/11/2026",
+      "2026-1-5",
+      "2026-11-20T10:00:00Z",
+      "yesterday",
+    ]) {
+      expect(messageFor({ ...ok, paidOn }, "paidOn"), paidOn).toBe("Choose the date you paid.");
+    }
+  });
+  it("refuses a date before 2000 (the database refuses it too)", () => {
+    expect(messageFor({ ...ok, paidOn: "1999-12-31" }, "paidOn")).toBe("Choose the date you paid.");
+  });
+  it("needs a reference of 1 to 60 characters", () => {
+    expect(messageFor({ ...ok, reference: "" }, "reference")).toBe("Enter your bank reference.");
+    expect(messageFor({ ...ok, reference: "   " }, "reference")).toBe("Enter your bank reference.");
+    expect(reportPaymentSchema.safeParse({ ...ok, reference: "x" }).success).toBe(true);
+    expect(reportPaymentSchema.safeParse({ ...ok, reference: "x".repeat(60) }).success).toBe(true);
+    expect(messageFor({ ...ok, reference: "x".repeat(61) }, "reference")).toBe(
+      "Keep this under 60 characters.",
+    );
+    // Spaces around a 60 character reference are not counted.
+    expect(reportPaymentSchema.safeParse({ ...ok, reference: ` ${"x".repeat(60)} ` }).success).toBe(
+      true,
+    );
+  });
+  it("refuses control characters and line breaks in the reference", () => {
+    for (const reference of ["bad\u0000ref", "two\nlines", "tab\there", "esc\u001b", "del\u007f"]) {
+      expect(messageFor({ ...ok, reference }, "reference")).toBe("Remove the special characters.");
+    }
+  });
+  it("keeps accents, symbols and emoji in the reference", () => {
+    const reference = "Zoë & Sons #1 100% \u{1F600}";
+    expect(reportPaymentSchema.parse({ ...ok, reference }).reference).toBe(reference);
+  });
+});
+
+describe("reportPaymentInputFromForm", () => {
+  it("reads a plain record", () => {
+    expect(reportPaymentInputFromForm({ paidOn: "2026-11-20", reference: " Smith 42 " })).toEqual({
+      ok: true,
+      input: { paidOn: "2026-11-20", reference: "Smith 42" },
+    });
+  });
+  it("reads a FormData too", () => {
+    const formData = new FormData();
+    formData.set("paidOn", "2026-11-20");
+    formData.set("reference", "Smith 42");
+    formData.set("ignored", "x");
+    expect(reportPaymentInputFromForm(formData)).toEqual({
+      ok: true,
+      input: { paidOn: "2026-11-20", reference: "Smith 42" },
+    });
+  });
+  it("explains each problem next to its box, by field name", () => {
+    expect(reportPaymentInputFromForm({ paidOn: "", reference: "" })).toEqual({
+      ok: false,
+      fieldErrors: { paidOn: "Choose the date you paid.", reference: "Enter your bank reference." },
+    });
+    expect(reportPaymentInputFromForm({ paidOn: "2026-02-30", reference: "ok" })).toEqual({
+      ok: false,
+      fieldErrors: { paidOn: "Choose the date you paid." },
+    });
+    expect(reportPaymentInputFromForm({ paidOn: "2026-11-20", reference: "x".repeat(61) })).toEqual(
+      {
+        ok: false,
+        fieldErrors: { reference: "Keep this under 60 characters." },
+      },
+    );
+    expect(reportPaymentInputFromForm({ paidOn: "2026-11-20", reference: "a\u0000b" })).toEqual({
+      ok: false,
+      fieldErrors: { reference: "Remove the special characters." },
+    });
+  });
+  it("treats missing fields and file uploads as empty", () => {
+    expect(reportPaymentInputFromForm({})).toEqual({
+      ok: false,
+      fieldErrors: { paidOn: "Choose the date you paid.", reference: "Enter your bank reference." },
+    });
+    const formData = new FormData();
+    formData.set("paidOn", new File(["x"], "x.txt"));
+    formData.set("reference", "ok");
+    expect(reportPaymentInputFromForm(formData)).toEqual({
+      ok: false,
+      fieldErrors: { paidOn: "Choose the date you paid." },
+    });
+  });
+  it("never lets a client-supplied field it does not know reach the result", () => {
+    const parsed = reportPaymentInputFromForm({
+      paidOn: "2026-11-20",
+      reference: "ok",
+      status: "CONFIRMED",
+      invoiceId: "x",
+    });
+    expect(parsed).toEqual({ ok: true, input: { paidOn: "2026-11-20", reference: "ok" } });
   });
 });
