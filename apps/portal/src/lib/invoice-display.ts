@@ -27,11 +27,11 @@ const showsDueDate = (status: PortalInvoiceStatus): boolean =>
 
 /**
  * The invoice document as a client sees it: a void invoice reads "Cancelled" (the shared document says
- * "voided", which is staff wording). A cancelled or paid invoice shows no due date. Everything else is
- * unchanged. Used for the screen and the PDF.
+ * "voided", which is staff wording). A cancelled invoice shows no due date (nothing is owed on it); a paid invoice keeps
+ * it, as the client's record. Everything else is unchanged. Used for the screen and the PDF.
  */
 export function clientInvoiceDoc(doc: InvoiceDocument): InvoiceDocument {
-  const base = doc.status === "VOID" || doc.status === "PAID" ? { ...doc, dueDate: null } : doc;
+  const base = doc.status === "VOID" ? { ...doc, dueDate: null } : doc;
   if (doc.status !== "VOID") return base;
   return { ...base, statusLabel: INVOICE_STATUS_LABELS.VOID, banner: CANCELLED_BANNER };
 }
