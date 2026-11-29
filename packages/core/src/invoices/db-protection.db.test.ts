@@ -152,12 +152,13 @@ describe.skipIf(!dbTestsEnabled)("invoice database protections", () => {
       expect(indexes[0]?.indexdef).toMatch(/WAITING/);
       const checks = await tx.$queryRaw<{ conname: string }[]>`
         select conname from pg_constraint
-        where conname in ('payment_reports_paid_on_sane', 'invoice_links_expires_after_created',
-                          'invoice_settings_alert_email_form')`;
+        where conname in ('payment_reports_paid_on_sane', 'payment_reports_reference_length',
+                          'invoice_links_expires_after_created', 'invoice_settings_alert_email_form')`;
       expect(checks.map((c) => c.conname).sort()).toEqual([
         "invoice_links_expires_after_created",
         "invoice_settings_alert_email_form",
         "payment_reports_paid_on_sane",
+        "payment_reports_reference_length",
       ]);
     });
   });
@@ -544,5 +545,117 @@ describe.skipIf(!dbTestsEnabled)("invoice database protections", () => {
         });
       }),
     ).rejects.toThrow(/payments_void_pair/);
+  });
+});
+
+// The portal's own database login (the ace_portal role) and the two row rules this module adds for it: it never
+// sees a draft invoice, and it can add only a WAITING payment report for an ISSUED invoice. These need the
+// 20261128120000_invoices_portal migration applied.
+describe.skipIf(!dbTestsEnabled)("ace_portal row rules for invoices and payment reports", () => {
+  const AS_PORTAL = `SET LOCAL ROLE "ace_portal"`;
+  const RLS = /violates row-level security/i;
+  const reportSql = (invoiceId: string, status: string, reference = "ZZ E2E ref") =>
+    `insert into payment_reports ("id", "invoiceId", "paidOn", "reference", "status", "createdAt")
+     values (gen_random_uuid(), '${invoiceId}', '2026-11-01', '${reference}', '${status}', now())`;
+
+  it("cannot read a draft invoice, even by its id, but reads issued and void ones", async () => {
+    await withRollback(async (tx) => {
+      const c = await customer(tx);
+      const d = await draft(tx, c);
+      const i = await issued(tx, c);
+      const v = await issued(tx, c, { status: "VOID", voidedAt: new Date() });
+      await tx.$executeRawUnsafe(AS_PORTAL);
+      const byId = async (id: string) =>
+        (
+          await tx.$queryRawUnsafe<{ id: string }[]>(
+            `select "id" from invoices where "id" = '${id}'::uuid`,
+          )
+        ).length;
+      expect(await byId(d.id)).toBe(0);
+      expect(await byId(i.id)).toBe(1);
+      expect(await byId(v.id)).toBe(1);
+      // Reading everything shows no draft either.
+      const all = await tx.$queryRawUnsafe<{ status: string }[]>(`select "status" from invoices`);
+      expect(all.some((r) => r.status === "DRAFT")).toBe(false);
+      await tx.$executeRawUnsafe(`RESET ROLE`);
+    });
+  });
+
+  it("can add a WAITING report for an issued invoice, and a 100 character reference", async () => {
+    await withRollback(async (tx) => {
+      const inv = await issued(tx, await customer(tx));
+      await tx.$executeRawUnsafe(AS_PORTAL);
+      await tx.$executeRawUnsafe(reportSql(inv.id, "WAITING", "x".repeat(100)));
+      await tx.$executeRawUnsafe(`RESET ROLE`);
+      expect(
+        await tx.paymentReport.count({ where: { invoiceId: inv.id, status: "WAITING" } }),
+      ).toBe(1);
+    });
+  });
+
+  it("refuses a report that is not WAITING (the status rule, then the resolved rule)", async () => {
+    for (const status of ["CONFIRMED", "DISMISSED"]) {
+      await expect(
+        withRollback(async (tx) => {
+          const inv = await issued(tx, await customer(tx));
+          await tx.$executeRawUnsafe(AS_PORTAL);
+          await tx.$executeRawUnsafe(reportSql(inv.id, status));
+        }),
+        status,
+      ).rejects.toThrow(/violates row-level security|payment_reports_resolved_iff_not_waiting/i);
+    }
+  });
+
+  it("refuses a WAITING report for a draft, a void or a non-existent invoice", async () => {
+    await expect(
+      withRollback(async (tx) => {
+        const d = await draft(tx, await customer(tx));
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql(d.id, "WAITING"));
+      }),
+    ).rejects.toThrow(RLS);
+    await expect(
+      withRollback(async (tx) => {
+        const v = await issued(tx, await customer(tx), { status: "VOID", voidedAt: new Date() });
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql(v.id, "WAITING"));
+      }),
+    ).rejects.toThrow(RLS);
+    await expect(
+      withRollback(async (tx) => {
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql("00000000-0000-4000-8000-000000000000", "WAITING"));
+      }),
+    ).rejects.toThrow(RLS);
+  });
+
+  it("refuses a second WAITING report for the same invoice (one-waiting index)", async () => {
+    await expect(
+      withRollback(async (tx) => {
+        const inv = await issued(tx, await customer(tx));
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql(inv.id, "WAITING"));
+        await tx.$executeRawUnsafe(reportSql(inv.id, "WAITING"));
+      }),
+    ).rejects.toThrow(/payment_reports_one_waiting_per_invoice/);
+  });
+
+  it("refuses a reference longer than 100 characters, and a paid-on date before 2000", async () => {
+    await expect(
+      withRollback(async (tx) => {
+        const inv = await issued(tx, await customer(tx));
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql(inv.id, "WAITING", "x".repeat(101)));
+      }),
+    ).rejects.toThrow(/payment_reports_reference_length/);
+    await expect(
+      withRollback(async (tx) => {
+        const inv = await issued(tx, await customer(tx));
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(
+          reportSql(inv.id, "WAITING").replace("'2026-11-01'", "'1999-12-31'"),
+        );
+      }),
+    ).rejects.toThrow(/payment_reports_paid_on_sane/);
   });
 });

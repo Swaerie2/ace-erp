@@ -23,15 +23,15 @@ Clients can see and download their invoices and statements in the portal and tel
 - **`invoice_links`**: `id`, `invoiceId` (restrict), `tokenHash` (unique; SHA-256 of the 43-character base64url token, same generator as quote links; the token itself is shown once to staff and never stored or logged), `expiresAt`, `revokedAt`, `createdById` (staff), `createdAt`, `firstViewedAt`, `lastViewedAt`. RLS on; revoked from `anon` and `authenticated`.
 - **`contacts.whatsappOk`** `Boolean @default(false)`.
 - **`invoice_settings.alertEmail`** `String @default("")` (lowercase, validated like contact emails).
-- **`payment_reports`**: a partial unique index `(invoiceId) WHERE status = 'WAITING'` (one waiting report per invoice) and a CHECK that `paidOn` is not before 2000 (sanity). The table already exists (5a).
-- **Frozen portal grants** (`EXPECTED_PORTAL_GRANTS` catalogue updated, nothing else changes). Column-level, all with `USING (true)` policies, so every portal query must carry its own scope in its WHERE clause (the Module 4 rule):
-  - `invoices`: SELECT of `id, customerId, billToCustomerId, kind, serviceMonth, status, numberYear, numberSeq, issuedAt, dueDate, totalCents, recipientName, recipientAddress, bankSnapshot, voidedAt` (not `contentHash`, staff ids, void reason, email status).
+- **`payment_reports`**: a partial unique index `(invoiceId) WHERE status = 'WAITING'` (one waiting report per invoice), a CHECK that `paidOn` is not before 2000 (sanity) and a CHECK that `reference` is at most 100 characters (the app allows 60). The table already exists (5a).
+- **Frozen portal grants** (`EXPECTED_PORTAL_GRANTS` catalogue updated, nothing else changes). Column-level, almost all with `USING (true)` policies (exceptions below), so every portal query must carry its own scope in its WHERE clause (the Module 4 rule):
+  - `invoices`: SELECT of `id, customerId, billToCustomerId, kind, serviceMonth, status, numberYear, numberSeq, issuedAt, dueDate, totalCents, recipientName, recipientAddress, bankSnapshot, voidedAt` (not `contentHash`, staff ids, void reason, email status). The policy is `USING ("status" <> 'DRAFT')`, not `USING (true)`: a draft invoice is unreadable by the portal role even if a query forgets its own filter.
   - `invoice_lines`: SELECT of `id, invoiceId, sortOrder, kind, description, amountCents` (not `propertyId`, `sourceQuoteLineId` or `forInvoiceId`).
-  - `payment_allocations`: SELECT of `invoiceId, paymentId, amountCents`; `payments`: SELECT of `id, payerCustomerId, receivedOn, amountCents, voidedAt` (NO `reference`, `note`, `voidReason`).
-  - `payment_reports`: SELECT of `id, invoiceId, status, paidOn, createdAt`; INSERT of `invoiceId, reportedByContactId, paidOn, reference`.
-  - `invoice_links`: SELECT of `id, invoiceId, tokenHash, expiresAt, revokedAt`; UPDATE of `firstViewedAt, lastViewedAt`.
-  - `invoice_settings`: SELECT of `alertEmail` only. `contacts`, `customers`, `quotes` grants unchanged.
-  - The portal never writes invoices, payments or allocations.
+  - `payment_allocations`: SELECT of `id, invoiceId, paymentId, amountCents`; `payments`: SELECT of `id, payerCustomerId, receivedOn, amountCents, voidedAt` (NO `reference`, `note`, `voidReason`).
+  - `payment_reports`: SELECT of `id, invoiceId, status, paidOn, createdAt`; INSERT of `id, invoiceId, reportedByContactId, paidOn, reference, status, createdAt` (Prisma always writes the id, status and created time in an insert; the portal has no right to `resolvedAt` or `resolvedById`). The INSERT policy is `WITH CHECK ("status" = 'WAITING' AND EXISTS (an ISSUED invoice with that id))`: the portal can only add a waiting report for an issued invoice, never a confirmed or dismissed one, and never one for a draft, void or unknown invoice.
+  - `invoice_links`: SELECT of `id, invoiceId, tokenHash, expiresAt, revokedAt, firstViewedAt, lastViewedAt` (the view times are readable because "set the first view only if empty" must read them); UPDATE of `firstViewedAt, lastViewedAt`.
+  - `invoice_settings`: SELECT of `id, alertEmail` only (Prisma adds the key to every select; policy `USING ("id" = 'singleton')`). `customers`: SELECT of `number` added (the other customer and contact grants are unchanged; `contacts.whatsappOk` is not readable by the portal). `quotes` grants unchanged.
+  - The portal never writes invoices, payments or allocations. Prisma pitfall for portal code: `create` or `update` without a `select` returns every column (`RETURNING *`) and fails with "permission denied" under these column grants, so every portal write names a `select` of granted columns.
 
 ## Core (packages/core)
 

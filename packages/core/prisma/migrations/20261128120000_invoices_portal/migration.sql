@@ -67,6 +67,11 @@ CREATE UNIQUE INDEX "payment_reports_one_waiting_per_invoice" ON "payment_report
 ALTER TABLE "payment_reports"
   ADD CONSTRAINT "payment_reports_paid_on_sane" CHECK ("paidOn" >= DATE '2000-01-01');
 
+-- The typed bank reference is short (the app allows 60 characters; the database is the backstop at 100).
+ALTER TABLE "payment_reports"
+  ADD CONSTRAINT "payment_reports_reference_length"
+  CHECK ("reference" IS NULL OR char_length("reference") <= 100);
+
 -- ---------------------------------------------------------------------------
 -- The ace_portal role gains exactly the columns the portal invoice functions need, column by column, and
 -- nothing else. Every policy is USING (true): each portal query carries its own scope in its WHERE clause
@@ -75,12 +80,13 @@ ALTER TABLE "payment_reports"
 -- void reason, the email status, invoice_counters or contacts.whatsappOk. Frozen by portal-role.db.test.ts.
 -- ---------------------------------------------------------------------------
 
--- Invoices: read-only, issued and void invoices are told apart by the app (status).
+-- Invoices: read-only. The policy hides drafts from the portal role altogether, so even a portal query that
+-- forgets its own status filter can never see a draft. Issued and void invoices are told apart by status.
 GRANT SELECT (
   "id", "customerId", "billToCustomerId", "kind", "serviceMonth", "status", "numberYear", "numberSeq",
   "issuedAt", "dueDate", "totalCents", "recipientName", "recipientAddress", "bankSnapshot", "voidedAt"
 ) ON "invoices" TO "ace_portal";
-CREATE POLICY "ace_portal_access" ON "invoices" AS PERMISSIVE FOR SELECT TO "ace_portal" USING (true);
+CREATE POLICY "ace_portal_access" ON "invoices" AS PERMISSIVE FOR SELECT TO "ace_portal" USING ("status" <> 'DRAFT');
 
 GRANT SELECT ("id", "invoiceId", "sortOrder", "kind", "description", "amountCents") ON "invoice_lines" TO "ace_portal";
 CREATE POLICY "ace_portal_access" ON "invoice_lines" AS PERMISSIVE FOR SELECT TO "ace_portal" USING (true);
@@ -94,14 +100,20 @@ CREATE POLICY "ace_portal_access" ON "payments" AS PERMISSIVE FOR SELECT TO "ace
 
 -- "I have paid": the portal reads the state of reports and adds a new one. Prisma always writes the id, the status
 -- and the created time in an insert (it fills their defaults itself), so those three columns are granted too; the
--- policy lets the portal insert only a WAITING report (never a confirmed or dismissed one), and it cannot set
--- resolvedAt or resolvedById at all.
+-- policy lets the portal insert only a WAITING report (never a confirmed or dismissed one) and only for an
+-- ISSUED invoice that exists (a draft, void or unknown invoice is refused), and it cannot set resolvedAt or
+-- resolvedById at all.
 GRANT SELECT ("id", "invoiceId", "status", "paidOn", "createdAt") ON "payment_reports" TO "ace_portal";
 GRANT INSERT ("id", "invoiceId", "reportedByContactId", "paidOn", "reference", "status", "createdAt")
   ON "payment_reports" TO "ace_portal";
 CREATE POLICY "ace_portal_access" ON "payment_reports" AS PERMISSIVE FOR SELECT TO "ace_portal" USING (true);
 CREATE POLICY "ace_portal_insert" ON "payment_reports" AS PERMISSIVE FOR INSERT TO "ace_portal"
-  WITH CHECK ("status" = 'WAITING');
+  WITH CHECK (
+    "status" = 'WAITING'
+    AND EXISTS (
+      SELECT 1 FROM "invoices" i WHERE i."id" = "payment_reports"."invoiceId" AND i."status" = 'ISSUED'
+    )
+  );
 
 -- Private invoice links: read the hash and state, and note when a link was first and last opened. The two view
 -- times are readable too, because "set the first view only if it is still empty" has to look at the column.
