@@ -1,6 +1,7 @@
 import { getPortalDb } from "@ace/core";
-import { getPortalHome } from "@ace/core/portal";
+import { getPortalHome, listPortalStatementCustomers, type PortalScope } from "@ace/core/portal";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { fieldClass, secondaryButtonClass } from "@/components/form-classes";
 import { SignedInShell } from "@/components/signed-in-shell";
 import { requireSession } from "@/lib/session";
@@ -13,6 +14,19 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Whether the person pays for anything (and so has statements). A failed lookup never breaks the start page:
+ * the Statements link is then left out, and only fixed words are logged.
+ */
+async function hasStatements(scope: PortalScope): Promise<boolean> {
+  try {
+    return (await listPortalStatementCustomers(getPortalDb(), scope)).length > 0;
+  } catch {
+    console.error("The statement accounts could not be checked, so the link was left out.");
+    return false;
+  }
+}
+
 export default async function HomePage({
   searchParams,
 }: {
@@ -23,10 +37,21 @@ export default async function HomePage({
   // Trimmed and capped here; core caps it again and only uses it to filter names inside the scope.
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
   const home = await getPortalHome(getPortalDb(), session.scope, { q });
+  const showStatements = await hasStatements(session.scope);
   // Collapsed by default when there are many groups.
   const open = home.groups.length <= 3;
   return (
     <SignedInShell>
+      <nav aria-label="Invoices and statements" className="flex flex-wrap gap-2">
+        <Link href="/invoices" prefetch={false} className={secondaryButtonClass}>
+          Invoices
+        </Link>
+        {showStatements ? (
+          <Link href="/statements" prefetch={false} className={secondaryButtonClass}>
+            Statements
+          </Link>
+        ) : null}
+      </nav>
       <h1 className="font-display text-2xl font-semibold text-forest">
         {home.hasManaged ? "My complexes" : "Your quotes"}
       </h1>

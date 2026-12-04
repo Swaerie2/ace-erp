@@ -17,6 +17,7 @@ export type ContactRow = {
   phone: string | null;
   receivesQuotes: boolean;
   receivesInvoices: boolean;
+  whatsappOk: boolean;
 };
 
 function toValues(c?: ContactRow): Record<string, string> {
@@ -27,6 +28,7 @@ function toValues(c?: ContactRow): Record<string, string> {
   if (c.phone) v.phone = c.phone;
   if (c.receivesQuotes) v.receivesQuotes = "on";
   if (c.receivesInvoices) v.receivesInvoices = "on";
+  if (c.whatsappOk) v.whatsappOk = "on";
   return v;
 }
 

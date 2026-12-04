@@ -61,8 +61,8 @@ async function grantsOfPortal(tx: Tx): Promise<string[]> {
   return rows.map((r) => r.p).sort();
 }
 
-// Checked by eye against migrations/20261121120000_client_link and 20261123120000_client_portal: exactly
-// what they grant, no more. Sorted with the default JavaScript sort.
+// Checked by eye against migrations/20261121120000_client_link, 20261123120000_client_portal and
+// 20261128120000_invoices_portal: exactly what they grant, no more. Sorted with the default JavaScript sort.
 const EXPECTED_PORTAL_GRANTS: string[] = [
   "public.audit_log.id:SELECT",
   "public.audit_log:INSERT",
@@ -111,10 +111,64 @@ const EXPECTED_PORTAL_GRANTS: string[] = [
   "public.customers.displayName:SELECT",
   "public.customers.id:SELECT",
   "public.customers.managedById:SELECT",
+  "public.customers.number:SELECT",
   "public.customers.status:SELECT",
   "public.customers.status:UPDATE",
   "public.customers.type:SELECT",
   "public.customers.updatedAt:UPDATE",
+  "public.invoice_lines.amountCents:SELECT",
+  "public.invoice_lines.description:SELECT",
+  "public.invoice_lines.id:SELECT",
+  "public.invoice_lines.invoiceId:SELECT",
+  "public.invoice_lines.kind:SELECT",
+  "public.invoice_lines.sortOrder:SELECT",
+  "public.invoice_links.expiresAt:SELECT",
+  "public.invoice_links.firstViewedAt:SELECT",
+  "public.invoice_links.firstViewedAt:UPDATE",
+  "public.invoice_links.id:SELECT",
+  "public.invoice_links.invoiceId:SELECT",
+  "public.invoice_links.lastViewedAt:SELECT",
+  "public.invoice_links.lastViewedAt:UPDATE",
+  "public.invoice_links.revokedAt:SELECT",
+  "public.invoice_links.tokenHash:SELECT",
+  "public.invoice_settings.alertEmail:SELECT",
+  "public.invoice_settings.id:SELECT",
+  "public.invoices.bankSnapshot:SELECT",
+  "public.invoices.billToCustomerId:SELECT",
+  "public.invoices.customerId:SELECT",
+  "public.invoices.dueDate:SELECT",
+  "public.invoices.id:SELECT",
+  "public.invoices.issuedAt:SELECT",
+  "public.invoices.kind:SELECT",
+  "public.invoices.numberSeq:SELECT",
+  "public.invoices.numberYear:SELECT",
+  "public.invoices.recipientAddress:SELECT",
+  "public.invoices.recipientName:SELECT",
+  "public.invoices.serviceMonth:SELECT",
+  "public.invoices.status:SELECT",
+  "public.invoices.totalCents:SELECT",
+  "public.invoices.voidedAt:SELECT",
+  "public.payment_allocations.amountCents:SELECT",
+  "public.payment_allocations.id:SELECT",
+  "public.payment_allocations.invoiceId:SELECT",
+  "public.payment_allocations.paymentId:SELECT",
+  "public.payment_reports.createdAt:INSERT",
+  "public.payment_reports.createdAt:SELECT",
+  "public.payment_reports.id:INSERT",
+  "public.payment_reports.id:SELECT",
+  "public.payment_reports.invoiceId:INSERT",
+  "public.payment_reports.invoiceId:SELECT",
+  "public.payment_reports.paidOn:INSERT",
+  "public.payment_reports.paidOn:SELECT",
+  "public.payment_reports.reference:INSERT",
+  "public.payment_reports.reportedByContactId:INSERT",
+  "public.payment_reports.status:INSERT",
+  "public.payment_reports.status:SELECT",
+  "public.payments.amountCents:SELECT",
+  "public.payments.id:SELECT",
+  "public.payments.payerCustomerId:SELECT",
+  "public.payments.receivedOn:SELECT",
+  "public.payments.voidedAt:SELECT",
   "public.portal_codes:DELETE",
   "public.portal_codes:INSERT",
   "public.portal_codes:SELECT",
@@ -190,7 +244,7 @@ const EXPECTED_PORTAL_GRANTS: string[] = [
 ];
 
 describe.skipIf(!dbTestsEnabled)("the ace_portal role: exact privileges", () => {
-  it("holds exactly the privileges the two portal migrations grant, and nothing else", async () => {
+  it("holds exactly the privileges the three portal migrations grant, and nothing else", async () => {
     await withRollback(async (tx) => {
       expect(await grantsOfPortal(tx)).toEqual(EXPECTED_PORTAL_GRANTS);
     });
@@ -304,6 +358,147 @@ describe.skipIf(!dbTestsEnabled)("the ace_portal role: exact privileges", () => 
     });
   });
 
+  it("can read only the granted invoice columns and write only the payment report and link-view columns", async () => {
+    await withRollback(async (tx) => {
+      const readable: Record<string, string[]> = {
+        invoices: [
+          "id",
+          "customerId",
+          "billToCustomerId",
+          "kind",
+          "serviceMonth",
+          "status",
+          "numberYear",
+          "numberSeq",
+          "issuedAt",
+          "dueDate",
+          "totalCents",
+          "recipientName",
+          "recipientAddress",
+          "bankSnapshot",
+          "voidedAt",
+        ],
+        invoice_lines: ["id", "invoiceId", "sortOrder", "kind", "description", "amountCents"],
+        payment_allocations: ["id", "paymentId", "invoiceId", "amountCents"],
+        payments: ["id", "payerCustomerId", "receivedOn", "amountCents", "voidedAt"],
+        payment_reports: ["id", "invoiceId", "status", "paidOn", "createdAt"],
+        invoice_links: [
+          "id",
+          "invoiceId",
+          "tokenHash",
+          "expiresAt",
+          "revokedAt",
+          "firstViewedAt",
+          "lastViewedAt",
+        ],
+        invoice_settings: ["id", "alertEmail"],
+      };
+      const hidden: Record<string, string[]> = {
+        invoices: [
+          "contentHash",
+          "voidReason",
+          "voidedById",
+          "issuedById",
+          "createdById",
+          "createdAt",
+          "draftVersion",
+          "sourceQuoteId",
+          "emailStatus",
+          "emailedAt",
+        ],
+        invoice_lines: ["propertyId", "sourceQuoteLineId", "forInvoiceId"],
+        payments: ["reference", "note", "voidReason", "voidedById", "recordedById", "createdAt"],
+        payment_reports: ["reportedByContactId", "reference", "resolvedAt", "resolvedById"],
+        invoice_links: ["createdById", "createdAt"],
+        invoice_settings: [
+          "bankName",
+          "accountHolder",
+          "accountNumber",
+          "branchCode",
+          "accountType",
+          "onceOffDueDays",
+          "lateFeeCents",
+          "updatedAt",
+          "updatedById",
+        ],
+        invoice_counters: ["year", "lastSeq"],
+      };
+      for (const [table, cols] of Object.entries(readable)) {
+        for (const c of cols) {
+          expect(await privilege(tx, column(table, c, "SELECT")), `select ${table}.${c}`).toBe(
+            true,
+          );
+        }
+      }
+      for (const [table, cols] of Object.entries(hidden)) {
+        for (const c of cols) {
+          expect(await privilege(tx, column(table, c, "SELECT")), `select ${table}.${c}`).toBe(
+            false,
+          );
+        }
+      }
+      // The only writes: a new "I have paid" report, and the two link view times.
+      for (const c of [
+        "id",
+        "invoiceId",
+        "reportedByContactId",
+        "paidOn",
+        "reference",
+        "status",
+        "createdAt",
+      ]) {
+        expect(await privilege(tx, column("payment_reports", c, "INSERT")), `insert ${c}`).toBe(
+          true,
+        );
+      }
+      for (const c of ["resolvedAt", "resolvedById"]) {
+        expect(await privilege(tx, column("payment_reports", c, "INSERT")), `insert ${c}`).toBe(
+          false,
+        );
+      }
+      for (const c of ["firstViewedAt", "lastViewedAt"]) {
+        expect(await privilege(tx, column("invoice_links", c, "UPDATE")), `update ${c}`).toBe(true);
+      }
+      for (const c of ["tokenHash", "expiresAt", "revokedAt", "invoiceId", "createdById"]) {
+        expect(await privilege(tx, column("invoice_links", c, "UPDATE")), `update ${c}`).toBe(
+          false,
+        );
+      }
+      // No table-wide rights anywhere in the invoice area.
+      for (const table of [
+        "invoices",
+        "invoice_lines",
+        "payments",
+        "payment_allocations",
+        "payment_reports",
+        "invoice_links",
+        "invoice_settings",
+        "invoice_counters",
+      ]) {
+        for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
+          expect(await privilege(tx, tablePriv(table, p)), `${p} on ${table}`).toBe(false);
+        }
+      }
+      // The portal never writes invoices, lines, payments or allocations (any column).
+      const never: Record<string, string[]> = {
+        invoices: ["id", "totalCents", "status", "voidedAt", "bankSnapshot"],
+        invoice_lines: ["id", "amountCents", "description"],
+        payments: ["id", "amountCents", "voidedAt", "reference"],
+        payment_allocations: ["id", "amountCents", "invoiceId"],
+      };
+      for (const [table, cols] of Object.entries(never)) {
+        for (const c of cols) {
+          expect(await privilege(tx, column(table, c, "UPDATE")), `update ${table}.${c}`).toBe(
+            false,
+          );
+          expect(await privilege(tx, column(table, c, "INSERT")), `insert ${table}.${c}`).toBe(
+            false,
+          );
+        }
+      }
+    });
+  });
+
   it("has no access to anything else it does not need", async () => {
     await withRollback(async (tx) => {
       for (const table of [
@@ -338,7 +533,7 @@ describe.skipIf(!dbTestsEnabled)("the ace_portal role: exact privileges", () => 
           true,
         );
       }
-      for (const c of ["receivesInvoices", "createdAt"]) {
+      for (const c of ["receivesInvoices", "createdAt", "whatsappOk"]) {
         expect(await privilege(tx, column("contacts", c, "SELECT")), `select contacts.${c}`).toBe(
           false,
         );
@@ -356,7 +551,14 @@ describe.skipIf(!dbTestsEnabled)("the ace_portal role: exact privileges", () => 
           true,
         );
       }
-      for (const c of ["email", "role", "customerId", "receivesQuotes", "receivesInvoices"]) {
+      for (const c of [
+        "email",
+        "role",
+        "customerId",
+        "receivesQuotes",
+        "receivesInvoices",
+        "whatsappOk",
+      ]) {
         expect(await privilege(tx, column("contacts", c, "UPDATE")), `update contacts.${c}`).toBe(
           false,
         );
@@ -376,19 +578,13 @@ describe.skipIf(!dbTestsEnabled)("the ace_portal role: exact privileges", () => 
         "consentSource",
         "managedById",
         "billsToManager",
+        "number",
       ]) {
         expect(await privilege(tx, column("customers", c, "SELECT")), `select customers.${c}`).toBe(
           true,
         );
       }
-      for (const c of [
-        "notes",
-        "number",
-        "registrationNumber",
-        "sourceNote",
-        "consentNote",
-        "createdById",
-      ]) {
+      for (const c of ["notes", "registrationNumber", "sourceNote", "consentNote", "createdById"]) {
         expect(await privilege(tx, column("customers", c, "SELECT")), `select customers.${c}`).toBe(
           false,
         );
@@ -500,6 +696,28 @@ describe.skipIf(!dbTestsEnabled)("the ace_portal role: refused statements", () =
     ["deleting quotes", `delete from quotes`],
     ["deleting audit lines", `delete from audit_log`],
     ["reading the wording table", `select * from quote_wording limit 1`],
+    ["reading every invoice column", `select * from invoices limit 1`],
+    ["reading an invoice's content hash", `select "contentHash" from invoices limit 1`],
+    ["reading an invoice's void reason", `select "voidReason" from invoices limit 1`],
+    ["reading a payment's bank reference", `select "reference" from payments limit 1`],
+    ["reading a payment's note", `select "note" from payments limit 1`],
+    ["reading a payment's void reason", `select "voidReason" from payments limit 1`],
+    ["reading the invoice counters", `select * from invoice_counters limit 1`],
+    ["reading the bank details setting", `select "bankName" from invoice_settings limit 1`],
+    ["reading a contact's WhatsApp flag", `select "whatsappOk" from contacts limit 1`],
+    ["reading who made an invoice link", `select "createdById" from invoice_links limit 1`],
+    ["changing an invoice", `update invoices set "totalCents" = 1`],
+    ["adding an invoice", `insert into invoices ("id") values (gen_random_uuid())`],
+    ["deleting an invoice", `delete from invoices`],
+    ["adding a payment", `insert into payments ("id") values (gen_random_uuid())`],
+    ["changing a payment", `update payments set "amountCents" = 1`],
+    ["adding an allocation", `insert into payment_allocations ("id") values (gen_random_uuid())`],
+    ["adding an invoice link", `insert into invoice_links ("id") values (gen_random_uuid())`],
+    ["deleting an invoice link", `delete from invoice_links`],
+    ["changing a link's expiry", `update invoice_links set "expiresAt" = now()`],
+    ["changing the alert address", `update invoice_settings set "alertEmail" = 'x@example.com'`],
+    ["confirming a payment report", `update payment_reports set "status" = 'CONFIRMED'`],
+    ["deleting payment reports", `delete from payment_reports`],
   ];
   for (const [label, sql] of refused) {
     it(`refuses ${label}`, async () => {

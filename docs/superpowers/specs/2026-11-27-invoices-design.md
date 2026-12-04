@@ -1,6 +1,6 @@
 # Module 5: Invoices, payments and statements
 
-Status: Stage 5a (staff side) implemented, browser check pending (branch module-5-invoices). Stage 5b (portal) not started. Design approved by the owner in three parts (2026-11-27).
+Status: Stage 5a (staff side) implemented, browser check pending (branch module-5-invoices). Stage 5b (portal) implemented on branch module-5b-portal-invoices, browser check pending (see `2026-11-28-invoices-5b-design.md`). Design approved by the owner in three parts (2026-11-27).
 
 ## Goal
 

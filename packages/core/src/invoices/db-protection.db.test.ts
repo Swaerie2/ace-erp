@@ -11,6 +11,7 @@ const TABLES = [
   "payments",
   "payment_allocations",
   "payment_reports",
+  "invoice_links",
 ];
 
 type Tx = Prisma.TransactionClient;
@@ -57,13 +58,13 @@ describe.skipIf(!dbTestsEnabled)("invoice database protections", () => {
       const rls = await tx.$queryRaw<{ relname: string; relrowsecurity: boolean }[]>`
         select relname, relrowsecurity from pg_class
         where relname in ('invoice_settings', 'invoice_counters', 'invoices', 'invoice_lines',
-                          'payments', 'payment_allocations', 'payment_reports')`;
+                          'payments', 'payment_allocations', 'payment_reports', 'invoice_links')`;
       expect(rls.map((r) => r.relname).sort()).toEqual([...TABLES].sort());
       for (const row of rls) expect(row.relrowsecurity, row.relname).toBe(true);
     });
   });
 
-  it("gives the public roles no access, and gives the portal role nothing yet", async () => {
+  it("gives the public roles no table access, and the portal role no table-wide access (its column grants are frozen in portal-role.db.test.ts)", async () => {
     await withRollback(async (tx) => {
       const roles = await tx.$queryRaw<{ rolname: string }[]>`
         select rolname from pg_roles where rolname in ('anon', 'authenticated', 'ace_portal')`;
@@ -80,6 +81,85 @@ describe.skipIf(!dbTestsEnabled)("invoice database protections", () => {
       const [col] = await tx.$queryRaw<{ allowed: boolean }[]>`
         select has_column_privilege('ace_portal', 'customers', 'billingTiming', 'select') as allowed`;
       expect(col?.allowed).toBe(false);
+    });
+  });
+
+  it("gives the portal role exactly the invoice columns it needs, and never the hidden ones", async () => {
+    await withRollback(async (tx) => {
+      const can = async (table: string, column: string, privilege: string) => {
+        const [row] = await tx.$queryRaw<{ allowed: boolean }[]>`
+          select has_column_privilege('ace_portal', ${table}, ${column}, ${privilege}) as allowed`;
+        return row?.allowed === true;
+      };
+      for (const [table, column] of [
+        ["invoices", "bankSnapshot"],
+        ["invoices", "totalCents"],
+        ["invoices", "recipientName"],
+        ["invoice_lines", "description"],
+        ["payments", "amountCents"],
+        ["payments", "voidedAt"],
+        ["payment_allocations", "amountCents"],
+        ["payment_reports", "status"],
+        ["invoice_links", "tokenHash"],
+        ["invoice_settings", "alertEmail"],
+      ] as const) {
+        expect(await can(table, column, "select"), `select ${table}.${column}`).toBe(true);
+      }
+      for (const [table, column] of [
+        ["invoices", "contentHash"],
+        ["invoices", "voidReason"],
+        ["invoices", "issuedById"],
+        ["invoices", "emailStatus"],
+        ["payments", "reference"],
+        ["payments", "note"],
+        ["payments", "voidReason"],
+        ["payment_reports", "reference"],
+        ["invoice_links", "createdById"],
+        ["invoice_settings", "bankName"],
+        ["invoice_settings", "accountNumber"],
+        ["invoice_counters", "lastSeq"],
+        ["contacts", "whatsappOk"],
+      ] as const) {
+        expect(await can(table, column, "select"), `select ${table}.${column}`).toBe(false);
+      }
+      // The portal can write only a new payment report and the two link view times; never an invoice or a payment.
+      for (const [table, column] of [
+        ["invoices", "totalCents"],
+        ["invoices", "status"],
+        ["invoice_lines", "amountCents"],
+        ["payments", "amountCents"],
+        ["payment_allocations", "amountCents"],
+        ["invoice_settings", "alertEmail"],
+      ] as const) {
+        for (const p of ["update", "insert"]) {
+          expect(await can(table, column, p), `${p} ${table}.${column}`).toBe(false);
+        }
+      }
+      expect(await can("payment_reports", "paidOn", "insert")).toBe(true);
+      expect(await can("payment_reports", "resolvedAt", "insert")).toBe(false);
+      expect(await can("payment_reports", "status", "update")).toBe(false);
+      expect(await can("invoice_links", "firstViewedAt", "update")).toBe(true);
+      expect(await can("invoice_links", "expiresAt", "update")).toBe(false);
+    });
+  });
+
+  it("allows only one waiting payment report per invoice, and no report dated before 2000", async () => {
+    await withRollback(async (tx) => {
+      const indexes = await tx.$queryRaw<{ indexdef: string }[]>`
+        select indexdef from pg_indexes where indexname = 'payment_reports_one_waiting_per_invoice'`;
+      expect(indexes).toHaveLength(1);
+      expect(indexes[0]?.indexdef).toMatch(/UNIQUE/);
+      expect(indexes[0]?.indexdef).toMatch(/WAITING/);
+      const checks = await tx.$queryRaw<{ conname: string }[]>`
+        select conname from pg_constraint
+        where conname in ('payment_reports_paid_on_sane', 'payment_reports_reference_length',
+                          'invoice_links_expires_after_created', 'invoice_settings_alert_email_form')`;
+      expect(checks.map((c) => c.conname).sort()).toEqual([
+        "invoice_links_expires_after_created",
+        "invoice_settings_alert_email_form",
+        "payment_reports_paid_on_sane",
+        "payment_reports_reference_length",
+      ]);
     });
   });
 
@@ -465,5 +545,166 @@ describe.skipIf(!dbTestsEnabled)("invoice database protections", () => {
         });
       }),
     ).rejects.toThrow(/payments_void_pair/);
+  });
+});
+
+// The portal's own database login (the ace_portal role) and the two row rules this module adds for it: it never
+// sees a draft invoice, and it can add only a WAITING payment report for an ISSUED invoice. These need the
+// 20261128120000_invoices_portal migration applied.
+describe.skipIf(!dbTestsEnabled)("ace_portal row rules for invoices and payment reports", () => {
+  const AS_PORTAL = `SET LOCAL ROLE "ace_portal"`;
+  const RLS = /violates row-level security/i;
+  const reportSql = (invoiceId: string, status: string, reference = "ZZ E2E ref") =>
+    `insert into payment_reports ("id", "invoiceId", "paidOn", "reference", "status", "createdAt")
+     values (gen_random_uuid(), '${invoiceId}', '2026-11-01', '${reference}', '${status}', now())`;
+
+  it("cannot read a draft invoice, even by its id, but reads issued and void ones", async () => {
+    await withRollback(async (tx) => {
+      const c = await customer(tx);
+      const d = await draft(tx, c);
+      const i = await issued(tx, c);
+      const v = await issued(tx, c, { status: "VOID", voidedAt: new Date() });
+      await tx.$executeRawUnsafe(AS_PORTAL);
+      const byId = async (id: string) =>
+        (
+          await tx.$queryRawUnsafe<{ id: string }[]>(
+            `select "id" from invoices where "id" = '${id}'::uuid`,
+          )
+        ).length;
+      expect(await byId(d.id)).toBe(0);
+      expect(await byId(i.id)).toBe(1);
+      expect(await byId(v.id)).toBe(1);
+      // Reading everything shows no draft either.
+      const all = await tx.$queryRawUnsafe<{ status: string }[]>(`select "status" from invoices`);
+      expect(all.some((r) => r.status === "DRAFT")).toBe(false);
+      await tx.$executeRawUnsafe(`RESET ROLE`);
+    });
+  });
+
+  it("cannot read a draft invoice's lines or allocations, but reads an issued invoice's", async () => {
+    await withRollback(async (tx) => {
+      const c = await customer(tx);
+      const d = await draft(tx, c);
+      const i = await issued(tx, c);
+      const pay = await tx.payment.create({
+        data: {
+          payerCustomerId: c,
+          receivedOn: day("2099-01-01"),
+          amountCents: 2000,
+          recordedById: "staff",
+        },
+        select: { id: true },
+      });
+      for (const inv of [d, i]) {
+        await tx.invoiceLine.create({
+          data: {
+            invoiceId: inv.id,
+            sortOrder: 1,
+            kind: "ONCE_OFF",
+            description: "ZZ E2E line",
+            amountCents: 1000,
+          },
+          select: { id: true },
+        });
+      }
+      await tx.paymentAllocation.create({
+        data: { paymentId: pay.id, invoiceId: d.id, amountCents: 500 },
+        select: { id: true },
+      });
+      await tx.paymentAllocation.create({
+        data: { paymentId: pay.id, invoiceId: i.id, amountCents: 500 },
+        select: { id: true },
+      });
+      await tx.$executeRawUnsafe(AS_PORTAL);
+      const count = async (table: string, invoiceId: string) =>
+        (
+          await tx.$queryRawUnsafe<{ id: string }[]>(
+            `select "id" from ${table} where "invoiceId" = '${invoiceId}'::uuid`,
+          )
+        ).length;
+      expect(await count("invoice_lines", d.id)).toBe(0);
+      expect(await count("payment_allocations", d.id)).toBe(0);
+      expect(await count("invoice_lines", i.id)).toBe(1);
+      expect(await count("payment_allocations", i.id)).toBe(1);
+      await tx.$executeRawUnsafe(`RESET ROLE`);
+    });
+  });
+
+  it("can add a WAITING report for an issued invoice, and a 100 character reference", async () => {
+    await withRollback(async (tx) => {
+      const inv = await issued(tx, await customer(tx));
+      await tx.$executeRawUnsafe(AS_PORTAL);
+      await tx.$executeRawUnsafe(reportSql(inv.id, "WAITING", "x".repeat(100)));
+      await tx.$executeRawUnsafe(`RESET ROLE`);
+      expect(
+        await tx.paymentReport.count({ where: { invoiceId: inv.id, status: "WAITING" } }),
+      ).toBe(1);
+    });
+  });
+
+  it("refuses a report that is not WAITING (the status rule, then the resolved rule)", async () => {
+    for (const status of ["CONFIRMED", "DISMISSED"]) {
+      await expect(
+        withRollback(async (tx) => {
+          const inv = await issued(tx, await customer(tx));
+          await tx.$executeRawUnsafe(AS_PORTAL);
+          await tx.$executeRawUnsafe(reportSql(inv.id, status));
+        }),
+        status,
+      ).rejects.toThrow(/violates row-level security|payment_reports_resolved_iff_not_waiting/i);
+    }
+  });
+
+  it("refuses a WAITING report for a draft, a void or a non-existent invoice", async () => {
+    await expect(
+      withRollback(async (tx) => {
+        const d = await draft(tx, await customer(tx));
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql(d.id, "WAITING"));
+      }),
+    ).rejects.toThrow(RLS);
+    await expect(
+      withRollback(async (tx) => {
+        const v = await issued(tx, await customer(tx), { status: "VOID", voidedAt: new Date() });
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql(v.id, "WAITING"));
+      }),
+    ).rejects.toThrow(RLS);
+    await expect(
+      withRollback(async (tx) => {
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql("00000000-0000-4000-8000-000000000000", "WAITING"));
+      }),
+    ).rejects.toThrow(RLS);
+  });
+
+  it("refuses a second WAITING report for the same invoice (one-waiting index)", async () => {
+    await expect(
+      withRollback(async (tx) => {
+        const inv = await issued(tx, await customer(tx));
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql(inv.id, "WAITING"));
+        await tx.$executeRawUnsafe(reportSql(inv.id, "WAITING"));
+      }),
+    ).rejects.toThrow(/payment_reports_one_waiting_per_invoice/);
+  });
+
+  it("refuses a reference longer than 100 characters, and a paid-on date before 2000", async () => {
+    await expect(
+      withRollback(async (tx) => {
+        const inv = await issued(tx, await customer(tx));
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(reportSql(inv.id, "WAITING", "x".repeat(101)));
+      }),
+    ).rejects.toThrow(/payment_reports_reference_length/);
+    await expect(
+      withRollback(async (tx) => {
+        const inv = await issued(tx, await customer(tx));
+        await tx.$executeRawUnsafe(AS_PORTAL);
+        await tx.$executeRawUnsafe(
+          reportSql(inv.id, "WAITING").replace("'2026-11-01'", "'1999-12-31'"),
+        );
+      }),
+    ).rejects.toThrow(/payment_reports_paid_on_sane/);
   });
 });

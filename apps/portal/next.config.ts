@@ -9,7 +9,7 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
 ];
 
-// Pages that hold a client's quote: never cached, never indexed, never leak the address in a referrer.
+// Pages that hold a client's quote or invoice: never cached, never indexed, never leak the address in a referrer.
 const privateLinkHeaders = [
   { key: "Cache-Control", value: "private, no-store" },
   { key: "X-Robots-Tag", value: "noindex, nofollow" },
@@ -34,8 +34,11 @@ const nextConfig: NextConfig = {
       { source: "/sign-in", headers: signedInHeaders },
       { source: "/sign-in/:path*", headers: signedInHeaders },
       { source: "/quotes/:path*", headers: signedInHeaders },
+      { source: "/invoices/:path*", headers: signedInHeaders },
+      { source: "/statements/:path*", headers: signedInHeaders },
       // Listed last: when two rules set the same header, the later one wins (Referrer-Policy).
       { source: "/q/:path*", headers: privateLinkHeaders },
+      { source: "/i/:path*", headers: privateLinkHeaders },
     ];
   },
 };

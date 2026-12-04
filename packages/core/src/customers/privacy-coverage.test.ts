@@ -52,6 +52,8 @@ const CONTACT: Record<string, Rule> = {
   portalInvitedAt: "scrubbed",
   portalWelcomedAt: "scrubbed",
   lastSignedInAt: "scrubbed",
+  whatsappOk:
+    "kept: yes/no setting, says nothing about who the person is once the name and phone are gone",
   createdAt: "kept: timestamp",
   updatedAt: "kept: timestamp",
 };
@@ -258,8 +260,23 @@ const INVOICE_SETTINGS: Record<string, Rule> = {
   accountType: "kept: ACE's own bank details",
   onceOffDueDays: "kept: whole number setting",
   lateFeeCents: "kept: money setting",
+  alertEmail: "kept: ACE's own staff address for payment alerts, not a customer's",
   updatedAt: "kept: timestamp",
   updatedById: "kept: staff id, not about the customer",
+};
+
+// Module 5b: a private invoice link. The row itself holds no personal data (a hash, dates and a staff id), but it
+// identifies a person's invoice, so anonymiseCustomer deletes the links of the customer's invoices outright.
+const INVOICE_LINK: Record<string, Rule> = {
+  id: "kept: identifier",
+  invoiceId: "kept: identifier",
+  tokenHash: "scrubbed",
+  expiresAt: "kept: timestamp",
+  revokedAt: "kept: timestamp",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  firstViewedAt: "kept: timestamp",
+  lastViewedAt: "kept: timestamp",
 };
 
 const INVOICE_COUNTER: Record<string, Rule> = {
@@ -306,6 +323,7 @@ describe("personal data coverage", () => {
   check("payment allocations", Prisma.PaymentAllocationScalarFieldEnum, PAYMENT_ALLOCATION);
   check("payment reports", Prisma.PaymentReportScalarFieldEnum, PAYMENT_REPORT);
   check("invoice settings", Prisma.InvoiceSettingsScalarFieldEnum, INVOICE_SETTINGS);
+  check("invoice links", Prisma.InvoiceLinkScalarFieldEnum, INVOICE_LINK);
   check("invoice counters", Prisma.InvoiceCounterScalarFieldEnum, INVOICE_COUNTER);
   check("company logo", Prisma.CompanyLogoScalarFieldEnum, COMPANY_LOGO);
 });

@@ -121,6 +121,8 @@ export const contactSchema = z
     phone,
     receivesQuotes: checkbox,
     receivesInvoices: checkbox,
+    // "OK to message on WhatsApp": off unless staff tick it, so a missing field never gives permission.
+    whatsappOk: checkbox,
   })
   .refine((c) => Boolean(c.email || c.phone), {
     message: "Add an email or a phone number.",

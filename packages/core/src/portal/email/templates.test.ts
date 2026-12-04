@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   INVOICE_SUBJECT,
   INVOICES_SUBJECT,
+  PAYMENT_REPORT_ALERT_SUBJECT,
   SIGN_IN_SUBJECT,
   WELCOME_SUBJECT,
   escapeHtml,
   invoiceEmail,
+  paymentReportAlertEmail,
   signInCodeEmail,
   welcomeEmail,
 } from "./templates";
@@ -57,6 +59,38 @@ describe("escapeHtml", () => {
     expect(escapeHtml(`<a href="x">'&'</a>`)).toBe(
       "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;",
     );
+  });
+});
+
+describe("the payment report alert email", () => {
+  const SENTENCE =
+    "A client has reported a payment in the ACE portal. Open Payments, Reported payments to check it.";
+  const email = paymentReportAlertEmail("zz.<alerts>&co@example.com");
+
+  it("goes to the given address under a fixed subject", () => {
+    expect(email.to).toBe("zz.<alerts>&co@example.com");
+    expect(email.subject).toBe(PAYMENT_REPORT_ALERT_SUBJECT);
+    expect(email.subject).toBe("A client has reported a payment");
+  });
+
+  it("has exactly the fixed plain text", () => {
+    expect(email.text).toBe(`${SENTENCE}\n\nACE Garden Services`);
+  });
+
+  it("has exactly the fixed HTML body, escaped, inside the usual frame", () => {
+    expect(email.html).toBe(paymentReportAlertEmail("someone.else@example.com").html);
+    expect(email.html).toContain(`<p style="margin:0">${escapeHtml(SENTENCE)}</p>`);
+    expect(email.html.startsWith("<!doctype html>")).toBe(true);
+    expect(email.html).toContain("ACE Garden Services");
+  });
+
+  it("carries no address, link, amount or em dash", () => {
+    const all = email.subject + email.text + email.html;
+    expect(all).not.toContain("example.com");
+    expect(all).not.toContain("alerts");
+    expect(all).not.toMatch(/https?:|href=/);
+    expect(all).not.toMatch(/R\s?\d/);
+    expect(all).not.toContain(EM_DASH);
   });
 });
 

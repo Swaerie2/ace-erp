@@ -4,6 +4,7 @@ import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import { DomainError, ForbiddenError, type Actor } from "./access";
 import { addContact, removeContact, updateContact } from "./contacts";
 import { createCustomer, getCustomer } from "./customers";
+import { exportCustomerData } from "./privacy";
 import { addProperty, archiveProperty, updateProperty } from "./properties";
 import { contactSchema, customerSchema, propertySchema } from "./schemas";
 
@@ -12,6 +13,80 @@ const crew: Actor = { id: randomUUID(), role: "CREW" };
 const base = () => ({
   customer: customerSchema.parse({ type: "PERSON", displayName: "Child Test" }),
   contact: contactSchema.parse({ name: "First", email: `${randomUUID()}@example.com` }),
+});
+
+describe.skipIf(!dbTestsEnabled)("contact WhatsApp flag", () => {
+  const owner: Actor = { id: randomUUID(), role: "OWNER" };
+  const contactAudit = (tx: Parameters<Parameters<typeof withRollback>[0]>[0], id: string) =>
+    tx.auditLog.findMany({
+      where: { entityId: id, action: "customer.contact_updated" },
+      select: { after: true },
+    });
+
+  it("is off by default and on when ticked, for owner and manager alike", async () => {
+    await withRollback(async (tx) => {
+      const { id } = await createCustomer(tx, manager, base());
+      const plain = await addContact(
+        tx,
+        manager,
+        id,
+        contactSchema.parse({ name: "Plain", phone: "0821234567" }),
+      );
+      const ticked = await addContact(
+        tx,
+        owner,
+        id,
+        contactSchema.parse({ name: "Ticked", phone: "0821234568", whatsappOk: "on" }),
+      );
+      const rows = await tx.contact.findMany({
+        where: { id: { in: [plain.id, ticked.id] } },
+        select: { id: true, whatsappOk: true },
+      });
+      expect(rows.find((r) => r.id === plain.id)?.whatsappOk).toBe(false);
+      expect(rows.find((r) => r.id === ticked.id)?.whatsappOk).toBe(true);
+      // The first contact made together with the customer also starts off.
+      const first = (await getCustomer(tx, manager, id))?.contacts.find((c) => c.name === "First");
+      expect(first?.whatsappOk).toBe(false);
+      // The person's own data export carries the flag too.
+      const exported = await exportCustomerData(tx, owner, id);
+      expect(exported.customer.contacts.filter((c) => c.whatsappOk).map((c) => c.name)).toEqual([
+        "Ticked",
+      ]);
+      await expect(
+        addContact(tx, crew, id, contactSchema.parse({ name: "X", phone: "0821234569" })),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
+
+  it("changing it audits the field name only, and a save that changes nothing writes nothing", async () => {
+    await withRollback(async (tx) => {
+      const { id } = await createCustomer(tx, manager, base());
+      const c = await addContact(
+        tx,
+        manager,
+        id,
+        contactSchema.parse({ name: "Wanda", phone: "0821234567" }),
+      );
+      const same = contactSchema.parse({ name: "Wanda", phone: "0821234567" });
+      await updateContact(tx, manager, c.id, same);
+      expect(await contactAudit(tx, id)).toHaveLength(0);
+
+      await updateContact(tx, manager, c.id, { ...same, whatsappOk: true });
+      expect((await tx.contact.findUniqueOrThrow({ where: { id: c.id } })).whatsappOk).toBe(true);
+      const lines = await contactAudit(tx, id);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.after).toEqual({ contactId: c.id, changed: ["whatsappOk"] });
+      expect(JSON.stringify(lines)).not.toContain("0821234567");
+
+      // Same value again: nothing new is written.
+      await updateContact(tx, owner, c.id, { ...same, whatsappOk: true });
+      expect(await contactAudit(tx, id)).toHaveLength(1);
+
+      await updateContact(tx, owner, c.id, same);
+      expect((await tx.contact.findUniqueOrThrow({ where: { id: c.id } })).whatsappOk).toBe(false);
+      expect(await contactAudit(tx, id)).toHaveLength(2);
+    });
+  });
 });
 
 describe.skipIf(!dbTestsEnabled)("contacts and properties", () => {

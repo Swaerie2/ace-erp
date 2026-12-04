@@ -34,6 +34,7 @@ export default async function InvoiceSettingsPage({
           accountType: s.accountType,
           onceOffDueDays: String(s.onceOffDueDays),
           lateFee: formatCentsForInput(s.lateFeeCents),
+          alertEmail: s.alertEmail,
         }}
       />
     </div>

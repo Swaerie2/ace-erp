@@ -1,12 +1,28 @@
-import { MANAGEMENT } from "@ace/core";
+import { countWaitingReports, getDb, MANAGEMENT } from "@ace/core";
 import Link from "next/link";
-import { requireStaff } from "@/lib/auth";
+import { toActor } from "@/lib/actor";
+import { requireStaff, type StaffSession } from "@/lib/auth";
 import { signOut } from "../login/actions";
+
+/**
+ * How many "I have paid" reports are waiting, for the badge on Payments. Owner and manager only. A failed
+ * count never breaks the page: the badge is simply left off (a fixed phrase is logged, nothing else).
+ */
+async function waitingReportCount(staff: StaffSession): Promise<number> {
+  if (!MANAGEMENT.includes(staff.role)) return 0;
+  try {
+    return await countWaitingReports(getDb(), await toActor(staff));
+  } catch {
+    console.error("The waiting payment reports could not be counted.");
+    return 0;
+  }
+}
 
 // The layout gives every staff page the same header. It is NOT the security check:
 // each page and action calls requireStaff() itself.
 export default async function StaffLayout({ children }: { children: React.ReactNode }) {
   const staff = await requireStaff();
+  const waiting = await waitingReportCount(staff);
   return (
     <div className="min-h-screen">
       <header className="border-b border-charcoal/10 bg-white/60">
@@ -26,8 +42,24 @@ export default async function StaffLayout({ children }: { children: React.ReactN
                 <Link href="/invoices" className="text-charcoal/80 hover:text-forest">
                   Invoices
                 </Link>
-                <Link href="/payments" className="text-charcoal/80 hover:text-forest">
+                <Link
+                  href="/payments"
+                  className="inline-flex items-center gap-1.5 text-charcoal/80 hover:text-forest"
+                >
                   Payments
+                  {waiting > 0 ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-1.5 text-xs font-semibold leading-5 text-cream"
+                      >
+                        {waiting > 99 ? "99+" : waiting}
+                      </span>
+                      <span className="sr-only">
+                        {waiting} payment {waiting === 1 ? "report" : "reports"} waiting
+                      </span>
+                    </>
+                  ) : null}
                 </Link>
                 <Link href="/statements" className="text-charcoal/80 hover:text-forest">
                   Statements

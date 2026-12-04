@@ -19,10 +19,13 @@ const mineWhere = (customerId: string) => ({
  * its payer.
  */
 export async function scrubInvoicesForAnonymise(
-  store: Pick<Store, "invoice" | "invoiceLine" | "payment" | "paymentReport">,
+  store: Pick<Store, "invoice" | "invoiceLine" | "payment" | "paymentReport" | "invoiceLink">,
   customerId: string,
 ): Promise<void> {
   const mine = mineWhere(customerId);
+  // Private links point at a person's invoice, so they go (for invoices billed to or for this customer). First,
+  // because invoice_links.invoiceId is ON DELETE RESTRICT. Repeating this finds nothing.
+  await store.invoiceLink.deleteMany({ where: { invoice: mine } });
   await store.invoiceLine.deleteMany({ where: { invoice: { status: "DRAFT", ...mine } } });
   await store.invoice.deleteMany({ where: { status: "DRAFT", ...mine } });
   for (const kind of INVOICE_LINE_KINDS) {
@@ -56,7 +59,7 @@ export async function scrubInvoicesForAnonymise(
  * reported payments are the bill-to's data, so they are left out too.
  */
 export async function invoiceExportFor(
-  store: Pick<Store, "invoice" | "payment" | "paymentReport">,
+  store: Pick<Store, "invoice" | "payment" | "paymentReport" | "invoiceLink">,
   customerId: string,
 ) {
   const order = [{ createdAt: "asc" as const }, { id: "asc" as const }];
@@ -88,5 +91,10 @@ export async function invoiceExportFor(
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  return { invoices, payments, paymentReports };
+  // Private invoice links: only how many exist for the listed invoices. Their hashes are credentials, not data
+  // about the customer, and the tokens are never stored.
+  const invoiceLinkCount = await store.invoiceLink.count({
+    where: { invoice: mineWhere(customerId) },
+  });
+  return { invoices, payments, paymentReports, invoiceLinkCount };
 }

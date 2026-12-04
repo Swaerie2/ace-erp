@@ -198,6 +198,8 @@ model Contact {
   portalWelcomedAt DateTime?
   /// Module 4: last successful portal sign-in.
   lastSignedInAt   DateTime?
+  /// Module 5b: this person agreed to be sent invoice links by WhatsApp. Staff tick it; the portal never reads it.
+  whatsappOk       Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -556,6 +558,9 @@ model InvoiceSettings {
   onceOffDueDays Int      @default(14)
   /// The suggested late payment fee in whole cents (0 = no suggestion).
   lateFeeCents   Int      @default(10000)
+  /// Module 5b: the staff address that is told when a client reports a payment. Empty means no alert. A staff
+  /// address, not customer data. Lowercase with an @, or empty (database constraint).
+  alertEmail     String   @default("")
   updatedAt      DateTime @updatedAt
   updatedById    String?
 
@@ -632,6 +637,7 @@ model Invoice {
   lateFeeLines InvoiceLine[]       @relation("LateFeeFor")
   allocations  PaymentAllocation[]
   reports      PaymentReport[]
+  links        InvoiceLink[]
 
   @@unique([numberYear, numberSeq])
   @@index([customerId])
@@ -703,6 +709,8 @@ model PaymentAllocation {
 }
 
 /// Module 5: a client's "I have paid" (written by the portal in stage 5b; staff confirm or dismiss).
+/// Module 5b: a partial unique index payment_reports_one_waiting_per_invoice ("invoiceId") WHERE status = 'WAITING'
+/// (one waiting report per invoice) and a CHECK ("paidOn" >= 2000-01-01) exist only in the SQL migration.
 model PaymentReport {
   id                  String              @id @default(uuid()) @db.Uuid
   invoiceId           String              @db.Uuid
@@ -721,4 +729,28 @@ model PaymentReport {
   @@index([invoiceId])
   @@index([status])
   @@map("payment_reports")
+}
+
+/// Module 5b: a private link that lets a client open one invoice without signing in (sent by WhatsApp or email).
+/// Only the SHA-256 hash of the random 43-character token is stored; the token is shown to staff once and never
+/// kept or logged. Holds no personal data. Deleted when the customer is anonymised (it identifies a person's invoice).
+/// The CHECK ("expiresAt" > "createdAt") exists only in the SQL migration. At most 10 links are active per invoice
+/// (kept by the core function, not the database).
+model InvoiceLink {
+  id            String    @id @default(uuid()) @db.Uuid
+  invoiceId     String    @db.Uuid
+  /// SHA-256 (hex) of the link token.
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  /// Staff id of whoever made the link.
+  createdById   String
+  createdAt     DateTime  @default(now())
+  firstViewedAt DateTime?
+  lastViewedAt  DateTime?
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@map("invoice_links")
 }

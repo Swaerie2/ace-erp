@@ -89,6 +89,11 @@ describe("mapImportRow", () => {
       expect(r.row.property?.frequency).toBe("FORTNIGHTLY");
     }
   });
+  it("never ticks the WhatsApp permission: consent is given by the person, not by a file", () => {
+    const r = mapImportRow(row({ phone: "082 123 4567" }), 2);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.row.contact.whatsappOk).toBe(false);
+  });
   it("reports every problem with the line number", () => {
     const r = mapImportRow(
       row({ display_name: "", email: "nope", phone: "12", frequency: "daily", type: "alien" }),

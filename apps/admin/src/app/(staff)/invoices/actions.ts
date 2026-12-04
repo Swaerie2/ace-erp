@@ -2,7 +2,9 @@
 
 import {
   billingTimingSchema,
+  buildInvoiceWhatsAppMessage,
   checkInvoiceEmailable,
+  createInvoiceLink,
   createMonthlyDrafts,
   createOnceOffDraft,
   createStartMonthDrafts,
@@ -11,29 +13,38 @@ import {
   DomainError,
   draftInputFromForm,
   ForbiddenError,
+  getCustomer,
   getDb,
+  getInvoice,
   inTx,
+  INVOICE_LINK_MESSAGES,
   INVOICE_MESSAGES,
   InvoiceDraftConflictError,
   issueAllDrafts,
   issueInvoice,
+  loadInvoiceDocument,
   MANAGEMENT,
   reasonSchema,
+  revokeInvoiceLinks,
   runMonthSchema,
   saveInvoiceDraft,
   setBillingTiming,
+  toWhatsAppNumber,
   voidInvoice,
+  whatsappUrl,
   type Actor,
   type IssueAllResult,
   type RunResult,
   type StartMonthResult,
 } from "@ace/core";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
 import { failure, formValues, type FormState } from "@/lib/form";
 import { emailInvoicesLater } from "@/lib/invoice-email";
+import { getInvoiceLinkBase } from "@/lib/portal-url";
 
 const idSchema = z.uuid();
 /** A draft version posted back by a form (whole number, 1 or more). */
@@ -352,4 +363,124 @@ export async function dismissReportAction(formData: FormData): Promise<void> {
     code = codeFor(error);
   }
   redirect(`${back}?notice=${code}`);
+}
+
+// --- WhatsApp ------------------------------------------------------------------------------------
+
+/**
+ * What the WhatsApp button gets back: the address to open (WhatsApp with the message ready) or one fixed
+ * sentence. Nothing else ever crosses to the browser: no token, no phone number, no separate message text.
+ */
+export type WhatsAppResult = { url: string } | { error: string };
+
+const WHATSAPP_FAILED =
+  "The WhatsApp message could not be prepared. Refresh the page and try again.";
+const WHATSAPP_NO_PORTAL =
+  "The client portal address is not set up on this server, so no link can be made. Ask the owner to check it.";
+/** Core sentences that are fixed words (no names or numbers in them), so they can be shown as they are. */
+const SHOWABLE_LINK_MESSAGES: ReadonlySet<string> = new Set([
+  ...Object.values(INVOICE_LINK_MESSAGES),
+  INVOICE_MESSAGES.notFound,
+]);
+
+/** Turns a failure into one fixed sentence. Logs a fixed phrase only: no text, token or number. */
+function whatsappFailure(error: unknown): WhatsAppResult {
+  if (error instanceof ForbiddenError) redirect("/forbidden");
+  if (error instanceof DomainError && SHOWABLE_LINK_MESSAGES.has(error.message)) {
+    return { error: error.message };
+  }
+  console.error("A WhatsApp invoice link could not be made.");
+  return { error: WHATSAPP_FAILED };
+}
+
+/** A made-up token of the real length (43 characters), for a dry run before any real link exists. */
+const SAMPLE_TOKEN = "x".repeat(43);
+
+/**
+ * "Send on WhatsApp": makes a private link for the invoice and returns the wa.me address with the message
+ * ready. Everything is checked again here, whatever the page showed: the invoice must be issued, the contact
+ * must belong to the customer it is billed to, have permission (`whatsappOk`) and a usable cell number. The
+ * token, the message text and the phone number are never logged, audited or put in an address bar: the only
+ * thing that leaves is the returned `url`, which the staff member's own browser opens.
+ */
+export async function createInvoiceLinkAction(
+  invoiceIdText: string,
+  contactIdText: string,
+): Promise<WhatsAppResult> {
+  const staff = await requireStaff(MANAGEMENT);
+  const actor = await toActor(staff);
+  const invoiceId = idSchema.safeParse(invoiceIdText);
+  const contactId = idSchema.safeParse(contactIdText);
+  if (!invoiceId.success || !contactId.success) return { error: BAD_REQUEST };
+  // Before anything is made: a link for an address that cannot be trusted would go to a client and not work.
+  const base = getInvoiceLinkBase();
+  if (base === null) return { error: WHATSAPP_NO_PORTAL };
+  try {
+    const db = getDb();
+    const inv = await getInvoice(db, actor, invoiceId.data);
+    if (!inv || inv.status !== "ISSUED") return { error: INVOICE_LINK_MESSAGES.notIssued };
+    const customer = await getCustomer(db, actor, inv.billTo.id);
+    if (!customer) return { error: INVOICE_MESSAGES.notFound };
+    if (customer.anonymisedAt || customer.status === "ARCHIVED") {
+      return { error: INVOICE_LINK_MESSAGES.billToInactive };
+    }
+    // The contact must be one of the bill-to customer's own: a posted id from anywhere else is refused.
+    const wanted = contactId.data.toLowerCase();
+    const contact = customer.contacts.find((c) => c.id.toLowerCase() === wanted);
+    if (!contact) return { error: "That contact is not on this invoice's customer." };
+    if (!contact.whatsappOk) {
+      return {
+        error:
+          "This contact has not agreed to WhatsApp messages yet. Tick it on the contact first.",
+      };
+    }
+    const number = toWhatsAppNumber(contact.phone);
+    if (number === null) {
+      return {
+        error:
+          "This contact has no usable cell number. WhatsApp needs a South African cell number.",
+      };
+    }
+    // The same working-out as the page: balance first, then whether the due date has passed.
+    if (inv.balanceCents < 1) {
+      return { error: "This invoice is fully paid, so there is nothing to ask the client to pay." };
+    }
+    const partPaid = inv.allocatedCents > 0;
+    const overdue = inv.displayStatus === "OVERDUE";
+    const loaded = await loadInvoiceDocument(db, actor, inv.id);
+    if (!loaded || !inv.reference || !inv.dueDateString) return { error: WHATSAPP_FAILED };
+    const message = {
+      firstName: contact.name,
+      reference: inv.reference,
+      amountCents: partPaid ? inv.balanceCents : inv.totalCents,
+      dueOn: inv.dueDateString,
+      businessName: loaded.doc.business.tradingName,
+      overdue,
+      partPaid,
+    };
+    // A dry run with a sample link: if the message cannot be built, no real link is made.
+    buildInvoiceWhatsAppMessage({ ...message, link: `${base}/i/${SAMPLE_TOKEN}` });
+    const { token } = await inTx((tx) => createInvoiceLink(tx, actor, inv.id));
+    const text = buildInvoiceWhatsAppMessage({ ...message, link: `${base}/i/${token}` });
+    revalidatePath(`/invoices/${inv.id}`);
+    return { url: whatsappUrl(number, text) };
+  } catch (error) {
+    return whatsappFailure(error);
+  }
+}
+
+/** "Cancel all links" on an issued invoice. Fixed notice codes only. */
+export async function revokeInvoiceLinksAction(formData: FormData): Promise<void> {
+  const staff = await requireStaff(MANAGEMENT);
+  const actor = await toActor(staff);
+  const id = idSchema.safeParse(formData.get("id"));
+  if (!id.success) redirect("/invoices");
+  let code = "links-cancelled";
+  try {
+    const { revoked } = await inTx((tx) => revokeInvoiceLinks(tx, actor, id.data));
+    if (revoked === 0) code = "links-none";
+  } catch (error) {
+    code = codeFor(error);
+  }
+  redirect(`/invoices/${id.data}?notice=${code}`);
 }

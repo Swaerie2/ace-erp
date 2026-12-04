@@ -6,6 +6,7 @@ export * from "./money";
 export * from "./reference";
 export * from "./schemas";
 export * from "./statement-math";
+export * from "./whatsapp";
 export {
   INVOICE_MESSAGES,
   InvoiceDraftConflictError,
@@ -19,6 +20,7 @@ export {
   setBillingTiming,
   updateInvoiceSettings,
   type InvoiceSettingsRow,
+  type OwnerInvoiceSettings,
 } from "./settings";
 export {
   INVOICE_FILTERS,
@@ -57,7 +59,12 @@ export {
   type OpenInvoice,
   type PaymentView,
 } from "./payments";
-export { dismissPaymentReport, getPaymentReport, listPaymentReports } from "./reports";
+export {
+  countWaitingReports,
+  dismissPaymentReport,
+  getPaymentReport,
+  listPaymentReports,
+} from "./reports";
 export { getStatement } from "./statements";
 export {
   buildInvoiceDocument,
@@ -68,4 +75,12 @@ export {
   type InvoiceDocumentInput,
   type StatementDocument,
 } from "./document";
+// hashInvoiceLinkToken is used by the portal side directly; it is not exported here.
+export {
+  INVOICE_LINK_MESSAGES,
+  createInvoiceLink,
+  getInvoiceLinkStatus,
+  revokeInvoiceLinks,
+  type InvoiceLinkStatus,
+} from "./links";
 export { checkInvoiceEmailable, emailIssuedInvoices, type InvoiceEmailDeps } from "./emails";

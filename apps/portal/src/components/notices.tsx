@@ -14,19 +14,23 @@ export function PageShell({ children }: { children: ReactNode }) {
 export function Notice({
   title,
   tone = "info",
+  headingLevel = 1,
   children,
 }: {
   title: string;
   tone?: "info" | "good";
+  /** 2 when the page already has its own h1. */
+  headingLevel?: 1 | 2;
   children?: ReactNode;
 }) {
+  const Heading = headingLevel === 2 ? "h2" : "h1";
   const colours =
     tone === "good"
       ? "bg-forest/10 ring-forest/25 text-forest"
       : "bg-ochre/10 ring-ochre/30 text-charcoal";
   return (
     <section role="status" className={`rounded-2xl p-5 ring-1 sm:p-6 ${colours}`}>
-      <h1 className="font-display text-xl font-semibold">{title}</h1>
+      <Heading className="font-display text-xl font-semibold">{title}</Heading>
       {children ? <div className="mt-2 space-y-1 text-charcoal">{children}</div> : null}
     </section>
   );
@@ -36,12 +40,12 @@ export function Contact({ phone, email }: { phone: string; email: string }) {
   return <p>{[phone, email].filter(Boolean).join(" · ")}</p>;
 }
 
-/** What link previews and crawlers see: nothing about the quote. */
-export function BarePage() {
+/** What link previews and crawlers see: nothing about the quote or invoice. */
+export function BarePage({ kind = "quotation" }: { kind?: "quotation" | "invoice" }) {
   return (
     <PageShell>
-      <Notice title="Your quotation from ACE Garden Services">
-        <p>Open this link in your browser to read your quotation.</p>
+      <Notice title={`Your ${kind} from ACE Garden Services`}>
+        <p>Open this link in your browser to read your {kind}.</p>
       </Notice>
     </PageShell>
   );

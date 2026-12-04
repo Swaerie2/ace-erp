@@ -39,16 +39,16 @@ There is deliberately **no separate API server**: each app runs its own server-s
 
 Each module is built, tested and approved before the next begins.
 
-| #   | Module                       | Delivers                                                                                                                    |
-| --- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 0   | Foundation                   | Project, checks, staff sign-in and roles, audit log, backups, email, error alerts                                           |
-| 1   | Customers                    | Client profiles, properties, contacts, notes, import from a spreadsheet                                                     |
-| 2   | Services catalogue           | The list of services quotes are built from (no prices: each client is quoted)                                               |
-| 3   | Quotes                       | 3a built (builder, PDF, accept by staff); 3b (client link) built                                                            |
-| 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                         |
-| 5   | Invoices and statements      | 5a built (staff): Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements; 5b (portal) next |
-| 6   | Jobs and scheduling          | Recurring weekly rounds, crew allocation                                                                                    |
-| 7+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                              |
+| #   | Module                       | Delivers                                                                                                                                                                                      |
+| --- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | Foundation                   | Project, checks, staff sign-in and roles, audit log, backups, email, error alerts                                                                                                             |
+| 1   | Customers                    | Client profiles, properties, contacts, notes, import from a spreadsheet                                                                                                                       |
+| 2   | Services catalogue           | The list of services quotes are built from (no prices: each client is quoted)                                                                                                                 |
+| 3   | Quotes                       | 3a built (builder, PDF, accept by staff); 3b (client link) built                                                                                                                              |
+| 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                           |
+| 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b) |
+| 6   | Jobs and scheduling          | Recurring weekly rounds, crew allocation                                                                                                                                                      |
+| 7+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                |
 
 Requirements carried forward to later modules:
 
@@ -454,7 +454,7 @@ These apply to every module. A module is not finished until it follows all of th
   has committed; a failure never undoes the acceptance), from the box "N clients need a part-month invoice"
   on the Invoices page (for clients who accepted in the portal or on the client link), and after every
   "Create this month's invoices"; the run pressed later skips a month already caught up. The portal never
-  creates invoices: its database login has no rights on the invoice tables. A monthly draft whose month
+  creates invoices: its database login can only read the invoice tables and add payment reports (Module 5b). A monthly draft whose month
   before has no live invoice (for example after a switch from Post to Pre) carries the warning "No invoice
   exists for <month>".
 - **Issue.** Gives the number `INV-<year>-<0001>` from an atomic yearly counter, freezes the recipient (the
@@ -472,7 +472,7 @@ These apply to every module. A module is not finished until it follows all of th
   be voided.
 - **Lock order** everywhere: customers (smaller id first), then invoices (by id), then the payment, then the
   payment report; every write re-reads and re-checks after the locks.
-- **Reported payments.** The `payment_reports` table exists; stage 5b's portal "I have paid" writes it. Staff
+- **Reported payments.** The portal's "I have paid" (Module 5b) adds a waiting report here. Staff
   confirm (this records the payment in the same step) or dismiss.
 - **Statements** are worked out on demand for the paying customer and a period (opening balance, invoices,
   payments, closing balance, credit, what is still owed, and a per-complex breakdown for an agency), on
@@ -484,8 +484,8 @@ These apply to every module. A module is not finished until it follows all of th
 - **Privacy.** Anonymising a customer keeps invoice numbers, dates, amounts and allocations, clears the frozen
   recipient, void reasons, payment references and notes and report references, replaces line wording with a
   fixed word, and deletes its drafts. The export includes its invoices, payments and reports (without ACE's
-  bank snapshot). Audit lines hold ids, counts and fixed words only. The portal's database login has no
-  access to any invoice table yet (stage 5b adds exactly what the portal needs).
+  bank snapshot). Audit lines hold ids, counts and fixed words only. The portal's database login reads only
+  the invoice columns Module 5b lists (see that section).
 - **Database tests** run three files at a time by default (`packages/core/scripts/test-db.mjs`;
   `ACE_DB_TEST_WORKERS` from 2 to 8 sets another number, 1 runs one file at a time): files that issue quote
   or invoice numbers hold the counter row lock for a whole rolled-back test, and with many files at once
@@ -514,8 +514,7 @@ These apply to every module. A module is not finished until it follows all of th
   an agency may still name an anonymised complex (kept on purpose).
 - The Invoices list works out the Not yet due, Overdue and Paid filters in the database over every issued
   invoice (no cap), then pages the matches. The reported payments list shows the newest 200.
-- Payment reports ("I have paid") and every portal invoice page are stage 5b. A report for an invoice that
-  was voided later can still be confirmed (the money becomes credit).
+- A payment report for an invoice that was voided later can still be confirmed (the money becomes credit).
 - Emails are sent one after the other inside `after()`, so a very large batch could outlast the hosting
   time limit; this is why Issue all stops at 50 per press. The invoice page shows whether an invoice was
   emailed, and Resend email sends it again.
@@ -532,6 +531,149 @@ These apply to every module. A module is not finished until it follows all of th
       and the PDF opens.
 - [ ] Open one invoice PDF and one quote PDF made after that and check that both show the logo and the
       company address.
+
+## Portal invoices, I have paid and WhatsApp links (Module 5b)
+
+- **Where the code lives.** Portal side, `packages/core/src/portal/`: `invoices.ts` (the invoice list, the
+  invoice page, statements), `report-payment.ts` ("I have paid") and `invoice-link.ts` (the private link). They
+  take a `PortalScope`, never a staff `Actor`, and are exported only from `@ace/core/portal`. Staff side,
+  `packages/core/src/invoices/`: `links.ts` (make and cancel links, owner and manager) and `whatsapp.ts` (pure
+  helpers: the number, the message, the `wa.me` address). The portal pages are `apps/portal/src/app/invoices`
+  (the list, `[id]`, and its `pdf` route), `statements` (the page and `[customerId]/pdf`) and `i/[token]` (the
+  private invoice page and its `pdf` route). In the staff app: the Send on WhatsApp block on the invoice page
+  (`invoices/[id]/whatsapp-block.tsx`, with the actions in `invoices/actions.ts`), the "OK to message on
+  WhatsApp" tick on the contact form, the Alert email box in Invoice settings and the waiting count on the
+  Payments menu item (`countWaitingReports`).
+- **Who sees which invoices.** Issued and void invoices only, never drafts. A person sees an invoice when its
+  work customer is one of their own customers, or when one of their own customers pays it (the payer always
+  sees what it pays), or when the work was for a complex they manage through an agency and the invoice's
+  bill-to is in their scope. The last part matters when a complex moves to another agency: the old agency
+  keeps the invoices it pays for, and the new agency does not see invoices billed to the old one. The rule is
+  `portalInvoiceVisibility` in `portal/invoices.ts`, put inside every query. Anything outside it looks like a
+  missing page. A void invoice is shown to a client as Cancelled, never "Void".
+- **Who can say they have paid, and who sees statements.** Only the paying party: a person with a contact of
+  their own at the invoice's bill-to customer. A complex's trustees see its invoices but cannot report a
+  payment and never see an agency's statement. The Statements page lists only the person's own customers that
+  are the bill-to of at least one issued invoice, and a statement is refused for any other customer.
+- **I have paid.** The client enters the date paid and their bank reference (at most 60 characters, text
+  only). Allowed only on an issued invoice with a balance, one waiting report per invoice (a database index
+  backs this up for two taps at once), a date that is not in the future (South African date) and not before the
+  invoice date. Every try counts against a limit of 10 per person per 10 minutes. The report, a fixed audit
+  line (actor type customer, invoice id only, never the reference) and the lock on the bill-to customer are one
+  transaction. Staff then confirm or dismiss on the existing Reported payments screen.
+- **The portal's database login** (`ace_portal`) gained exactly the column grants in the migration
+  `20261128120000_invoices_portal`, frozen by the exact-privileges catalogue test
+  (`packages/core/src/quotes/portal-role.db.test.ts`):
+  - `invoices`: read `id`, `customerId`, `billToCustomerId`, `kind`, `serviceMonth`, `status`, `numberYear`,
+    `numberSeq`, `issuedAt`, `dueDate`, `totalCents`, `recipientName`, `recipientAddress`, `bankSnapshot` and
+    `voidedAt`. The policy is `status <> 'DRAFT'`, so a draft is unreadable even if a query forgets its own filter. It cannot read
+    `contentHash`, staff ids, the void reason or the email status.
+  - `invoice_lines`: read `id`, `invoiceId`, `sortOrder`, `kind`, `description` and `amountCents`, and
+    `payment_allocations`: read `id`, `invoiceId`, `paymentId` and `amountCents`. Their policies allow a row only when its invoice is visible
+    through the invoices policy above, so a draft's lines and allocations are unreadable too.
+  - `payments`: read `id`, `payerCustomerId`, `receivedOn`, `amountCents` and `voidedAt`. The payment reference, note and
+    void reason are not granted, so a client can never read what staff typed there (a statement shows
+    "Payment received" with the references of the invoices it paid).
+  - `payment_reports`: read `id`, `invoiceId`, `status`, `paidOn` and `createdAt`; insert `id`, `invoiceId`,
+    `reportedByContactId`, `paidOn`, `reference`, `status` and `createdAt`. The insert policy accepts only a WAITING report
+    for an ISSUED invoice, so the portal can never add a confirmed or dismissed report or one for a draft or
+    void invoice, and it has no right to `resolvedAt` or `resolvedById`.
+  - `invoice_links`: read `id`, `invoiceId`, `tokenHash`, `expiresAt`, `revokedAt`, `firstViewedAt` and
+    `lastViewedAt`, and update only `firstViewedAt` and `lastViewedAt`. Table access for `anon` and `authenticated` is revoked.
+  - `invoice_settings`: read `id` and `alertEmail` only (the bank details, late fee and due days stay hidden).
+    `customers`: read `number` added. `contacts.whatsappOk` is not readable. The portal never writes invoices,
+    lines, payments, allocations or settings.
+  - Apart from the invoice and allocation policies above, the policies are `USING (true)`: every portal query
+    must carry its own scope in its WHERE clause (the Module 4 rule).
+  - The same migration adds `contacts.whatsappOk` (default off), `invoice_settings.alertEmail` (empty or a
+    lowercase address), the `invoice_links` table, and on `payment_reports` the one-waiting-per-invoice index, a
+    paid date not before 2000 and a reference of at most 100 characters.
+- **The one deliberate unscoped read.** A statement needs ACE's bank and business details, and the portal cannot
+  read the live settings. So `getPortalStatement` reads only the `bankSnapshot` column of the newest few issued
+  invoices of any customer and uses the first one that parses. That copy holds only ACE's own details. Until
+  the first invoice is issued there is no statement.
+- **The private invoice link.** Staff press Send on WhatsApp and the app makes a random 256-bit token (43
+  characters, the same generator as quote links). Only its SHA-256 hash is stored in `invoice_links`; the
+  token is shown once, goes only into the message and is never stored, logged or audited. A link works for 60
+  days and then stops. It can be made only for an issued invoice (never a draft or void one), while the
+  bill-to customer is not archived or anonymised and the work customer is not anonymised. Several links per invoice may exist (an earlier
+  message keeps working), at most 10 active at once: making an 11th revokes the oldest. Staff can Cancel all
+  links, and every make and cancel writes an audit line with ids and counts only. The page `/i/<token>` needs
+  no sign-in and shows the same document and PDF as the signed-in page, with the frozen recipient and bank
+  details. It never offers I have paid or statements: it says to sign in for those. Unknown, expired,
+  revoked, anonymised and wrong tokens all give the same not-found page. If the invoice is later voided, the
+  link still works and shows Cancelled. Link previews, crawlers and clients with no browser string get a bare
+  page and are not counted as a view (the same visitor check as the quote link). The page and PDF share the
+  quote links' rate limit (120 views per visitor per 10 minutes, hashed address only), are `noindex`,
+  `no-store` and send no referrer (`apps/portal/next.config.ts`; the `/invoices` and `/statements` paths are
+  in the signed-in allow-list there).
+- **WhatsApp, staff taps send.** On an issued invoice with something owing, staff pick a contact of the
+  bill-to customer and press Send on WhatsApp. The server checks again that the contact has the WhatsApp tick
+  and a usable South African cell number (`+27`, first digit after it 6, 7 or 8), makes a link, builds a plain
+  message (at most 600 characters, the link always whole, no em dashes) and returns only the
+  `https://wa.me/<digits>?text=...` address, which the browser opens in a new tab; the staff member presses
+  send in WhatsApp. The tab is opened inside the tap so browsers allow it; if a pop-up blocker stops it, a
+  plain link is shown instead. Nothing is sent by the system: **no automatic sending**. An automatic WhatsApp
+  Business API sender (a Meta business account, approved templates, running costs) would be a separate future
+  decision; the code is arranged so it could replace the tap. The message, number and token are never logged
+  or audited. The consent tick `whatsappOk` (default off) is on each contact, needs a cell number to be saved,
+  and is left off by CSV import.
+- **The alert email.** After a client report commits, `reportPayment` returns `alertTo` (the Alert email from
+  Invoice settings, or nothing when it is empty) and the portal action sends one email with `after()`. Core
+  sends nothing itself. The subject and text are fixed and hold no name, amount, reference or link
+  (`paymentReportAlertEmail`). A failed email is logged with fixed words only and never undoes or blocks the
+  report; the waiting count on the staff Payments menu item is the backstop. The Alert email box is in Invoice
+  settings and only the owner can change it.
+- **Anonymise.** Anonymising a customer deletes the private links of every invoice billed to or for it (their
+  hashes are credentials, not data), so an old WhatsApp link stops working at once. The export reports only how
+  many links exist. Payment report references were already scrubbed in 5a. `whatsappOk` is kept (a yes/no
+  setting that says nothing once the name and phone are gone).
+- **A rule for every portal write.** Prisma returns every column after a `create` or `update` unless told
+  otherwise, and the portal role may read only some columns, so such a write fails with "permission denied".
+  Every portal `create` and `update` must name a `select` of granted columns (the report insert uses
+  `select: { id: true }`; link views use conditional `updateMany`, which returns only a count).
+
+### Known limits and follow-ups
+
+- "Viewed by client" is only a hint. Preview bots are ignored, but the bot list (`quotes/bots.ts`, shared with
+  the quote link) does not know every scanner: some mail or security scanners (for example Outlook link
+  checkers or GoogleOther) may still count as a view. Extend that list if it matters.
+- A forwarded link works for whoever holds it, until it expires or staff cancel it. It shows the invoice with the
+  bank details but cannot report a payment.
+- Statements take their bank details from the newest issued invoice, not the live settings. After the owner
+  changes the bank details, statements show the new details once a new invoice has been issued.
+- The staff statement and the portal statement each turn invoices and payments into the shared
+  `buildStatementData` input in their own code. A change to how one maps them must be copied to the other (a
+  shared mapping helper was left for later).
+- The portal invoice list is 50 per page with no filters, and a statement reads every invoice and payment of the
+  paying customer with no cap (the period only limits what is shown, at most about three years). Fine for
+  today's volumes; add paging or a cap if one client grows very large.
+- One level of agency only (as in Module 4): a complex's agency sees it, nobody above the agency does.
+- A `toWhatsAppNumber` check accepts any `+27` number starting 6, 7 or 8, so toll-free `080`, `086` and `087`
+  numbers pass as mobile. Staff should check the number on the contact.
+- The link page records the view before it draws the page, so a slow database write slightly delays the
+  page. A failure is logged with fixed words and never stops the client reading the invoice.
+- The Alert email is not retried if Resend is down. Staff will still see the count on Payments.
+- The portal has no automated browser tests. The real-browser check of Module 5b (staff WhatsApp block,
+  private link page, sign-in, invoices, statements, I have paid, trustee against agency, phone width) is done
+  by hand and was still pending when this was written.
+
+### Before real customer data goes in
+
+- [ ] Enter the Alert email in Invoice settings (owner), an address that someone reads.
+- [ ] Tick OK to message on WhatsApp only for contacts who agreed to it, and make sure their cell number is on
+      the contact. The tick cannot be saved without a number.
+- [ ] Set `PORTAL_URL` for the staff app to the portal's real public address. It must be `https`, not
+      `localhost` and not a bare IP address, or the staff app refuses to make a link. (The portal app needs it
+      too, from Module 4.)
+- [ ] Send one WhatsApp link to a real phone: the message reads well, the link opens the invoice without a
+      sign-in, the PDF opens, and the staff invoice page then shows the link as viewed.
+- [ ] The Module 3b and 4 items still apply: the `ace_portal` login password and `PORTAL_DATABASE_URL`, and
+      Resend (`RESEND_API_KEY`, `EMAIL_FROM`, and the verified domain) in the settings of BOTH apps, because the
+      portal app now sends the alert email. The 5b grants are in the migration
+      `20261128120000_invoices_portal`, so `prisma migrate deploy` on the live database applies them.
+- [ ] Sign in to the portal with a test client, report a payment, check the alert email arrives and that
+      staff can confirm it from Payments, Reported payments.
 
 ## Company profile (logo and address)
 

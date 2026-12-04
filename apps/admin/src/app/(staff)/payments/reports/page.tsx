@@ -58,8 +58,8 @@ export default async function ReportedPaymentsPage({
       </Link>
       <h1 className="font-display text-2xl font-semibold text-forest">Reported payments</h1>
       <p className="text-sm text-charcoal/70">
-        Clients will be able to tell ACE &quot;I have paid&quot; from the client portal. Check each
-        one against the bank statement, then confirm it (this records the payment) or dismiss it.
+        Clients can tell ACE &quot;I have paid&quot; from the client portal. Check each one against
+        the bank statement, then confirm it (this records the payment) or dismiss it.
       </p>
       <Notice notice={noticeFor(first(sp.notice), NOTICES)} />
       <Link

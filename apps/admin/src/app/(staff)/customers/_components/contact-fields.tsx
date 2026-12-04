@@ -53,6 +53,12 @@ export function ContactFields({ values: v, errors: e, prefix = "" }: Props) {
           name={n("receivesInvoices")}
           defaultChecked={v[n("receivesInvoices")] === "on"}
         />
+        <CheckboxField
+          label="OK to message on WhatsApp"
+          name={n("whatsappOk")}
+          defaultChecked={v[n("whatsappOk")] === "on"}
+          hint="Tick only if this person has agreed to receive WhatsApp messages from us. WhatsApp needs a cell number."
+        />
       </div>
     </div>
   );
