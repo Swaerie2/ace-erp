@@ -7,4 +7,23 @@ export * from "./photo-rules";
 export * from "./schedule";
 export * from "./schemas";
 export * from "./signature";
+export { JOB_MESSAGES, type JobAuditActor, type JobStore } from "./store";
+export {
+  archiveMember,
+  archiveTeam,
+  listLinkableStaff,
+  listTeams,
+  saveMember,
+  saveTeam,
+  type TeamListItem,
+} from "./teams";
+// addUnitLabels (no access check) is deliberately not exported.
+export {
+  MAX_UNITS_PER_PROPERTY,
+  addUnits,
+  archiveUnit,
+  listUnits,
+  setPropertyComplex,
+  type AddUnitsResult,
+} from "./units";
 export * from "./whatsapp";

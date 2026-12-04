@@ -116,6 +116,7 @@ describe.skipIf(!dbTestsEnabled)("customer import", () => {
       expect(made[0]?.properties[0]?.addressLine1).toBe("1 Commit Rd");
       expect(made[0]?.properties[0]?.frequency).toBe("WEEKLY");
       expect(made[1]?.contacts[0]?.phone).toBe("+27825550102");
+      expect(made.map((c) => c.contacts[0]?.receivesJobReports)).toEqual([true, true]);
 
       const audit = await tx.auditLog.findFirst({
         where: { action: "customer.imported", actorId: manager.id },

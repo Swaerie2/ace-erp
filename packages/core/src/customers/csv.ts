@@ -218,6 +218,8 @@ export function mapImportRow(
     phone: get("phone"),
     receivesQuotes: "on",
     receivesInvoices: "on",
+    // Like the contacts that existed when job reports arrived: whoever receives invoices gets them.
+    receivesJobReports: "on",
   });
   const wantsProperty = get("property_address") !== "";
   const property = wantsProperty
