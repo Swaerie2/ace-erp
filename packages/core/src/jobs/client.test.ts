@@ -41,7 +41,7 @@ describe("jobs browser entry", () => {
   it("loads with no database and offers the pure rules", () => {
     expect(client.VISIT_HORIZON_DAYS).toBe(28);
     expect(client.occurrences("2026-12-01", "WEEKLY", "2026-12-01", "2026-12-08")).toHaveLength(2);
-    expect(client.addMonths("2026-12-04", 1)).toBe("2027-01-04");
+    expect(client.addMonthsToDate("2026-12-04", 1)).toBe("2027-01-04");
     expect(client.photoAddProblem([], { unitId: null, phase: "BEFORE" }, false)).toBeNull();
     expect(client.signatureSchema.safeParse([]).success).toBe(false);
     expect(client.strokesToPath([])).toBe("");

@@ -73,9 +73,7 @@ export function buildInvoiceWhatsAppMessage(input: InvoiceWhatsAppInput): string
     throw new RangeError("The amount must be a whole number of cents above zero.");
   }
   if (!isValidDateString(input.dueOn)) throw new RangeError("The due date must be YYYY-MM-DD.");
-  if (!/^https?:\/\/[\x21-\x7e]+$/i.test(input.link)) {
-    throw new RangeError("The link must be one web address.");
-  }
+  if (!isOneWebAddress(input.link)) throw new RangeError("The link must be one web address.");
   const amount = formatZAR(input.amountCents);
   const date = formatDateSA(fromDateString(input.dueOn));
 
@@ -112,18 +110,22 @@ export function buildInvoiceWhatsAppMessage(input: InvoiceWhatsAppInput): string
 }
 
 // --- text helpers -----------------------------------------------------------------------------
+// The exported ones are shared with the job report message (jobs/whatsapp.ts).
+
+/** One http or https address with no spaces or other characters that would break it apart. */
+export const isOneWebAddress = (link: string): boolean => /^https?:\/\/[\x21-\x7e]+$/i.test(link);
 
 // Em dash, horizontal bar, two-em and three-em dash (written as escapes so no such character is in this file).
 const DASHES = new RegExp("[\u2014\u2015\u2E3A\u2E3B]", "g");
 const BREAKS_AND_CONTROLS = /[\s\u0000-\u001f\u007f-\u009f]+/g;
 
 /** One tidy line: breaks and control characters become single spaces, em dashes become hyphens. */
-function oneLine(value: string): string {
+export function oneLine(value: string): string {
   return value.replace(DASHES, "-").replace(BREAKS_AND_CONTROLS, " ").trim();
 }
 
 /** The first word of the name, at most 40 characters, or "there". */
-function greetingName(contactName: string): string {
+export function greetingName(contactName: string): string {
   const first = oneLine(contactName).split(" ")[0] ?? "";
   const cut = cutTo(first, MAX_FIRST_NAME);
   return cut === "" ? "there" : cut;
@@ -143,7 +145,7 @@ function cutTo(value: string, max: number): string {
 }
 
 /** Takes at least `overflow` characters off `value`, ending in "...", but never below `keep` plus the dots. */
-function shrink(value: string, keep: number, overflow: number): string {
+export function shrink(value: string, keep: number, overflow: number): string {
   if (value.length <= keep + 3) return value;
   const target = Math.max(keep, value.length - overflow - 3);
   return `${cutTo(value, target).trimEnd()}...`;

@@ -6,7 +6,18 @@ export * from "./money";
 export * from "./reference";
 export * from "./schemas";
 export * from "./statement-math";
-export * from "./whatsapp";
+// Listed one by one: the text helpers it shares with jobs/whatsapp.ts stay inside the core package.
+export {
+  INVOICE_LINK_DAYS,
+  MAX_ACTIVE_INVOICE_LINKS,
+  MAX_FIRST_NAME,
+  MAX_WHATSAPP_MESSAGE,
+  buildInvoiceWhatsAppMessage,
+  invoiceLinkExpiry,
+  toWhatsAppNumber,
+  whatsappUrl,
+  type InvoiceWhatsAppInput,
+} from "./whatsapp";
 export {
   INVOICE_MESSAGES,
   InvoiceDraftConflictError,

@@ -91,7 +91,7 @@ export function mondayOf(date: string): string {
 }
 
 /** `n` months later (earlier when negative). A day the target month lacks becomes its last day. */
-export function addMonths(date: string, n: number): string {
+export function addMonthsToDate(date: string, n: number): string {
   const index = monthIndex(date) + n;
   return dayInMonth(index, Math.min(dayOfMonth(date), monthLength(index)));
 }

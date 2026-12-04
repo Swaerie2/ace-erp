@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DomainError } from "../customers/access";
 import {
   VISIT_HORIZON_DAYS,
-  addMonths,
+  addMonthsToDate,
   mondayOf,
   nextMidnightSA,
   nextWeekday,
@@ -179,20 +179,20 @@ describe("mondayOf", () => {
   });
 });
 
-describe("addMonths", () => {
+describe("addMonthsToDate", () => {
   it("moves by whole months in either direction, across a year end", () => {
-    expect(addMonths("2026-11-15", 2)).toBe("2027-01-15");
-    expect(addMonths("2027-01-15", -2)).toBe("2026-11-15");
-    expect(addMonths("2026-12-04", -12)).toBe("2025-12-04");
-    expect(addMonths("2026-12-04", -6)).toBe("2026-06-04");
-    expect(addMonths("2026-12-04", 0)).toBe("2026-12-04");
+    expect(addMonthsToDate("2026-11-15", 2)).toBe("2027-01-15");
+    expect(addMonthsToDate("2027-01-15", -2)).toBe("2026-11-15");
+    expect(addMonthsToDate("2026-12-04", -12)).toBe("2025-12-04");
+    expect(addMonthsToDate("2026-12-04", -6)).toBe("2026-06-04");
+    expect(addMonthsToDate("2026-12-04", 0)).toBe("2026-12-04");
   });
 
   it("clamps the day to the end of a shorter month", () => {
-    expect(addMonths("2027-01-31", 1)).toBe("2027-02-28");
-    expect(addMonths("2028-01-31", 1)).toBe("2028-02-29");
-    expect(addMonths("2028-02-29", -12)).toBe("2027-02-28");
-    expect(addMonths("2026-12-31", -1)).toBe("2026-11-30");
+    expect(addMonthsToDate("2027-01-31", 1)).toBe("2027-02-28");
+    expect(addMonthsToDate("2028-01-31", 1)).toBe("2028-02-29");
+    expect(addMonthsToDate("2028-02-29", -12)).toBe("2027-02-28");
+    expect(addMonthsToDate("2026-12-31", -1)).toBe("2026-11-30");
   });
 });
 
