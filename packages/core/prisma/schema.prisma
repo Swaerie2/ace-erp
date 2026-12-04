@@ -1,7 +1,7 @@
 // ACE Garden Services: core database schema.
 //
-// Modules 0 to 5a: organisation settings, staff users, audit log, customers, contacts, properties,
-// services, quotes, client link, client portal, invoices, payments. Jobs arrive in Module 6, and so on.
+// Modules 0 to 6a: organisation settings, staff users, audit log, customers, contacts, properties,
+// services, quotes, client link, client portal, invoices, payments, teams, rounds, visits and job reports.
 //
 // Rules for every future model:
 //   * Money is stored as whole cents (Int), never floats.
@@ -180,32 +180,35 @@ model Customer {
 
 /// A person at a customer (owner, trustee, managing agent, tenant...).
 model Contact {
-  id               String   @id @default(uuid()) @db.Uuid
-  customerId       String   @db.Uuid
-  name             String
-  role             String?
+  id                 String    @id @default(uuid()) @db.Uuid
+  customerId         String    @db.Uuid
+  name               String
+  role               String?
   /// Always lowercase (database constraint).
-  email            String?
+  email              String?
   /// Always +27 format.
-  phone            String?
-  receivesQuotes   Boolean  @default(true)
-  receivesInvoices Boolean  @default(true)
+  phone              String?
+  receivesQuotes     Boolean   @default(true)
+  receivesInvoices   Boolean   @default(true)
   /// Module 4: this contact's email becomes a client-portal login.
-  portalAccess     Boolean  @default(false)
+  portalAccess       Boolean   @default(false)
   /// Module 4: when portal access was first given (kept after removal, so access is never silently re-granted).
-  portalInvitedAt  DateTime?
+  portalInvitedAt    DateTime?
   /// Module 4: when this person completed the portal welcome page.
-  portalWelcomedAt DateTime?
+  portalWelcomedAt   DateTime?
   /// Module 4: last successful portal sign-in.
-  lastSignedInAt   DateTime?
+  lastSignedInAt     DateTime?
   /// Module 5b: this person agreed to be sent invoice links by WhatsApp. Staff tick it; the portal never reads it.
-  whatsappOk       Boolean  @default(false)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  whatsappOk         Boolean   @default(false)
+  /// Module 6: gets the job report when a visit is completed. The migration switched it on for contacts who
+  /// received invoices at the time. Staff only; the portal never reads it.
+  receivesJobReports Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   customer Customer @relation(fields: [customerId], references: [id])
 
-  acceptedQuotes Quote[] @relation("QuoteAcceptedByContact")
+  acceptedQuotes Quote[]         @relation("QuoteAcceptedByContact")
   paymentReports PaymentReport[]
 
   @@index([customerId])
@@ -233,6 +236,8 @@ model Property {
   terrainNotes  String?
   frequency     ServiceFrequency?
   preferredDay  String?
+  /// Module 6: a complex with numbered units, so job photos are tagged with a unit or "Common area".
+  isComplex     Boolean           @default(false)
   archivedAt    DateTime?
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
@@ -241,6 +246,9 @@ model Property {
   quotes   Quote[]
 
   invoiceLines InvoiceLine[]
+  units        PropertyUnit[]
+  rounds       Round[]
+  visits       Visit[]
 
   @@index([customerId])
   @@map("properties")
@@ -405,8 +413,9 @@ model Quote {
   scopeItems QuoteScopeItem[]
   lines      QuoteLine[]
 
-  acceptedByContact Contact? @relation("QuoteAcceptedByContact", fields: [acceptedByContactId], references: [id], onDelete: SetNull)
+  acceptedByContact Contact?  @relation("QuoteAcceptedByContact", fields: [acceptedByContactId], references: [id], onDelete: SetNull)
   invoices          Invoice[]
+  visits            Visit[]
 
   @@unique([numberYear, numberSeq, revision])
   @@index([customerId])
@@ -753,4 +762,397 @@ model InvoiceLink {
 
   @@index([invoiceId])
   @@map("invoice_links")
+}
+
+// ---------------------------------------------------------------------------
+// Module 6: teams, rounds, visits and job reports.
+// The CHECK constraints on these tables (name, label, description, reason and note lengths, positive positions,
+// photo sizes, expiry after creation, the settings row) exist only in the SQL migration (Prisma cannot express
+// them). Any generated migration diff that tries to DROP one must have the DROP stripped before it is applied.
+// ---------------------------------------------------------------------------
+
+/// How often a round repeats. Monthly and longer repeat on the start date's weekday position in the month.
+enum RoundFrequency {
+  WEEKLY
+  FORTNIGHTLY
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+}
+
+enum VisitStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  MISSED
+  SKIPPED
+  CANCELLED
+}
+
+/// Where a visit came from: a round, a once-off or extra job, or the rescheduling of a missed one.
+enum VisitSource {
+  ROUND
+  EXTRA
+  RESCHEDULE
+}
+
+enum PhotoPhase {
+  BEFORE
+  AFTER
+  NOT_DONE
+}
+
+/// UPLOADING until the picture files are safely in storage.
+enum PhotoState {
+  UPLOADING
+  STORED
+}
+
+/// TEAM: the team member holding the phone. SITE: the owner or person on site.
+enum SignOffKind {
+  TEAM
+  SITE
+}
+
+/// Why a completed job has no site signature.
+enum SiteNoSignReason {
+  NOBODY
+  DECLINED
+}
+
+/// Why a visit could not be done.
+enum NotDoneReason {
+  RAIN
+  LOCKED_GATE
+  TRUCK
+  OTHER
+}
+
+/// The state of the job report email for a visit.
+enum ReportSendStatus {
+  NOT_SENT
+  SENT
+  FAILED
+  NO_RECIPIENTS
+}
+
+/// Module 6: a team that works a day together. Archived, never deleted.
+model Team {
+  id         String    @id @default(uuid()) @db.Uuid
+  name       String
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  members       TeamMember[]
+  rounds        Round[]
+  visits        Visit[]
+  fieldSessions FieldSession[]
+
+  @@map("teams")
+}
+
+/// Module 6: a person in a team. Members who never sign in are normal; one who does is linked to a staff
+/// account (a staff id, stored like every other staff id here, checked by the app).
+model TeamMember {
+  id          String    @id @default(uuid()) @db.Uuid
+  teamId      String    @db.Uuid
+  name        String
+  staffUserId String?   @db.Uuid
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  team          Team           @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  fieldSessions FieldSession[]
+
+  @@index([teamId])
+  @@index([staffUserId])
+  @@map("team_members")
+}
+
+/// Module 6: a unit number in a complex, used to tag photos. Archived, never deleted.
+/// `label` is personal data once linked to a customer: replaced on anonymise.
+model PropertyUnit {
+  id         String    @id @default(uuid()) @db.Uuid
+  propertyId String    @db.Uuid
+  label      String
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  property Property        @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  photos   VisitPhoto[]
+  notes    VisitUnitNote[]
+
+  @@unique([propertyId, label])
+  @@map("property_units")
+}
+
+/// Module 6: regular work at one property for one team. Ended, never deleted. A property can have several.
+model Round {
+  id          String         @id @default(uuid()) @db.Uuid
+  propertyId  String         @db.Uuid
+  teamId      String         @db.Uuid
+  /// Typed by staff. Scrubbed on anonymise.
+  name        String
+  frequency   RoundFrequency
+  /// Fixes the weekday and the cycle.
+  startDate   DateTime       @db.Date
+  /// Where the round's visits go in the team's day.
+  dayPosition Int            @default(1)
+  endedAt     DateTime?
+  createdById String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  property    Property     @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  team        Team         @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  items       RoundItem[]
+  visitRounds VisitRound[]
+  visitItems  VisitItem[]
+
+  @@index([propertyId])
+  @@index([teamId])
+  @@map("rounds")
+}
+
+/// Module 6: one line of the work a round covers.
+model RoundItem {
+  id          String @id @default(uuid()) @db.Uuid
+  roundId     String @db.Uuid
+  sortOrder   Int
+  /// Scrubbed on anonymise.
+  description String
+
+  round Round @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@index([roundId])
+  @@map("round_items")
+}
+
+/// Module 6: one team's visit to one property on one day. Rounds that fall together share one visit.
+model Visit {
+  id                String            @id @default(uuid()) @db.Uuid
+  propertyId        String            @db.Uuid
+  teamId            String            @db.Uuid
+  date              DateTime          @db.Date
+  /// Order in the team's day.
+  position          Int               @default(1)
+  status            VisitStatus       @default(PLANNED)
+  source            VisitSource
+  /// True once staff moved or changed this visit by hand, so editing its round leaves it alone.
+  adjusted          Boolean           @default(false)
+  /// Once-off jobs: the accepted quote the work came from.
+  sourceQuoteId     String?           @db.Uuid
+  /// RESCHEDULE visits: the missed visit this one replaces. A visit can be rescheduled only once.
+  rescheduledFromId String?           @unique @db.Uuid
+  arrivedAt         DateTime?
+  completedAt       DateTime?
+  /// Typed on site; shown on the report. Scrubbed on anonymise.
+  note              String?
+  notDoneReason     NotDoneReason?
+  /// Staff only. Scrubbed on anonymise.
+  notDoneNote       String?
+  siteNoSignReason  SiteNoSignReason?
+  /// Set when the photos and signatures were removed (retention).
+  mediaRemovedAt    DateTime?
+  reportStatus      ReportSendStatus  @default(NOT_SENT)
+  reportSentAt      DateTime?
+  createdById       String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  property        Property          @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  team            Team              @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  sourceQuote     Quote?            @relation(fields: [sourceQuoteId], references: [id], onDelete: SetNull)
+  rescheduledFrom Visit?            @relation("VisitReschedule", fields: [rescheduledFromId], references: [id], onDelete: Restrict)
+  rescheduledTo   Visit?            @relation("VisitReschedule")
+  rounds          VisitRound[]
+  items           VisitItem[]
+  photos          VisitPhoto[]
+  unitNotes       VisitUnitNote[]
+  signOffs        VisitSignOff[]
+  corrections     VisitCorrection[]
+  reportLinks     ReportLink[]
+
+  @@index([teamId, date])
+  @@index([propertyId, date])
+  @@index([status, date])
+  @@index([sourceQuoteId])
+  @@map("visits")
+}
+
+/// Module 6: which rounds a visit covers. One row per round and date, so a round's date is never made twice,
+/// even after its visit is moved (roundDate keeps the date the round fell on).
+model VisitRound {
+  id        String   @id @default(uuid()) @db.Uuid
+  visitId   String   @db.Uuid
+  roundId   String   @db.Uuid
+  roundDate DateTime @db.Date
+
+  visit Visit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  round Round @relation(fields: [roundId], references: [id], onDelete: Restrict)
+
+  @@unique([roundId, roundDate])
+  @@index([visitId])
+  @@map("visit_rounds")
+}
+
+/// Module 6: one line of the work list of a visit (a copy, so editing a round never rewrites history).
+model VisitItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  visitId      String   @db.Uuid
+  /// The round the line was copied from. Empty for once-off and extra work.
+  roundId      String?  @db.Uuid
+  sortOrder    Int
+  /// Scrubbed on anonymise.
+  description  String
+  /// Empty until ticked done or left undone.
+  done         Boolean?
+  /// Typed on site when left undone. Scrubbed on anonymise.
+  undoneReason String?
+
+  visit Visit  @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  round Round? @relation(fields: [roundId], references: [id], onDelete: Restrict)
+
+  @@index([visitId])
+  @@index([roundId])
+  @@map("visit_items")
+}
+
+/// Module 6: one photo of a visit. The picture files (full and small) live in the private storage bucket; this
+/// row holds only their sizes. The id is made on the phone, so a retried upload finds its own row.
+model VisitPhoto {
+  id        String     @id @db.Uuid
+  visitId   String     @db.Uuid
+  /// Empty for a house, or the common area of a complex.
+  unitId    String?    @db.Uuid
+  phase     PhotoPhase
+  state     PhotoState @default(UPLOADING)
+  byteSize  Int
+  thumbSize Int
+  width     Int
+  height    Int
+  createdAt DateTime   @default(now())
+
+  visit Visit         @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  unit  PropertyUnit? @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  @@index([visitId])
+  @@index([unitId])
+  @@map("visit_photos")
+}
+
+/// Module 6: why a unit that was photographed lacks a before or an after photo.
+model VisitUnitNote {
+  id      String @id @default(uuid()) @db.Uuid
+  visitId String @db.Uuid
+  unitId  String @db.Uuid
+  /// Typed on site. Scrubbed on anonymise.
+  reason  String
+
+  visit Visit        @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  unit  PropertyUnit @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  @@unique([visitId, unitId])
+  @@index([unitId])
+  @@map("visit_unit_notes")
+}
+
+/// Module 6: a signature on a completed job, at most one of each kind per visit.
+model VisitSignOff {
+  id        String      @id @default(uuid()) @db.Uuid
+  visitId   String      @db.Uuid
+  kind      SignOffKind
+  /// The signer's name. Personal data: scrubbed on anonymise.
+  name      String
+  /// The finger signature as pen strokes. Personal data: removed on anonymise and by retention.
+  strokes   Json?
+  createdAt DateTime    @default(now())
+
+  visit Visit @relation(fields: [visitId], references: [id], onDelete: Restrict)
+
+  @@unique([visitId, kind])
+  @@map("visit_sign_offs")
+}
+
+/// Module 6: a note a manager adds after completion. The original job record is never rewritten.
+model VisitCorrection {
+  id          String   @id @default(uuid()) @db.Uuid
+  visitId     String   @db.Uuid
+  /// Typed by staff; shown on the report. Scrubbed on anonymise.
+  text        String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  visit Visit @relation(fields: [visitId], references: [id], onDelete: Restrict)
+
+  @@index([visitId])
+  @@map("visit_corrections")
+}
+
+/// Module 6: a private link that lets a client open one job report without signing in. Only the SHA-256 hash of
+/// the random token is stored. Deleted when the customer is anonymised. At most 10 links are active per visit
+/// (kept by the core function, not the database).
+model ReportLink {
+  id            String    @id @default(uuid()) @db.Uuid
+  visitId       String    @db.Uuid
+  /// SHA-256 (hex) of the link token.
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  /// Staff id of whoever made the link. Empty when it was made by sending a report from the field.
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  firstViewedAt DateTime?
+  lastViewedAt  DateTime?
+
+  visit Visit @relation(fields: [visitId], references: [id], onDelete: Restrict)
+
+  @@index([visitId])
+  @@map("report_links")
+}
+
+/// Module 6: a phone handed over to a team member for one day (the locked field mode). Only the SHA-256 hash of
+/// the random cookie value is stored. The portal never reads this table.
+model FieldSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  tokenHash   String    @unique
+  teamId      String    @db.Uuid
+  memberId    String    @db.Uuid
+  /// The South African day the hand-over is for.
+  date        DateTime  @db.Date
+  createdById String
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  endedAt     DateTime?
+
+  team   Team       @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  member TeamMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([teamId])
+  @@index([memberId])
+  @@map("field_sessions")
+}
+
+/// Module 6: storage files waiting to be deleted. Rows are queued in the same transaction that removes the photo
+/// rows and cleared once the file is gone. The key is built only from record ids.
+model StorageDeletion {
+  id        String   @id @default(uuid()) @db.Uuid
+  objectKey String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("storage_deletions")
+}
+
+/// Module 6: exactly one row (id = "singleton"), edited by the owner. No row yet means the defaults.
+model JobSettings {
+  id                   String    @id @default("singleton")
+  /// Photos and signatures are removed this many months after the visit: 6 or 12.
+  photoRetentionMonths Int       @default(12)
+  lastCleanupAt        DateTime?
+  updatedAt            DateTime  @updatedAt
+  updatedById          String?
+
+  @@map("job_settings")
 }
