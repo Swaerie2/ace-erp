@@ -77,7 +77,7 @@ describe("cleanJpeg on a good photo", () => {
     expect(result.bytes).toEqual(plain);
   });
 
-  it("removes every APP1 to APP15 segment and comments, and keeps APP0", () => {
+  it("removes every APP1 to APP15 segment and comments, and keeps the JFIF header", () => {
     const extras: number[][] = [];
     for (let marker = 0xe1; marker <= 0xef; marker += 1) {
       extras.push(segment(marker, ascii("ZZ E2E hidden")));
@@ -124,6 +124,79 @@ describe("cleanJpeg on a good photo", () => {
   it("accepts the longest allowed side", () => {
     const input = bytes(SOI, DQT, frame(PHOTO_MAX_EDGE, 1), DHT, SOS, DATA, EOI);
     expect(clean(input)).toMatchObject({ width: PHOTO_MAX_EDGE, height: 1 });
+  });
+});
+
+describe("cleanJpeg and APP0", () => {
+  /** The photo of PLAIN with `app0` where its JFIF header was. */
+  const withApp0 = (...app0: number[][]) => bytes(SOI, ...app0, ...PLAIN.slice(2));
+  const without = withApp0();
+  /** Identifier, version 1.2, dots per inch, 72 by 72. */
+  const HEADER = [...ascii("JFIF"), 0, 1, 2, 1, 0, 72, 0, 72];
+  const PLAIN_HEADER = segment(0xe0, [...HEADER, 0, 0]);
+  /** A thumbnail extension holding a small JPEG with its own location data. */
+  const JFXX = segment(0xe0, [...ascii("JFXX"), 0, 0x10, ...SOI, ...EXIF, ...EOI]);
+
+  it("drops a JFXX segment and the thumbnail inside it", () => {
+    const result = clean(withApp0(JFIF, JFXX));
+    expect(result.bytes).toEqual(plain);
+    expect(has(result.bytes, "JFXX")).toBe(false);
+    expect(has(result.bytes, "ZZ E2E")).toBe(false);
+  });
+
+  it("drops an APP0 that is not JFIF", () => {
+    for (const payload of [
+      ascii("ZZ E2E hidden text"),
+      ascii("JFIFZZ E2E hidden text"),
+      ascii("jfif ZZ E2E hidden"),
+      [],
+    ]) {
+      expect(clean(withApp0(segment(0xe0, payload))).bytes).toEqual(without);
+    }
+  });
+
+  it("cuts a JFIF thumbnail away, sets its size to nothing and rewrites the length", () => {
+    const thumbnail = ascii("ZZ E2E thumb");
+    const result = clean(withApp0(segment(0xe0, [...HEADER, 2, 2, ...thumbnail])));
+    expect(result.bytes).toEqual(withApp0(PLAIN_HEADER));
+    expect([...result.bytes.slice(2, 6)]).toEqual([0xff, 0xe0, 0x00, 0x10]);
+    expect([...result.bytes.slice(18, 20)]).toEqual([0, 0]);
+    expect(has(result.bytes, "ZZ E2E")).toBe(false);
+  });
+
+  it("cuts anything else that follows the JFIF header", () => {
+    const padded = segment(0xe0, [...HEADER, 0, 0, ...ascii("ZZ E2E extra")]);
+    expect(clean(withApp0(padded)).bytes).toEqual(withApp0(PLAIN_HEADER));
+  });
+
+  it("completes a JFIF header that stops before the thumbnail size", () => {
+    expect(clean(withApp0(segment(0xe0, HEADER))).bytes).toEqual(withApp0(PLAIN_HEADER));
+  });
+
+  it("drops a JFIF segment too short to hold the header", () => {
+    for (let length = 5; length < HEADER.length; length += 1) {
+      expect(clean(withApp0(segment(0xe0, HEADER.slice(0, length)))).bytes).toEqual(without);
+    }
+    const short = segment(0xe0, HEADER.slice(0, 7));
+    expect(clean(withApp0(short, PLAIN_HEADER)).bytes).toEqual(withApp0(PLAIN_HEADER));
+  });
+
+  it("keeps only the first JFIF segment", () => {
+    const second = segment(0xe0, [...ascii("JFIF"), 0, 1, 1, 0, ...ascii("ZZE2"), 0, 0]);
+    expect(clean(withApp0(PLAIN_HEADER, second)).bytes).toEqual(withApp0(PLAIN_HEADER));
+    const apart = bytes(SOI, PLAIN_HEADER, DQT, second, ...PLAIN.slice(3));
+    expect(clean(apart).bytes).toEqual(withApp0(PLAIN_HEADER));
+  });
+
+  it("drops every APP0 between scans", () => {
+    const first = [SOI, DQT, frame(800, 600, 0xc2), DHT, SOS, DATA];
+    const second = [DHT, SOS, DATA, EOI];
+    const result = clean(bytes(...first, PLAIN_HEADER, JFXX, ...second));
+    expect(result.bytes).toEqual(bytes(...first, ...second));
+    const headed = [SOI, PLAIN_HEADER, ...first.slice(1)];
+    expect(clean(bytes(...headed, PLAIN_HEADER, ...second)).bytes).toEqual(
+      bytes(...headed, ...second),
+    );
   });
 });
 

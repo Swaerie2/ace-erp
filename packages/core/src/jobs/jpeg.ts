@@ -15,20 +15,26 @@ const DAC = 0xcc;
 const DQT = 0xdb;
 const DRI = 0xdd;
 const APP0 = 0xe0;
-const APP1 = 0xe1;
 const APP15 = 0xef;
 const COM = 0xfe;
+
+/** "JFIF" and a zero byte, the identifier that starts the one APP0 segment worth keeping. */
+const JFIF = [0x4a, 0x46, 0x49, 0x46, 0x00];
+/** Identifier (5), version (2), units (1), X and Y density (2 each). */
+const JFIF_HEADER = 12;
 
 /** C0 to CF are frame headers, except the Huffman table (C4), a reserved one (C8) and DAC (CC). */
 const isFrame = (marker: number) =>
   marker >= 0xc0 && marker <= 0xcf && marker !== DHT && marker !== 0xc8 && marker !== DAC;
 
-/** APP1 to APP15 and comments: where location, camera and other descriptive data live. */
-const isDropped = (marker: number) => (marker >= APP1 && marker <= APP15) || marker === COM;
+/**
+ * APP0 to APP15 and comments: where location, camera and other descriptive data live. Nothing here is copied
+ * as it is; only a plain JFIF header is written back (see plainJfif).
+ */
+const isDropped = (marker: number) => (marker >= APP0 && marker <= APP15) || marker === COM;
 
-/** What a decoder needs, plus APP0. Any marker in neither list means the file is refused. */
-const isKept = (marker: number) =>
-  isFrame(marker) || [APP0, DHT, DAC, DQT, DRI, SOS].includes(marker);
+/** What a decoder needs. Any marker in neither list means the file is refused. */
+const isKept = (marker: number) => isFrame(marker) || [DHT, DAC, DQT, DRI, SOS].includes(marker);
 
 const refused = () => new DomainError(UNUSABLE);
 
@@ -50,6 +56,18 @@ function frameSize(bytes: Uint8Array, at: number, length: number) {
   const width = wordAt(bytes, at + 7);
   if ([width, height].some((side) => side < 1 || side > PHOTO_MAX_EDGE)) throw refused();
   return { width, height };
+}
+
+/**
+ * The APP0 segment at `at` rewritten as a JFIF header with no thumbnail (a thumbnail, like anything after the
+ * header, could carry its own metadata). Null when it is not JFIF or is too short to hold the header.
+ */
+function plainJfif(bytes: Uint8Array, at: number, length: number): Uint8Array | null {
+  const payload = bytes.subarray(at + 4, at + 2 + length);
+  if (payload.length < JFIF_HEADER || JFIF.some((value, i) => payload[i] !== value)) return null;
+  const header = payload.subarray(0, JFIF_HEADER);
+  // The length counts itself (2), the header, and a thumbnail width and height of 0.
+  return new Uint8Array([0xff, APP0, 0, JFIF_HEADER + 4, ...header, 0, 0]);
 }
 
 /**
@@ -82,9 +100,10 @@ function join(parts: Uint8Array[]): Uint8Array {
 }
 
 /**
- * A copy of the photo without APP1 to APP15 and comment segments and without anything after the end marker,
- * with its width and height. APP0 and everything needed to decode it are kept. Throws a DomainError when the
- * bytes are over `maxBytes` (as sent) or are not a whole JPEG with sides from 1 to PHOTO_MAX_EDGE.
+ * A copy of the photo without application (APP0 to APP15) and comment segments and without anything after the
+ * end marker, with its width and height. Everything needed to decode it is kept, and so is the first JFIF
+ * header before the picture data, cut down to its plain form. Throws a DomainError when the bytes are over
+ * `maxBytes` (as sent) or are not a whole JPEG with sides from 1 to PHOTO_MAX_EDGE.
  */
 export function cleanJpeg(
   bytes: Uint8Array,
@@ -96,6 +115,7 @@ export function cleanJpeg(
   const kept: Uint8Array[] = [bytes.subarray(0, 2)];
   let size: { width: number; height: number } | null = null;
   let scanned = false;
+  let headed = false;
   let at = 2;
   // Every turn moves forward, and running off the end refuses the file.
   for (;;) {
@@ -119,6 +139,13 @@ export function cleanJpeg(
       size = frameSize(bytes, at, length);
     }
     if (isKept(marker)) kept.push(bytes.subarray(at, end));
+    if (marker === APP0 && !headed && !scanned) {
+      const header = plainJfif(bytes, at, length);
+      if (header) {
+        kept.push(header);
+        headed = true;
+      }
+    }
     at = end;
 
     if (marker === SOS) {
