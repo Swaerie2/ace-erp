@@ -112,8 +112,8 @@ export function RoundForm({
             </p>
           ) : (
             <ul className="space-y-1">
-              {scope.map((choice) => (
-                <li key={choice.value}>
+              {scope.map((choice, index) => (
+                <li key={`${index}:${choice.value}`}>
                   <label className="flex min-h-10 items-center gap-3 text-sm text-charcoal">
                     <input
                       type="checkbox"

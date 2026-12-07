@@ -102,18 +102,24 @@ function Card({
             <form action={reorderVisitAction}>
               <Hidden visitId={card.id} week={week} />
               <input type="hidden" name="direction" value="up" />
-              <button type="submit" className={smallButtonClass}>
-                Up<span className="sr-only">: {name}</span>
-              </button>
+              <PendingButton
+                label="Up"
+                pendingLabel="Moving…"
+                ariaLabel={`Up: ${name}`}
+                className={smallButtonClass}
+              />
             </form>
           ) : null}
           {can.down ? (
             <form action={reorderVisitAction}>
               <Hidden visitId={card.id} week={week} />
               <input type="hidden" name="direction" value="down" />
-              <button type="submit" className={smallButtonClass}>
-                Down<span className="sr-only">: {name}</span>
-              </button>
+              <PendingButton
+                label="Down"
+                pendingLabel="Moving…"
+                ariaLabel={`Down: ${name}`}
+                className={smallButtonClass}
+              />
             </form>
           ) : null}
           {can.move ? (
@@ -124,17 +130,23 @@ function Card({
           {can.skip ? (
             <form action={skipVisitAction}>
               <Hidden visitId={card.id} week={week} />
-              <button type="submit" className={smallButtonClass}>
-                Skip<span className="sr-only">: {name}</span>
-              </button>
+              <PendingButton
+                label="Skip"
+                pendingLabel="Skipping…"
+                ariaLabel={`Skip: ${name}`}
+                className={smallButtonClass}
+              />
             </form>
           ) : null}
           {can.putBack ? (
             <form action={unskipVisitAction}>
               <Hidden visitId={card.id} week={week} />
-              <button type="submit" className={smallButtonClass}>
-                Put back<span className="sr-only">: {name}</span>
-              </button>
+              <PendingButton
+                label="Put back"
+                pendingLabel="Putting back…"
+                ariaLabel={`Put back: ${name}`}
+                className={smallButtonClass}
+              />
             </form>
           ) : null}
         </div>

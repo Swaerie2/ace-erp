@@ -158,17 +158,29 @@ export function roundSchema(today: string) {
 }
 export type RoundInput = z.output<ReturnType<typeof roundSchema>>;
 
-/** Boxes `name`, `teamId`, `frequency`, `startDate`, `dayPosition` and `items` (one line of work per line). */
-export function roundInputFromForm(values: Values, today: string): FormParse<RoundInput> {
+/**
+ * Boxes `name`, `teamId`, `frequency`, `startDate`, `dayPosition` and `items` (one line of work per line).
+ * When editing, `storedStart` is the round's start date as saved: sent back unchanged it is kept even when it
+ * is more than 2 years old (as `updateRound` does); only a new or changed start date must be within 2 years.
+ */
+export function roundInputFromForm(
+  values: Values,
+  today: string,
+  storedStart?: string,
+): FormParse<RoundInput> {
   const position = read(values, "dayPosition");
-  return checkForm(roundSchema(today), {
+  const startDate = read(values, "startDate");
+  const unchanged = storedStart !== undefined && startDate === storedStart;
+  const parsed = checkForm(roundSchema(today), {
     name: read(values, "name"),
     teamId: read(values, "teamId"),
     frequency: read(values, "frequency"),
-    startDate: read(values, "startDate"),
+    // Every other value is checked as usual; the stored start date is put back afterwards.
+    startDate: unchanged ? today : startDate,
     dayPosition: /^\d+$/.test(position) ? Number(position) : null,
     items: itemLines(values.items ?? ""),
   });
+  return parsed.ok && unchanged ? { ok: true, input: { ...parsed.input, startDate } } : parsed;
 }
 
 /** A day for a visit: today or later, within the next year. `today` is today's date in South Africa. */

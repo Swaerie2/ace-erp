@@ -316,12 +316,12 @@ export default async function PropertyJobsPage({
                       <form action={archiveUnitAction}>
                         <input type="hidden" name="propertyId" value={propertyId} />
                         <input type="hidden" name="unitId" value={unit.id} />
-                        <button
-                          type="submit"
+                        <PendingButton
+                          label="Archive"
+                          pendingLabel="Archiving…"
+                          ariaLabel={`Archive unit ${unit.label}`}
                           className="inline-flex min-h-10 items-center rounded-full px-3 text-xs font-semibold text-red-800 hover:bg-red-50"
-                        >
-                          Archive<span className="sr-only"> unit {unit.label}</span>
-                        </button>
+                        />
                       </form>
                     ) : null}
                   </li>

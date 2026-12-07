@@ -10,10 +10,13 @@ export function PendingButton({
   label,
   pendingLabel,
   className,
+  ariaLabel,
 }: {
   label: string;
   pendingLabel: string;
   className: string;
+  /** The name a screen reader announces, when the visible label alone is not enough (it should start with it). */
+  ariaLabel?: string;
 }) {
   const { pending } = useFormStatus();
   return (
@@ -21,6 +24,7 @@ export function PendingButton({
       type="submit"
       disabled={pending}
       aria-disabled={pending}
+      aria-label={ariaLabel}
       className={`${className} disabled:cursor-wait disabled:opacity-60`}
     >
       {pending ? pendingLabel : label}

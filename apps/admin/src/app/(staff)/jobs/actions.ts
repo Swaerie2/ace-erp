@@ -33,6 +33,8 @@ import {
   skipVisit,
   teamInputFromForm,
   todaySA,
+  UNIT_LABEL_MAX,
+  unitLabelSchema,
   unskipVisit,
   updateRound,
   visitMoveInputFromForm,
@@ -47,6 +49,15 @@ import { jobNoticeCode } from "./notices";
 
 const idSchema = z.uuid();
 const BAD_REQUEST = "Something went wrong. Refresh the page and try again.";
+/**
+ * The messages a single unit number can be refused with (blank, too long, special characters), read from
+ * core's own rule so they stay in step. Any other refusal (the property or customer) goes on top of the form.
+ */
+const UNIT_LABEL_MESSAGES: ReadonlySet<string> = new Set(
+  [" ", "x".repeat(UNIT_LABEL_MAX + 1), "1\n2"].flatMap(
+    (sample) => unitLabelSchema.safeParse(sample).error?.issues.map((i) => i.message) ?? [],
+  ),
+);
 /** More agreed-scope tick boxes than a round can hold are never read. */
 const MAX_TICKED = 100;
 
@@ -339,8 +350,8 @@ export async function addUnitsAction(_prev: FormState, formData: FormData): Prom
   try {
     result = await inTx((tx) => addUnits(tx, actor, propertyId.data, typed));
   } catch (error) {
-    if (error instanceof DomainError && error.message !== JOB_MESSAGES.tooManyUnits) {
-      // A label that is too long or has special characters: shown beside the box.
+    if (error instanceof DomainError && UNIT_LABEL_MESSAGES.has(error.message)) {
+      // A unit number that is too long or has special characters: shown beside the box.
       return { fieldErrors: { units: error.message }, values, nonce: Date.now() };
     }
     return failure(error, values);
@@ -387,19 +398,20 @@ export async function saveRoundAction(_prev: FormState, formData: FormData): Pro
   // What was ticked, so a refused save shows the same ticks again.
   values.scope = ticked.join("\n");
 
-  let previous: string[] | undefined;
+  let previous: { items: string[]; startDate: string } | undefined;
   if (roundId) {
     try {
       const rounds = await listRounds(getDb(), actor, { propertyId: propertyId.data });
       const round = rounds.find((r) => r.id === roundId);
       if (!round) throw new DomainError(JOB_MESSAGES.roundNotFound);
-      previous = round.items;
+      previous = { items: round.items, startDate: round.startDate };
     } catch (error) {
       return failure(error, values);
     }
   }
-  const items = roundWorkText(ticked, values.freeItems ?? "", previous);
-  const parsed = roundInputFromForm({ ...values, items }, todaySA());
+  const items = roundWorkText(ticked, values.freeItems ?? "", previous?.items);
+  // An edit passes the stored start date: sent back unchanged, an old one is kept (Ruling R17).
+  const parsed = roundInputFromForm({ ...values, items }, todaySA(), previous?.startDate);
   if (!parsed.ok) return invalid(parsed.fieldErrors, values);
   try {
     await inTx((tx) =>

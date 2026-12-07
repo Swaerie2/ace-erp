@@ -164,6 +164,25 @@ describe("round form", () => {
       expect(errors(parse({ startDate })).startDate).toBe("Choose a valid date.");
     }
   });
+  it("keeps an old stored start date sent back unchanged, but refuses a changed old one", () => {
+    const stored = "2020-03-02";
+    expect(
+      input(roundInputFromForm({ ...roundValues, startDate: stored }, TODAY, stored)).startDate,
+    ).toBe(stored);
+    expect(
+      errors(roundInputFromForm({ ...roundValues, startDate: "2020-03-09" }, TODAY, stored))
+        .startDate,
+    ).toBe("Choose a date within 2 years of today.");
+    // Without the stored date (a new round) the old date is refused.
+    expect(errors(parse({ startDate: stored })).startDate).toBe(
+      "Choose a date within 2 years of today.",
+    );
+    // The other boxes are still checked when the old date is kept.
+    expect(
+      errors(roundInputFromForm({ ...roundValues, startDate: stored, name: " " }, TODAY, stored))
+        .name,
+    ).toBe("Enter a name for the round.");
+  });
   it("takes a position from 1 to 50", () => {
     expect(input(parse({ dayPosition: "1" })).dayPosition).toBe(1);
     expect(input(parse({ dayPosition: " 50 " })).dayPosition).toBe(50);
