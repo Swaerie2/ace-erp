@@ -21,6 +21,8 @@ import {
   unitLabelSchema,
   unitNoteInputFromForm,
   unitNoteSchema,
+  visitMoveInputFromForm,
+  visitMoveSchema,
 } from "./schemas";
 import { SIGNATURE_MESSAGES } from "./signature";
 
@@ -221,6 +223,28 @@ describe("extra visit form", () => {
   it("accepts its own output again", () => {
     const first = input(parse());
     expect(extraVisitSchema(TODAY).parse(first)).toEqual(first);
+  });
+});
+
+describe("move or reschedule form", () => {
+  const parse = (changes: Record<string, string> = {}) =>
+    visitMoveInputFromForm({ teamId: OTHER_ID, date: TODAY, ...changes }, TODAY);
+
+  it("reads a good form", () => {
+    expect(input(parse({ teamId: ` ${OTHER_ID} ` }))).toEqual({ teamId: OTHER_ID, date: TODAY });
+  });
+  it("takes a date from today to a year ahead, like an extra visit", () => {
+    expect(input(parse({ date: "2027-12-04" })).date).toBe("2027-12-04");
+    expect(errors(parse({ date: "2026-12-03" })).date).toBe("Choose today or a later date.");
+    expect(errors(parse({ date: "2027-12-05" })).date).toBe("Choose a date within the next year.");
+    expect(errors(parse({ date: "" })).date).toBe("Choose a valid date.");
+  });
+  it("needs a team", () => {
+    expect(errors(parse({ teamId: "" })).teamId).toBe("Choose a team.");
+  });
+  it("accepts its own output again", () => {
+    const first = input(parse());
+    expect(visitMoveSchema(TODAY).parse(first)).toEqual(first);
   });
 });
 

@@ -81,6 +81,18 @@ describe("jobs barrel", () => {
       "createRound",
       "updateRound",
       "endRound",
+      "getWeekBoard",
+      "WEEK_BOARD_TIMEOUT_MS",
+      "moveVisit",
+      "reorderVisit",
+      "skipVisit",
+      "unskipVisit",
+      "createExtraVisit",
+      "listOnceOffChoices",
+      "cancelExtraVisit",
+      "listMissed",
+      "markMissed",
+      "rescheduleVisit",
     ]) {
       expect(barrel, name).toHaveProperty(name);
     }

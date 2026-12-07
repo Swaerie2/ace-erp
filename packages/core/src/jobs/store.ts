@@ -51,6 +51,17 @@ export const JOB_MESSAGES = {
   customerPaused: "This customer is paused.",
   customerLead: "This customer is not active yet.",
   noMonthlyAgreement: "This property has no accepted monthly agreement.",
+  visitNotFound: "That visit could not be found.",
+  visitNotOpen:
+    "Only a planned or skipped visit from today on that nobody has started can be changed.",
+  dayPast: "Only a day from today on can be put in order.",
+  dayChanged: "That day has just changed. Refresh the page and try again.",
+  notExtraVisit: "Only an extra or rescheduled job can be cancelled.",
+  cannotMarkMissed: "Only an unfinished visit from today or earlier can be marked missed.",
+  cannotReschedule:
+    "Only a missed visit, or a planned one from an earlier day, can be rescheduled.",
+  alreadyRescheduled: "That visit has already been rescheduled.",
+  quoteNotOnceOff: "Choose an accepted quote for this property that has once-off work.",
 } as const;
 
 /**

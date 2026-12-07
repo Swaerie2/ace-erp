@@ -51,8 +51,11 @@ const SUGGESTED_FREQUENCY: Record<string, RoundFrequencyValue | null> = {
   ONCE_OFF: null,
 };
 
-/** One line of work as it can be typed into a round: one plain line of at most `JOB_ITEM_MAX` characters. */
-const asWorkLine = (text: string): string =>
+/**
+ * One line of work as it can be typed into a round or a job: one plain line of at most `JOB_ITEM_MAX`
+ * characters. Also used for the once-off work offered for a job (not in the barrel).
+ */
+export const asWorkLine = (text: string): string =>
   text
     .replace(/\s+/g, " ")
     .trim()

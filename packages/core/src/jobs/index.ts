@@ -37,4 +37,24 @@ export {
   setPropertyComplex,
   type AddUnitsResult,
 } from "./units";
+export {
+  WEEK_BOARD_TIMEOUT_MS,
+  cancelExtraVisit,
+  createExtraVisit,
+  getWeekBoard,
+  listMissed,
+  listOnceOffChoices,
+  markMissed,
+  moveVisit,
+  reorderVisit,
+  rescheduleVisit,
+  skipVisit,
+  unskipVisit,
+  type ExtraJobInput,
+  type MissedVisit,
+  type OnceOffChoice,
+  type ReorderDirection,
+  type VisitCard,
+  type WeekBoard,
+} from "./visits";
 export * from "./whatsapp";

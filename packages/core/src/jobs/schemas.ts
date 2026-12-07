@@ -171,17 +171,22 @@ export function roundInputFromForm(values: Values, today: string): FormParse<Rou
   });
 }
 
+/** A day for a visit: today or later, within the next year. `today` is today's date in South Africa. */
+function visitDate(today: string) {
+  const latest = addMonthsToDate(today, EXTRA_VISIT_MONTHS);
+  return z
+    .string()
+    .refine(isValidDateString, { message: DATE_MESSAGE, abort: true })
+    .refine((v) => v >= today, { message: "Choose today or a later date.", abort: true })
+    .refine((v) => v <= latest, "Choose a date within the next year.");
+}
+
 /** A single job added by hand. `today` is today's date in South Africa. */
 export function extraVisitSchema(today: string) {
-  const latest = addMonthsToDate(today, EXTRA_VISIT_MONTHS);
   return z.object({
     propertyId: z.uuid(),
     teamId,
-    date: z
-      .string()
-      .refine(isValidDateString, { message: DATE_MESSAGE, abort: true })
-      .refine((v) => v >= today, { message: "Choose today or a later date.", abort: true })
-      .refine((v) => v <= latest, "Choose a date within the next year."),
+    date: visitDate(today),
     items: workItems,
   });
 }
@@ -199,7 +204,21 @@ export function extraVisitInputFromForm(values: Values, today: string): FormPars
   });
 }
 
-// --- doing a job ------------------------------------------------------------------------------
+/** Where a visit goes when it is moved, or when a missed one is rescheduled. */
+export function visitMoveSchema(today: string) {
+  return z.object({ teamId, date: visitDate(today) });
+}
+export type VisitMoveInput = z.output<ReturnType<typeof visitMoveSchema>>;
+
+/** Boxes `teamId` and `date`. */
+export function visitMoveInputFromForm(values: Values, today: string): FormParse<VisitMoveInput> {
+  return checkForm(visitMoveSchema(today), {
+    teamId: read(values, "teamId"),
+    date: read(values, "date"),
+  });
+}
+
+// --- doing a job------------------------------------------------------------------------------
 
 export const completionSchema = z.object({
   note: optionalNote(JOB_NOTE_MAX),
