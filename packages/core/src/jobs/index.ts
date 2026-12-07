@@ -9,11 +9,13 @@ export * from "./config";
 export {
   JOB_REPORT_MESSAGES,
   deliverJobReport,
+  getJobReportState,
   resendJobReport,
   type JobReportDeps,
   type JobReportRender,
   type JobReportFailReason,
   type JobReportOutcome,
+  type JobReportState,
   type JobReportStore,
 } from "./delivery";
 // hashFieldSessionToken is deliberately not exported.

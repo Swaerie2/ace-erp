@@ -177,6 +177,7 @@ describe("jobs barrel", () => {
       "selectPdfPhotos",
       "deliverJobReport",
       "resendJobReport",
+      "getJobReportState",
       "REPORT_LINK_DAYS",
       "MAX_ACTIVE_REPORT_LINKS",
       "REPORT_LINK_MESSAGES",

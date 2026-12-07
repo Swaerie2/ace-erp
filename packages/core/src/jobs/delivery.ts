@@ -20,6 +20,7 @@ import { checkAttachments, type EmailAttachment, type EmailMessage } from "../po
 import { JOB_REPORT_PDF_NAME, jobReportEmail } from "../portal/email/templates";
 import { toDateString } from "../quotes/reference";
 import { requireVisitAccess, type JobActor } from "./access";
+import type { ReportSendStatusValue, VisitStatusValue } from "./labels";
 import { mintReportLink } from "./links";
 import {
   buildJobReport,
@@ -312,4 +313,51 @@ export async function resendJobReport(
   });
   if (count !== 1) return { kind: "skipped" };
   return sendClaimed(deps, actor, id, now, true);
+}
+
+/** What the office job page shows about a job's report email. */
+export type JobReportState = {
+  /** The visit date, "YYYY-MM-DD". */
+  date: string;
+  visitStatus: VisitStatusValue;
+  reportStatus: ReportSendStatusValue;
+  reportSentAt: Date | null;
+  /** How many addresses the report would go to now (ticked contacts with an email). Never the addresses. */
+  recipients: number;
+  /** The property's customer, for a link to its contacts. */
+  customerId: string;
+};
+
+/**
+ * The report email state of a job, for the office job page and its PDF route. Owner or manager. Only the
+ * number of addresses is returned, never the addresses. Nothing is written.
+ */
+export async function getJobReportState(
+  store: Pick<Db, "visit" | "contact">,
+  actor: Actor,
+  visitId: string,
+): Promise<JobReportState> {
+  assertRole(actor, MANAGEMENT);
+  if (!isUuid(visitId)) throw new DomainError(JOB_MESSAGES.visitNotFound);
+  const id = visitId.toLowerCase();
+  const visit = await store.visit.findUnique({
+    where: { id },
+    select: {
+      date: true,
+      status: true,
+      reportStatus: true,
+      reportSentAt: true,
+      property: { select: { customerId: true } },
+    },
+  });
+  if (!visit) throw new DomainError(JOB_MESSAGES.visitNotFound);
+  const recipients = (await jobReportRecipients(store, id)).length;
+  return {
+    date: toDateString(visit.date),
+    visitStatus: visit.status,
+    reportStatus: visit.reportStatus,
+    reportSentAt: visit.reportSentAt,
+    recipients,
+    customerId: visit.property.customerId,
+  };
 }

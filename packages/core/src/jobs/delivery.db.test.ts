@@ -11,6 +11,7 @@ import type { JobActor } from "./access";
 import {
   JOB_REPORT_MESSAGES,
   deliverJobReport,
+  getJobReportState,
   jobReportRecipients,
   resendJobReport,
   type JobReportDeps,
@@ -622,6 +623,48 @@ describe.skipIf(!dbTestsEnabled)("resendJobReport", () => {
         );
       }
       expect(send).not.toHaveBeenCalled();
+    }));
+});
+
+describe.skipIf(!dbTestsEnabled)("getJobReportState", () => {
+  it("gives the report state and how many would get it, never an address, for owner or manager", () =>
+    withRollback(async (tx) => {
+      const s = await setUp(tx, { agency: true });
+      const before = await getJobReportState(tx, manager, s.visitId.toUpperCase());
+      expect(before).toEqual({
+        date: TODAY,
+        visitStatus: "COMPLETED",
+        reportStatus: "NOT_SENT",
+        reportSentAt: null,
+        recipients: 0,
+        customerId: s.customerId,
+      });
+      await addContact(tx, s.customerId, { reports: true });
+      await addContact(tx, s.agencyId!, { reports: true });
+      await addContact(tx, s.agencyId!, { reports: false });
+      const { send } = fakeSend();
+      await resendJobReport(deps(tx, send), manager, s.visitId, NOW);
+      const after = await getJobReportState(tx, manager, s.visitId);
+      expect(after).toEqual({
+        date: TODAY,
+        visitStatus: "COMPLETED",
+        reportStatus: "SENT",
+        reportSentAt: NOW,
+        recipients: 2,
+        customerId: s.customerId,
+      });
+      expect(JSON.stringify(after)).not.toContain("@");
+    }));
+
+  it("refuses crew and an unknown job", () =>
+    withRollback(async (tx) => {
+      const s = await setUp(tx);
+      await expect(getJobReportState(tx, crew, s.visitId)).rejects.toBeInstanceOf(ForbiddenError);
+      for (const id of [randomUUID(), "nonsense"]) {
+        await expect(getJobReportState(tx, manager, id)).rejects.toThrow(
+          JOB_MESSAGES.visitNotFound,
+        );
+      }
     }));
 });
 

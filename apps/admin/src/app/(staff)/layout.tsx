@@ -1,20 +1,48 @@
-import { countWaitingReports, getDb, MANAGEMENT } from "@ace/core";
+import {
+  countWaitingReports,
+  getDb,
+  inTx,
+  MANAGEMENT,
+  runDailyCleanup,
+  supabasePhotoStorage,
+  type Actor,
+} from "@ace/core";
 import Link from "next/link";
+import { after } from "next/server";
 import { toActor } from "@/lib/actor";
-import { requireStaff, type StaffSession } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
 import { signOut } from "../login/actions";
 
 /**
  * How many "I have paid" reports are waiting, for the badge on Payments. Owner and manager only. A failed
  * count never breaks the page: the badge is simply left off (a fixed phrase is logged, nothing else).
  */
-async function waitingReportCount(staff: StaffSession): Promise<number> {
-  if (!MANAGEMENT.includes(staff.role)) return 0;
+async function waitingReportCount(actor: Actor | null): Promise<number> {
+  if (actor === null) return 0;
   try {
-    return await countWaitingReports(getDb(), await toActor(staff));
+    return await countWaitingReports(getDb(), actor);
   } catch {
     console.error("The waiting payment reports could not be counted.");
     return 0;
+  }
+}
+
+/**
+ * Once the page has gone to an owner or manager: the daily clean-up of old job photos (it runs at most once
+ * a day and is one quick read otherwise). It never breaks the page; a failure logs fixed words only (never
+ * the error, which may hold a storage key).
+ */
+function cleanUpLater(actor: Actor): void {
+  try {
+    after(async () => {
+      try {
+        await runDailyCleanup({ runTx: inTx, storage: supabasePhotoStorage() }, actor);
+      } catch {
+        console.error("The daily job photo clean-up could not run.");
+      }
+    });
+  } catch {
+    console.error("The daily job photo clean-up could not be scheduled.");
   }
 }
 
@@ -22,7 +50,10 @@ async function waitingReportCount(staff: StaffSession): Promise<number> {
 // each page and action calls requireStaff() itself.
 export default async function StaffLayout({ children }: { children: React.ReactNode }) {
   const staff = await requireStaff();
-  const waiting = await waitingReportCount(staff);
+  // The actor is worked out now: the request's details cannot be read inside after() in a layout.
+  const actor = MANAGEMENT.includes(staff.role) ? await toActor(staff) : null;
+  const waiting = await waitingReportCount(actor);
+  if (actor !== null) cleanUpLater(actor);
   return (
     <div className="min-h-screen">
       <header className="border-b border-charcoal/10 bg-white/60">
@@ -92,6 +123,11 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             {staff.role === "OWNER" ? (
               <Link href="/settings/company" className="text-charcoal/80 hover:text-forest">
                 Company profile
+              </Link>
+            ) : null}
+            {staff.role === "OWNER" ? (
+              <Link href="/settings/jobs" className="text-charcoal/80 hover:text-forest">
+                Job settings
               </Link>
             ) : null}
           </nav>

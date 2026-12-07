@@ -40,7 +40,9 @@ async function fieldFromCookie(): Promise<{ present: boolean; who: FieldActor | 
 }
 
 /** A staff member as a job actor. */
-export async function staffJobActor(staff: StaffSession): Promise<JobActor> {
+export async function staffJobActor(
+  staff: StaffSession,
+): Promise<Extract<JobActor, { kind: "staff" }>> {
   return { kind: "staff", actor: await toActor(staff), name: staff.name };
 }
 
