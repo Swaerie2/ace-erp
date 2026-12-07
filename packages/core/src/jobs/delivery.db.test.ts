@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PdfLogo } from "../company/profile";
 import { DomainError, ForbiddenError, type Actor } from "../customers/access";
 import type { Prisma } from "../generated/prisma/client";
 import { makeBillingCustomer, tag } from "../invoices/test-helpers";
@@ -13,9 +14,12 @@ import {
   jobReportRecipients,
   resendJobReport,
   type JobReportDeps,
+  type JobReportRender,
 } from "./delivery";
 import { resolveFieldSession, startFieldSession } from "./field-sessions";
 import { MAX_ACTIVE_REPORT_LINKS, mintReportLink } from "./links";
+import type { JobReportDocument } from "./report";
+import { memoryPhotoStorage, photoKey, type PhotoStorage } from "./storage";
 import { JOB_MESSAGES } from "./store";
 import { crew, makeMember, makeTeam, makeVisit, manager } from "./test-helpers";
 
@@ -119,15 +123,37 @@ function fakeSend(refuse: ReadonlySet<string> = new Set()) {
   return { sent, send };
 }
 
+type RenderCall = {
+  doc: JobReportDocument;
+  logo: PdfLogo | null;
+  photos: ReadonlyMap<string, Uint8Array>;
+  omitted: number;
+};
+
+/** A fake PDF renderer that records what it was given and returns the made-up PDF bytes. */
+function fakeRender(result: () => Promise<Uint8Array> = async () => PDF.content) {
+  const calls: RenderCall[] = [];
+  const render: JobReportRender = async (doc, logo, photos, omitted) => {
+    calls.push({ doc, logo, photos, omitted });
+    return result();
+  };
+  return { calls, render };
+}
+
 function deps(
   tx: Tx,
   send: JobReportDeps["send"],
-  opts: { linkBase?: string | null; pdfFor?: JobReportDeps["pdfFor"] } = {},
+  opts: {
+    linkBase?: string | null;
+    render?: JobReportRender;
+    storage?: PhotoStorage;
+  } = {},
 ): JobReportDeps {
   return {
     store: tx,
     send,
-    pdfFor: opts.pdfFor ?? (async () => PDF),
+    storage: opts.storage ?? memoryPhotoStorage(),
+    render: opts.render ?? fakeRender().render,
     linkBase: opts.linkBase === undefined ? BASE : opts.linkBase,
   };
 }
@@ -263,6 +289,100 @@ describe.skipIf(!dbTestsEnabled)("deliverJobReport", () => {
       expect(line?.after).toEqual({ recipients: 1, link: true, fieldMemberId: s.memberId });
     }));
 
+  it("from a handed-over phone, builds the PDF itself with the logo and the stored photos", () =>
+    withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const to = await addContact(tx, s.customerId, { reports: true });
+      const logoBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
+      await tx.companyLogo.upsert({
+        where: { id: "singleton" },
+        create: { data: logoBytes, contentType: "image/jpeg", byteSize: 4 },
+        update: { data: logoBytes, contentType: "image/jpeg", byteSize: 4 },
+      });
+      const photo = async (phase: "BEFORE" | "AFTER", minute: number) => {
+        const id = randomUUID();
+        await tx.visitPhoto.create({
+          data: {
+            id,
+            visitId: s.visitId,
+            phase,
+            state: "STORED",
+            byteSize: 200_000,
+            thumbSize: 20_000,
+            width: 1600,
+            height: 1200,
+            createdAt: new Date(NOW.getTime() - 3_600_000 + minute * 60_000),
+          },
+        });
+        return id;
+      };
+      const before = await photo("BEFORE", 1);
+      const after = await photo("AFTER", 50);
+      const lost = await photo("AFTER", 55);
+      const storage = memoryPhotoStorage();
+      const small = (n: number) => Uint8Array.from([0xff, 0xd8, n, 0xff, 0xd9]);
+      await storage.put(photoKey(s.visitId, before, "small"), small(1), "image/jpeg");
+      await storage.put(photoKey(s.visitId, after, "small"), small(2), "image/jpeg");
+      await storage.put(photoKey(s.visitId, after, "full"), small(9), "image/jpeg");
+      // The third photo's file is not in the storage: it is left out, not a failure.
+
+      const field = await handOver(tx, s.teamId, s.memberId);
+      const { calls, render } = fakeRender();
+      const { sent, send } = fakeSend();
+      const outcome = await deliverJobReport(
+        deps(tx, send, { storage, render }),
+        field,
+        s.visitId,
+        NOW,
+      );
+      expect(outcome).toEqual({ kind: "sent", recipients: 1, failedRecipients: 0 });
+      expect(calls).toHaveLength(1);
+      const [call] = calls;
+      expect(call?.doc.propertyLabel).toBe(PROPERTY_LABEL);
+      expect(call?.doc.photoCount).toBe(3);
+      expect(call?.logo?.format).toBe("jpg");
+      expect([...(call?.logo?.data ?? [])]).toEqual([...logoBytes]);
+      expect([...(call?.photos.keys() ?? [])].sort()).toEqual([before, after].sort());
+      expect([...(call?.photos.get(after) ?? [])]).toEqual([...small(2)]);
+      expect(call?.photos.has(lost)).toBe(false);
+      expect(call?.omitted).toBe(1);
+      expect(sent.map((m) => m.to)).toEqual([to]);
+      expect(sent[0]?.attachments).toEqual([PDF]);
+    }));
+
+  it("still sends when the photo storage cannot be read, with every photo left out", () =>
+    withRollback(async (tx) => {
+      const s = await setUp(tx);
+      await addContact(tx, s.customerId, { reports: true });
+      await tx.visitPhoto.create({
+        data: {
+          id: randomUUID(),
+          visitId: s.visitId,
+          phase: "BEFORE",
+          state: "STORED",
+          byteSize: 1,
+          thumbSize: 1,
+          width: 1,
+          height: 1,
+        },
+      });
+      const storage = memoryPhotoStorage();
+      storage.failing.get = true;
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { calls, render } = fakeRender();
+      const { send } = fakeSend();
+      const outcome = await deliverJobReport(
+        deps(tx, send, { storage, render }),
+        managerJob,
+        s.visitId,
+        NOW,
+      );
+      expect(outcome.kind).toBe("sent");
+      expect(calls[0]?.photos.size).toBe(0);
+      expect(calls[0]?.omitted).toBe(1);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain("visits/");
+    }));
+
   it("refuses another team's phone and crew of another team, changing nothing", () =>
     withRollback(async (tx) => {
       const s = await setUp(tx);
@@ -391,16 +511,15 @@ describe.skipIf(!dbTestsEnabled)("deliverJobReport", () => {
       await addContact(tx, s.customerId, { reports: true });
       vi.spyOn(console, "error").mockImplementation(() => {});
       const { send } = fakeSend();
-      const tooBig = { filename: PDF.filename, content: new Uint8Array(16 * 1024 * 1024) };
-      for (const pdfFor of [
-        async () => {
+      for (const render of [
+        fakeRender(async () => {
           throw new Error("ZZ E2E render failed");
-        },
-        async () => tooBig,
+        }).render,
+        fakeRender(async () => new Uint8Array(16 * 1024 * 1024)).render,
       ]) {
         await tx.visit.update({ where: { id: s.visitId }, data: { reportStatus: "NOT_SENT" } });
         expect(
-          await deliverJobReport(deps(tx, send, { pdfFor }), managerJob, s.visitId, NOW),
+          await deliverJobReport(deps(tx, send, { render }), managerJob, s.visitId, NOW),
         ).toEqual({ kind: "failed", reason: "attachment" });
       }
       expect(send).not.toHaveBeenCalled();

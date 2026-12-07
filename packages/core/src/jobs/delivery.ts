@@ -7,27 +7,52 @@
 // connection as the store, never a transaction (each step must be saved as it happens, and no transaction
 // may stay open while emails go out). Audit lines hold counts and fixed words only: never an address, a
 // name, a property or a link token.
+//
+// Everything the email carries (the report, the logo, the photos) is read here, after the one access check,
+// with internal loaders that have no check of their own. The app only supplies the PDF renderer.
 
 import { z } from "zod";
+import { loadLogoForPdf, type PdfLogo } from "../company/profile";
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import type { Db } from "../db";
 import { isOneWebAddress } from "../invoices/whatsapp";
 import { checkAttachments, type EmailAttachment, type EmailMessage } from "../portal/email/send";
-import { jobReportEmail } from "../portal/email/templates";
-import { formatDateSA } from "../quotes/reference";
+import { JOB_REPORT_PDF_NAME, jobReportEmail } from "../portal/email/templates";
+import { toDateString } from "../quotes/reference";
 import { requireVisitAccess, type JobActor } from "./access";
 import { mintReportLink } from "./links";
+import {
+  buildJobReport,
+  readJobReportRows,
+  readPdfPhotos,
+  reportPhotoSizes,
+  selectPdfPhotos,
+  type JobReportDocument,
+} from "./report";
+import type { PhotoStorage } from "./storage";
 import { JOB_MESSAGES, logJobEvent, type JobAuditActor, type JobStore } from "./store";
 
 /** What sending a report needs. Works with the normal connection (see the note at the top). */
-export type JobReportStore = JobStore & Pick<Db, "contact" | "reportLink">;
+export type JobReportStore = JobStore & Pick<Db, "contact" | "reportLink" | "companyLogo">;
+
+/**
+ * Draws the report PDF (the app passes the JobReportPdf renderer; core never imports the UI). `photos` holds
+ * the small picture of each photo to draw; `omitted` counts the report's photos left out.
+ */
+export type JobReportRender = (
+  doc: JobReportDocument,
+  logo: PdfLogo | null,
+  photos: ReadonlyMap<string, Uint8Array>,
+  omitted: number,
+) => Promise<Uint8Array>;
 
 export type JobReportDeps = {
   /** The normal connection, never a transaction. */
   store: JobReportStore;
   send: (message: EmailMessage) => Promise<void>;
-  /** The report PDF of one visit (made by the app). */
-  pdfFor: (visitId: string) => Promise<EmailAttachment>;
+  /** Where the photo files are; only the small files of the photos chosen for the PDF are read. */
+  storage: PhotoStorage;
+  render: JobReportRender;
   /** The portal address the private link is built on (`<linkBase>/r/<token>`), or null for no link. */
   linkBase: string | null;
 };
@@ -117,6 +142,23 @@ async function setReportState(
 }
 
 /**
+ * The report PDF as an attachment: the logo, the small photos chosen to fit the email (a photo whose file is
+ * not in the storage is left out and counted as omitted) and the app's renderer.
+ */
+async function reportPdf(
+  deps: JobReportDeps,
+  visitId: string,
+  rows: NonNullable<Awaited<ReturnType<typeof readJobReportRows>>>,
+  doc: JobReportDocument,
+): Promise<EmailAttachment> {
+  const logo = await loadLogoForPdf(deps.store);
+  const chosen = selectPdfPhotos(doc.groups, reportPhotoSizes(rows, doc));
+  const { photos, missing } = await readPdfPhotos(deps.storage, visitId, chosen.include);
+  const content = await deps.render(doc, logo, photos, chosen.omitted + missing);
+  return { filename: JOB_REPORT_PDF_NAME(toDateString(rows.date)), content };
+}
+
+/**
  * Sends a claimed report (its state is already FAILED). Never throws: every problem ends as an outcome and
  * an audit line with fixed words and counts.
  */
@@ -149,20 +191,18 @@ async function sendClaimed(
       return { kind: "no_recipients" };
     }
 
+    const rows = await readJobReportRows(store, visitId);
+    if (!rows) return await failed("prepare");
+    const doc = buildJobReport(rows);
+
     let attachment: EmailAttachment;
     try {
-      attachment = await deps.pdfFor(visitId);
+      attachment = await reportPdf(deps, visitId, rows, doc);
       checkAttachments([attachment]);
     } catch {
       console.error("A job report PDF could not be made for an email.");
       return await failed("attachment");
     }
-
-    const visit = await store.visit.findUnique({
-      where: { id: visitId },
-      select: { date: true, property: { select: { label: true } } },
-    });
-    if (!visit) return await failed("prepare");
 
     let linkUrl: string | null = null;
     const base = deps.linkBase?.replace(/\/+$/, "") ?? null;
@@ -173,7 +213,7 @@ async function sendClaimed(
       linkUrl = `${base}/r/${link.token}`;
     }
 
-    const content = { propertyLabel: visit.property.label, dateLabel: formatDateSA(visit.date) };
+    const content = { propertyLabel: doc.propertyLabel, dateLabel: doc.dateLabel };
     let sent = 0;
     for (const to of recipients) {
       // Put together outside the send's catch, so a problem here is "prepare", not a refused address.

@@ -15,6 +15,7 @@ import {
   type SiteNoSignReasonValue,
 } from "./labels";
 import { signatureSchema, type SignatureStrokes } from "./signature";
+import { photoKey, type PhotoStorage } from "./storage";
 import type { JobStore } from "./store";
 
 /** The business name on every job report. */
@@ -322,13 +323,54 @@ export async function readJobReportRows(
   return { ...visit, units };
 }
 
-/** The small file's size of each photo in the report, for `selectPdfPhotos`. */
-export function reportPhotoSizes(rows: JobReportRows): Map<string, number> {
-  const doc = buildJobReport(rows);
+/** The small file's size of each photo in the report (`doc` built from `rows`), for `selectPdfPhotos`. */
+export function reportPhotoSizes(
+  rows: JobReportRows,
+  doc: JobReportDocument = buildJobReport(rows),
+): Map<string, number> {
   const listed = new Set(
     doc.groups.flatMap((g) => [...g.before, ...g.after].map((p) => p.photoId)),
   );
   return new Map(rows.photos.filter((p) => listed.has(p.id)).map((p) => [p.id, p.thumbSize]));
+}
+
+/** How many small photo files are fetched from storage at once for a PDF. */
+const PDF_PHOTO_FETCHES = 8;
+
+/**
+ * The small picture of each photo in `ids` (photos of `visitId`), for the report PDF. A file that is not in
+ * the storage, or that cannot be read, is left out and counted in `missing`; this never throws for one. No
+ * access check: for sibling modules only (never a barrel). Storage errors are logged with fixed words only.
+ */
+export async function readPdfPhotos(
+  storage: PhotoStorage,
+  visitId: string,
+  ids: Iterable<string>,
+): Promise<{ photos: Map<string, Uint8Array>; missing: number }> {
+  const list = [...ids];
+  const photos = new Map<string, Uint8Array>();
+  let missing = 0;
+  let failed = false;
+  for (let start = 0; start < list.length; start += PDF_PHOTO_FETCHES) {
+    const batch = list.slice(start, start + PDF_PHOTO_FETCHES);
+    const found = await Promise.all(
+      batch.map(async (id) => {
+        try {
+          return await storage.get(photoKey(visitId, id, "small"));
+        } catch {
+          failed = true;
+          return null;
+        }
+      }),
+    );
+    batch.forEach((id, i) => {
+      const bytes = found[i];
+      if (bytes) photos.set(id, bytes);
+      else missing += 1;
+    });
+  }
+  if (failed) console.error("A job report photo could not be read for the PDF.");
+  return { photos, missing };
 }
 
 /**
@@ -344,5 +386,6 @@ export async function loadJobReport(
   if (!isUuid(visitId)) return null;
   const rows = await readJobReportRows(store, visitId.toLowerCase());
   if (!rows) return null;
-  return { doc: buildJobReport(rows), photoSizes: reportPhotoSizes(rows) };
+  const doc = buildJobReport(rows);
+  return { doc, photoSizes: reportPhotoSizes(rows, doc) };
 }

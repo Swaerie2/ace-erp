@@ -172,6 +172,7 @@ describe("jobs barrel", () => {
       "jobReportRecipients",
       "readJobReportRows",
       "reportPhotoSizes",
+      "readPdfPhotos",
     ]) {
       expect(barrel, name).not.toHaveProperty(name);
     }

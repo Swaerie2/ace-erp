@@ -11,6 +11,7 @@ export {
   deliverJobReport,
   resendJobReport,
   type JobReportDeps,
+  type JobReportRender,
   type JobReportFailReason,
   type JobReportOutcome,
   type JobReportStore,
@@ -29,7 +30,7 @@ export * from "./labels";
 // mintReportLink (no access check; its token must never leave the caller) is deliberately not exported.
 export { MAX_ACTIVE_REPORT_LINKS, REPORT_LINK_DAYS } from "./links";
 export * from "./photo-rules";
-// readJobReportRows and reportPhotoSizes (no access check) are deliberately not exported.
+// readJobReportRows, reportPhotoSizes and readPdfPhotos (no access check) are deliberately not exported.
 export {
   JOB_REPORT_BUSINESS_NAME,
   PDF_PHOTO_BUDGET,
