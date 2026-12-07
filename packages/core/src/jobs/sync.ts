@@ -160,15 +160,16 @@ type Link = { visitId: string; roundId: string };
 /**
  * Takes rounds off visits: their links and their lines of work go, and a round visit left with no round at
  * all is deleted. Only visits still unstarted from `today` on (read again here) are changed; others are left
- * as they are. The caller holds the locks on the visits. Returns how many visits were changed. Needs a
- * transaction.
+ * as they are. The caller holds the locks on the visits. Returns how many visits were changed and the ids of
+ * the ones deleted. Needs a transaction.
  */
 export async function removeRoundsFromVisits(
   store: Pick<JobStore, "visitRound" | "visitItem" | "visit">,
   links: readonly Link[],
   today: string,
-): Promise<number> {
-  if (links.length === 0) return 0;
+): Promise<{ changed: number; deleted: string[] }> {
+  const none = { changed: 0, deleted: [] };
+  if (links.length === 0) return none;
   const unstarted = await store.visit.findMany({
     where: { id: { in: [...new Set(links.map((l) => l.visitId))] }, ...unstartedFrom(today) },
     select: { id: true },
@@ -177,18 +178,21 @@ export async function removeRoundsFromVisits(
   const pairs = links
     .filter((l) => safe.has(l.visitId))
     .map(({ visitId, roundId }) => ({ visitId, roundId }));
-  if (pairs.length === 0) return 0;
+  if (pairs.length === 0) return none;
   await store.visitRound.deleteMany({ where: { OR: pairs } });
   await store.visitItem.deleteMany({ where: { OR: pairs } });
-  await store.visit.deleteMany({
+  const emptied = await store.visit.findMany({
     where: {
       id: { in: [...safe] },
       source: "ROUND",
       rounds: { none: {} },
       ...unstartedFrom(today),
     },
+    select: { id: true },
   });
-  return safe.size;
+  const deleted = emptied.map((v) => v.id);
+  if (deleted.length > 0) await store.visit.deleteMany({ where: { id: { in: deleted } } });
+  return { changed: safe.size, deleted };
 }
 
 /** Copies each round's work onto its visit, after the lines already there. Needs a transaction. */
@@ -457,12 +461,18 @@ export async function syncVisits(
   // Read once more under every lock (a customer, agreement or property may have changed meanwhile, as those
   // do not take the property lock), and do only what is still true and was locked.
   const plan = withinLocks(await readPlan(store, properties, today), visitIds, teamIds);
-  await removeRoundsFromVisits(store, plan.removals, today);
+  const { deleted } = await removeRoundsFromVisits(store, plan.removals, today);
   if (plan.cancels.length > 0) {
     await store.visit.updateMany({
       where: { id: { in: plan.cancels.map((c) => c.id) }, ...unstartedFrom(today) },
       data: { status: "CANCELLED" },
     });
   }
-  await addVisits(store, plan.additions, plan.targets);
+  // A visit just deleted (its only round stopped) cannot be joined: that date gets a new visit instead.
+  const gone = new Set(deleted);
+  await addVisits(
+    store,
+    plan.additions,
+    plan.targets.filter((t) => !gone.has(t.id)),
+  );
 }

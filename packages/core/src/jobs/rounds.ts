@@ -457,7 +457,7 @@ export async function endRound(
   await lockVisits(store, [...locked]);
   // Read again under the locks, and only for the visits locked.
   const links = (await linked()).filter((l) => locked.has(l.visitId));
-  const visits = await removeRoundsFromVisits(store, links, today);
+  const { changed: visits } = await removeRoundsFromVisits(store, links, today);
   await logJobEvent(store, actor, "round.ended", "round", first.id, {
     propertyId: first.propertyId,
     visits,

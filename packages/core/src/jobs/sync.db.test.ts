@@ -590,6 +590,59 @@ describe.skipIf(!dbTestsEnabled)("the visit refresh", () => {
     });
   });
 
+  it("gives a new visit to a round whose date shared a visit with a round that stopped", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const base = { propertyId: s.propertyId, teamId: s.teamId };
+      const stopping = await makeRound(tx, { ...base, items: ["ZZ Stopping"] });
+      await sync(tx, [s.propertyId]);
+      const old = await visitsOf(tx, s.propertyId);
+      // Round B needs the same dates; round A stops: its visits are taken off and joined at once.
+      const joining = await makeRound(tx, { ...base, items: ["ZZ Joining"] });
+      await endRoundRow(tx, stopping);
+
+      await sync(tx, [s.propertyId]);
+
+      const visits = await visitsOf(tx, s.propertyId);
+      expect(visits.map((v) => [v.date, v.work, v.roundIds])).toEqual(
+        MONDAYS.map((date) => [date, ["ZZ Joining"], [joining]]),
+      );
+      expect(visits.map((v) => v.id)).not.toContain(old[0]!.id);
+    });
+  });
+
+  it("leaves a date to the next refresh when its joinable visit appeared after the locks", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const roundId = await makeRound(tx, { propertyId: s.propertyId, teamId: s.teamId });
+      let other = "";
+      const racing = changingBeforeThirdRead(tx, async () => {
+        other = await makeVisit(tx, {
+          propertyId: s.propertyId,
+          teamId: s.teamId,
+          date: "2099-06-15",
+          source: "ROUND",
+          items: ["ZZ Other"],
+        });
+      });
+
+      await syncVisits(racing, { propertyIds: [s.propertyId], now: NOW });
+
+      let visits = await visitsOf(tx, s.propertyId);
+      expect(visits.map((v) => [v.date, v.roundIds])).toEqual([
+        ["2099-06-15", []],
+        ...MONDAYS.slice(1).map((date) => [date, [roundId]]),
+      ]);
+      expect(visits[0]).toMatchObject({ id: other, work: ["ZZ Other"] });
+
+      // The next refresh joins it, so the date still has one visit.
+      await sync(tx, [s.propertyId]);
+      visits = await visitsOf(tx, s.propertyId);
+      expect(visits.map((v) => v.date)).toEqual(MONDAYS);
+      expect(visits[0]).toMatchObject({ id: other, work: ["ZZ Other", "ZZ E2E work"] });
+    });
+  });
+
   it("never takes a round off a visit that has started, even when asked to", async () => {
     await withRollback(async (tx) => {
       const s = await setUp(tx);
@@ -599,13 +652,14 @@ describe.skipIf(!dbTestsEnabled)("the visit refresh", () => {
       await setVisit(tx, started!.id, { status: "IN_PROGRESS", arrivedAt: NOW });
       await addPhoto(tx, photographed!.id);
 
-      const changed = await removeRoundsFromVisits(
+      const { changed, deleted } = await removeRoundsFromVisits(
         tx,
         [started!, photographed!, untouched!].map((v) => ({ visitId: v.id, roundId })),
         "2099-06-15",
       );
 
       expect(changed).toBe(1);
+      expect(deleted).toEqual([untouched!.id]);
       const after = await visitsOf(tx, s.propertyId);
       expect(after.map((v) => v.id)).toEqual([started!.id, photographed!.id, after[2]!.id]);
       expect(after.slice(0, 2).map((v) => [v.roundIds, v.work])).toEqual([
