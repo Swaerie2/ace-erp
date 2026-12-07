@@ -71,6 +71,18 @@ export {
   recordReportLinkView,
   type ReportLinkView,
 } from "./report-link";
+// Fetching report photos from the staff app with the shared secret; the caller checks the link first.
+export {
+  REPORT_MEDIA_TIMEOUT_MS,
+  REPORT_PDF_FETCHES,
+  fetchPhotosInBatches,
+  fetchReportMedia,
+  fetchReportMediaBytes,
+  reportMediaSize,
+  type ReportMediaFetch,
+  type ReportMediaResult,
+  type ReportMediaSize,
+} from "./report-media";
 export { REPORT_PAYMENT_MESSAGES, reportPayment, type ReportPaymentResult } from "./report-payment";
 export { reportPaymentInputFromForm, type ReportPaymentInput } from "../invoices/schemas";
 export { grantPortalAccess, type InviteDeps, type TxRunner } from "./access";

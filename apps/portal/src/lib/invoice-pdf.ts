@@ -1,6 +1,7 @@
 import "server-only";
-import type { InvoiceDocument, PdfLogo, StatementDocument } from "@ace/core";
+import type { InvoiceDocument, JobReportDocument, PdfLogo, StatementDocument } from "@ace/core";
 import { InvoicePdf, StatementPdf } from "@ace/ui/invoice-pdf";
+import { JobReportPdf } from "@ace/ui/job-report-pdf";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { logoForPdf } from "@/lib/logo";
 
@@ -33,4 +34,13 @@ export function renderInvoicePdf(doc: InvoiceDocument): Promise<Uint8Array<Array
 
 export function renderStatementPdf(doc: StatementDocument): Promise<Uint8Array<ArrayBuffer>> {
   return withLogoFallback((logo) => renderToBuffer(StatementPdf({ doc, logo })));
+}
+
+/** The job report PDF with the small photos given; `omitted` counts the report's photos left out. */
+export function renderJobReportPdf(
+  doc: JobReportDocument,
+  photos: ReadonlyMap<string, Uint8Array>,
+  omitted: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return withLogoFallback((logo) => renderToBuffer(JobReportPdf({ doc, logo, photos, omitted })));
 }
