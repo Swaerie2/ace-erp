@@ -342,6 +342,16 @@ async function rebuildVisits(
 }
 
 /**
+ * Checks an edited round's values. A changed start date must be within 2 years of today, like a new round's;
+ * the start date it already has is kept even when it is older, so an old round can still be changed.
+ */
+function checkedEdit(input: RoundInput, today: string, storedStart: string): RoundInput {
+  if (input.startDate !== storedStart) return checked(roundSchema(today), input);
+  // Every other value is checked as usual; the start date is the stored one.
+  return { ...checked(roundSchema(today), { ...input, startDate: today }), startDate: storedStart };
+}
+
+/**
  * Changes a round that has not ended (also while it is dormant). A save that changes nothing writes nothing,
  * and a change of name alone leaves the visits as they are. Otherwise its unstarted visits from today on
  * are rebuilt, except ones moved or skipped by hand, which stay (their work is replaced if it changed), and
@@ -358,7 +368,8 @@ export async function updateRound(
 ): Promise<{ id: string }> {
   assertRole(actor, MANAGEMENT);
   const today = todaySA(now);
-  const data = checked(roundSchema(today), input);
+  const stored = toDateString((await findRound(store, roundId)).startDate);
+  const data = checkedEdit(input, today, stored);
   const check = async () => {
     const round = await findRound(store, roundId);
     if (round.endedAt) throw new DomainError(JOB_MESSAGES.roundEnded);

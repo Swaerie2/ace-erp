@@ -4,7 +4,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "../generated/prisma/client";
-import { MONTHLY_AGREEMENT } from "../quotes/agreement-filters";
+import { agreementStartDate, MONTHLY_AGREEMENT } from "../quotes/agreement-filters";
 import { addDays, fromDateString, toDateString, todaySA } from "../quotes/reference";
 import { occurrences, VISIT_HORIZON_DAYS } from "./schedule";
 import { JOB_MESSAGES, lockProperties, lockTeams, lockVisits, type JobStore } from "./store";
@@ -21,12 +21,48 @@ export const ROUND_PROPERTY_SELECT = {
 
 export type RoundProperty = Prisma.PropertyGetPayload<{ select: typeof ROUND_PROPERTY_SELECT }>;
 
-/** The accepted monthly agreement of a property: its id and the day it starts (null when none was recorded). */
+/**
+ * The current accepted monthly agreement of a property, and the first day its rounds may have visits. That is
+ * the agreement's start, or the start of an earlier agreement it replaced, which stays in force until its
+ * replacement starts ("old price until the new start month", the same rule the invoice run bills by). Null
+ * when the agreement has no start at all (hand-edited data only): then it sets no limit.
+ */
 export type CurrentAgreement = { id: string; startDate: string | null };
 
+type AgreementRow = {
+  id: string;
+  acceptedAt: Date | null;
+  acceptedStartDate: Date | null;
+};
+
 /**
- * The current accepted monthly agreement of each property (accepted, not ended, with a monthly line). If a
- * property somehow has several, the most recently accepted one counts.
+ * The earliest start along the chain of agreements `current` replaced, directly or through others. An
+ * agreement counts only if it starts before the one that replaced it (one replaced before it ever started is
+ * superseded altogether), and one with no start ends the chain, as in the invoice run.
+ */
+function firstStart(current: AgreementRow, replacedBy: Map<string, AgreementRow[]>): string | null {
+  const own = agreementStartDate(current);
+  if (own === null) return null;
+  let earliest = own;
+  const seen = new Set([current.id]);
+  const walk = (replacerId: string, replacerStart: string) => {
+    for (const old of replacedBy.get(replacerId) ?? []) {
+      if (seen.has(old.id)) continue;
+      seen.add(old.id);
+      const start = agreementStartDate(old);
+      if (start === null) continue;
+      if (start < replacerStart && start < earliest) earliest = start;
+      walk(old.id, start);
+    }
+  };
+  walk(current.id, own);
+  return earliest;
+}
+
+/**
+ * The current accepted monthly agreement of each property (accepted, not ended, with a monthly line), with
+ * its first day as described at `CurrentAgreement`. If a property somehow has several, the most recently
+ * accepted one counts.
  */
 export async function currentAgreements(
   store: Pick<JobStore, "quote">,
@@ -38,18 +74,31 @@ export async function currentAgreements(
     where: {
       propertyId: { in: [...new Set(propertyIds)] },
       status: "ACCEPTED",
-      agreementEndedAt: null,
+      // Current ones, and ones a later accepted quote replaced.
+      OR: [{ agreementEndedAt: null }, { agreementReplacedById: { not: null } }],
       lines: { some: MONTHLY_AGREEMENT },
     },
     orderBy: [{ acceptedAt: "desc" }, { id: "desc" }],
-    select: { id: true, propertyId: true, acceptedStartDate: true },
+    select: {
+      id: true,
+      propertyId: true,
+      acceptedAt: true,
+      acceptedStartDate: true,
+      agreementEndedAt: true,
+      agreementReplacedById: true,
+    },
   });
+  const replacedBy = new Map<string, AgreementRow[]>();
   for (const quote of quotes) {
-    if (found.has(quote.propertyId)) continue;
-    found.set(quote.propertyId, {
-      id: quote.id,
-      startDate: quote.acceptedStartDate ? toDateString(quote.acceptedStartDate) : null,
-    });
+    if (quote.agreementEndedAt === null || quote.agreementReplacedById === null) continue;
+    replacedBy.set(quote.agreementReplacedById, [
+      ...(replacedBy.get(quote.agreementReplacedById) ?? []),
+      quote,
+    ]);
+  }
+  for (const quote of quotes) {
+    if (quote.agreementEndedAt !== null || found.has(quote.propertyId)) continue;
+    found.set(quote.propertyId, { id: quote.id, startDate: firstStart(quote, replacedBy) });
   }
   return found;
 }

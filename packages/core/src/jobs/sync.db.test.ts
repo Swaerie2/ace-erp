@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { getDb } from "../db";
 import type { Prisma } from "../generated/prisma/client";
+import { replaceAgreement } from "../invoices/test-helpers";
 import { fromDateString, toDateString } from "../quotes/reference";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import { syncVisits } from "./sync";
@@ -494,6 +495,45 @@ describe.skipIf(!dbTestsEnabled)("the visit refresh", () => {
       await sync(tx, [s.propertyId]);
       expect(await datesOf(tx, s.propertyId)).toEqual(MONDAYS);
       expect(await tx.visitRound.count({ where: { roundId } })).toBe(4);
+    });
+  });
+
+  it("keeps an agreement in force until the one that replaced it starts", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const roundId = await makeRound(tx, {
+        propertyId: s.propertyId,
+        teamId: s.teamId,
+        items: ["ZZ E2E Mow"],
+      });
+      await sync(tx, [s.propertyId]);
+      const before = await visitsOf(tx, s.propertyId);
+      expect(before.map((v) => v.date)).toEqual(MONDAYS);
+
+      // Replaced by an agreement starting next month, then that one by another: this month stays.
+      const next = await makeMonthlyAgreement(tx, { ...s, startDate: "2099-07-01" });
+      await replaceAgreement(tx, s.quoteId, next.quoteId);
+      await sync(tx, [s.propertyId]);
+      expect(await visitsOf(tx, s.propertyId)).toEqual(before);
+      const last = await makeMonthlyAgreement(tx, { ...s, startDate: "2099-07-06" });
+      await replaceAgreement(tx, next.quoteId, last.quoteId);
+      await sync(tx, [s.propertyId]);
+      expect(await visitsOf(tx, s.propertyId)).toEqual(before);
+      expect(before.map((v) => v.work)).toEqual(MONDAYS.map(() => ["ZZ E2E Mow"]));
+      expect(await tx.visitRound.count({ where: { roundId } })).toBe(4);
+    });
+  });
+
+  it("does not let an agreement replaced before it started keep anything", async () => {
+    await withRollback(async (tx) => {
+      // The old agreement was to start after the start of the one that replaced it: it never was in force,
+      // so it extends nothing and the round runs from the replacement's start.
+      const other = await setUp(tx, { agreementStart: "2099-07-06" });
+      await makeRound(tx, { propertyId: other.propertyId, teamId: other.teamId });
+      const replacement = await makeMonthlyAgreement(tx, { ...other, startDate: "2099-06-29" });
+      await replaceAgreement(tx, other.quoteId, replacement.quoteId);
+      await sync(tx, [other.propertyId]);
+      expect(await datesOf(tx, other.propertyId)).toEqual(["2099-06-29", "2099-07-06"]);
     });
   });
 

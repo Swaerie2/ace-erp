@@ -422,6 +422,32 @@ describe.skipIf(!dbTestsEnabled)("rounds", () => {
     });
   });
 
+  it("keep a start date older than two years when edited, but refuse a new old one", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const { id } = await create(tx, s.propertyId, input(s.teamId));
+      // A Monday more than two years before today, stored long ago.
+      await tx.round.update({ where: { id }, data: { startDate: fromDateString("2096-06-18") } });
+      const kept = input(s.teamId, { startDate: "2096-06-18", items: ["ZZ Still weekly"] });
+
+      await update(tx, id, kept);
+
+      const round = await roundRow(tx, id);
+      expect(toDateString(round.startDate)).toBe("2096-06-18");
+      expect(round.items.map((i) => i.description)).toEqual(["ZZ Still weekly"]);
+      expect((await visitsOf(tx, s.propertyId)).map((v) => [v.date, v.work])).toEqual(
+        MONDAYS.map((date) => [date, ["ZZ Still weekly"]]),
+      );
+      await expect(update(tx, id, { ...kept, startDate: "2096-06-11" })).rejects.toThrow(
+        "Choose a date within 2 years of today.",
+      );
+      await expect(update(tx, id, { ...kept, items: [] })).rejects.toThrow(
+        "Add at least one line of work.",
+      );
+      expect(toDateString((await roundRow(tx, id)).startDate)).toBe("2096-06-18");
+    });
+  });
+
   it("leave a moved or skipped visit where it is when edited, and do not remake its date", async () => {
     await withRollback(async (tx) => {
       const s = await setUp(tx);
