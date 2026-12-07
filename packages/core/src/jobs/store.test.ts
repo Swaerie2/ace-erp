@@ -141,6 +141,13 @@ describe("jobs barrel", () => {
       "completeVisit",
       "JobIncompleteError",
       "addCorrection",
+      "loadJobReport",
+      "buildJobReport",
+      "selectPdfPhotos",
+      "deliverJobReport",
+      "resendJobReport",
+      "REPORT_LINK_DAYS",
+      "MAX_ACTIVE_REPORT_LINKS",
     ]) {
       expect(barrel, name).toHaveProperty(name);
     }
@@ -161,6 +168,10 @@ describe("jobs barrel", () => {
       "readLiveFieldSession",
       "hashFieldSessionToken",
       "addJobItem",
+      "mintReportLink",
+      "jobReportRecipients",
+      "readJobReportRows",
+      "reportPhotoSizes",
     ]) {
       expect(barrel, name).not.toHaveProperty(name);
     }

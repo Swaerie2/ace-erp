@@ -7,6 +7,8 @@ export { sendEmail, type EmailAttachment, type EmailMessage } from "./portal/ema
 export {
   INVOICE_SUBJECT,
   INVOICES_SUBJECT,
+  JOB_REPORT_PDF_NAME,
+  JOB_REPORT_SUBJECT,
   invoiceEmail,
   signInCodeEmail,
   welcomeEmail,

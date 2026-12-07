@@ -5,6 +5,16 @@ export type { AccessibleVisit, JobActor, VisitAccessMode } from "./access";
 // processStorageDeletions and applyRetention (no access check) are deliberately not exported.
 export { runCleanupNow, runDailyCleanup, type CleanupDeps, type CleanupSummary } from "./cleanup";
 export * from "./config";
+// jobReportRecipients (no access check) is deliberately not exported.
+export {
+  JOB_REPORT_MESSAGES,
+  deliverJobReport,
+  resendJobReport,
+  type JobReportDeps,
+  type JobReportFailReason,
+  type JobReportOutcome,
+  type JobReportStore,
+} from "./delivery";
 // hashFieldSessionToken is deliberately not exported.
 export {
   endFieldSession,
@@ -16,7 +26,22 @@ export {
 } from "./field-sessions";
 export * from "./jpeg";
 export * from "./labels";
+// mintReportLink (no access check; its token must never leave the caller) is deliberately not exported.
+export { MAX_ACTIVE_REPORT_LINKS, REPORT_LINK_DAYS } from "./links";
 export * from "./photo-rules";
+// readJobReportRows and reportPhotoSizes (no access check) are deliberately not exported.
+export {
+  JOB_REPORT_BUSINESS_NAME,
+  PDF_PHOTO_BUDGET,
+  buildJobReport,
+  formatTimeOnSite,
+  loadJobReport,
+  selectPdfPhotos,
+  type JobReportDocument,
+  type JobReportPhotoGroup,
+  type JobReportRows,
+  type JobReportSigner,
+} from "./report";
 // queuePhotoFiles (no access check) is deliberately not exported. readPhotoForReport checks the shared
 // secret itself.
 export {
