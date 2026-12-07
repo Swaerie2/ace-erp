@@ -4,6 +4,7 @@ import { activateCustomerInternal } from "../customers/customers";
 import { findEditableCustomerNarrow, lockCustomer } from "../customers/store";
 import type { Db } from "../db";
 import type { Prisma } from "../generated/prisma/client";
+import { MONTHLY_AGREEMENT } from "./agreement-filters";
 import { displayStatus, fromDateString, todaySA } from "./reference";
 import { logQuoteEventAs, lockQuote } from "./store";
 
@@ -53,12 +54,6 @@ export type AcceptContext = {
   expectLinkToken?: string | undefined;
   /** Set by the client portal: the signed-in contact who accepted. Staff and the link leave it out. */
   acceptedByContactId?: string | null | undefined;
-};
-
-/** A monthly agreement means a priced monthly line, or an optional monthly line the client chose. */
-const MONTHLY_AGREEMENT: Prisma.QuoteLineWhereInput = {
-  billing: "MONTHLY",
-  OR: [{ lineKind: "PRICED" }, { lineKind: "OPTIONAL", chosen: true }],
 };
 
 const ACCEPT_SELECT = {

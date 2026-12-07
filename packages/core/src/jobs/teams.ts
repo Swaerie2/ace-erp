@@ -1,19 +1,11 @@
 // Teams and their members. Owner and manager only. Both are archived, never deleted.
 
-import type { z } from "zod";
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import { changedFields } from "../customers/store";
 import type { Prisma } from "../generated/prisma/client";
 import { fromDateString, todaySA } from "../quotes/reference";
 import { memberSchema, teamSchema, type MemberInput, type TeamInput } from "./schemas";
-import { JOB_MESSAGES, lockTeam, logJobEvent, type JobStore } from "./store";
-
-/** Checks the values again, whoever built them. */
-function checked<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) throw new DomainError(parsed.error.issues[0]!.message);
-  return parsed.data;
-}
+import { checked, JOB_MESSAGES, lockTeam, logJobEvent, type JobStore } from "./store";
 
 /** A hand-over that can still be used. */
 const openSession = (now: Date) =>
@@ -29,7 +21,7 @@ async function findTeam(store: Pick<JobStore, "team">, id: string) {
 }
 
 /** The team, if it may still be changed. */
-async function findOpenTeam(store: Pick<JobStore, "team">, id: string) {
+export async function findOpenTeam(store: Pick<JobStore, "team">, id: string) {
   const team = await findTeam(store, id);
   if (team.archivedAt) throw new DomainError(JOB_MESSAGES.teamArchived);
   return team;

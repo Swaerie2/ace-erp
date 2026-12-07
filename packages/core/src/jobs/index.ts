@@ -4,6 +4,17 @@ export * from "./config";
 export * from "./jpeg";
 export * from "./labels";
 export * from "./photo-rules";
+// syncVisits (no access check) is deliberately not exported.
+export {
+  createRound,
+  endRound,
+  getRoundFormOptions,
+  listRounds,
+  updateRound,
+  type RoundFormOptions,
+  type RoundListItem,
+  type RoundState,
+} from "./rounds";
 export * from "./schedule";
 export * from "./schemas";
 export * from "./signature";

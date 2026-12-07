@@ -1,0 +1,380 @@
+// The visit refresh: keeps each team's visits for the next 28 days in step with the rounds, the customer and
+// the agreement. Internal: it has no access check, so sibling job modules import it directly and no barrel
+// exports it.
+
+import { randomUUID } from "node:crypto";
+import type { Prisma } from "../generated/prisma/client";
+import { MONTHLY_AGREEMENT } from "../quotes/agreement-filters";
+import { addDays, fromDateString, toDateString, todaySA } from "../quotes/reference";
+import { occurrences, VISIT_HORIZON_DAYS } from "./schedule";
+import { JOB_MESSAGES, lockProperties, lockTeams, lockVisits, type JobStore } from "./store";
+
+// --- who may have a round --------------------------------------------------------------------
+
+/** What decides whether a property's rounds run. */
+export const ROUND_PROPERTY_SELECT = {
+  id: true,
+  customerId: true,
+  archivedAt: true,
+  customer: { select: { status: true, anonymisedAt: true } },
+} as const satisfies Prisma.PropertySelect;
+
+export type RoundProperty = Prisma.PropertyGetPayload<{ select: typeof ROUND_PROPERTY_SELECT }>;
+
+/** The accepted monthly agreement of a property: its id and the day it starts (null when none was recorded). */
+export type CurrentAgreement = { id: string; startDate: string | null };
+
+/**
+ * The current accepted monthly agreement of each property (accepted, not ended, with a monthly line). If a
+ * property somehow has several, the most recently accepted one counts.
+ */
+export async function currentAgreements(
+  store: Pick<JobStore, "quote">,
+  propertyIds: readonly string[],
+): Promise<Map<string, CurrentAgreement>> {
+  const found = new Map<string, CurrentAgreement>();
+  if (propertyIds.length === 0) return found;
+  const quotes = await store.quote.findMany({
+    where: {
+      propertyId: { in: [...new Set(propertyIds)] },
+      status: "ACCEPTED",
+      agreementEndedAt: null,
+      lines: { some: MONTHLY_AGREEMENT },
+    },
+    orderBy: [{ acceptedAt: "desc" }, { id: "desc" }],
+    select: { id: true, propertyId: true, acceptedStartDate: true },
+  });
+  for (const quote of quotes) {
+    if (found.has(quote.propertyId)) continue;
+    found.set(quote.propertyId, {
+      id: quote.id,
+      startDate: quote.acceptedStartDate ? toDateString(quote.acceptedStartDate) : null,
+    });
+  }
+  return found;
+}
+
+/**
+ * Why rounds on this property do not run (plain words), or null when they can. A round also needs not to
+ * have ended, which is the round's own business.
+ */
+export function dormantReason(
+  property: Pick<RoundProperty, "archivedAt" | "customer">,
+  agreement: CurrentAgreement | undefined,
+): string | null {
+  const { status, anonymisedAt } = property.customer;
+  if (anonymisedAt) return JOB_MESSAGES.customerAnonymised;
+  if (status === "ARCHIVED") return JOB_MESSAGES.customerArchived;
+  if (status === "PAUSED") return JOB_MESSAGES.customerPaused;
+  if (status !== "ACTIVE") return JOB_MESSAGES.customerLead;
+  if (property.archivedAt) return JOB_MESSAGES.propertyArchived;
+  if (!agreement) return JOB_MESSAGES.noMonthlyAgreement;
+  return null;
+}
+
+/** The first day a round may have a visit: its start date or the agreement's start, whichever is later. Null while it does not run. */
+function runsFrom(
+  round: {
+    endedAt: Date | null;
+    startDate: Date;
+    property: Pick<RoundProperty, "archivedAt" | "customer">;
+  },
+  agreement: CurrentAgreement | undefined,
+): string | null {
+  if (round.endedAt || dormantReason(round.property, agreement)) return null;
+  const start = toDateString(round.startDate);
+  return agreement?.startDate && agreement.startDate > start ? agreement.startDate : start;
+}
+
+// --- visits that nobody has started ----------------------------------------------------------
+
+/** A visit nobody has started: planned or skipped, today or later, nobody arrived and no photo was taken. */
+export const unstartedFrom = (today: string) =>
+  ({
+    status: { in: ["PLANNED", "SKIPPED"] },
+    date: { gte: fromDateString(today) },
+    arrivedAt: null,
+    photos: { none: {} },
+  }) satisfies Prisma.VisitWhereInput;
+
+/** A round visit another round of the same property, team and date may join. */
+const JOINABLE = {
+  status: "PLANNED",
+  adjusted: false,
+  source: "ROUND",
+} satisfies Prisma.VisitWhereInput;
+
+type Link = { visitId: string; roundId: string };
+
+/**
+ * Takes rounds off visits: their links and their lines of work go, and a round visit left with no round at
+ * all is deleted. The caller holds the locks on the visits and has read again that they are unstarted.
+ * Needs a transaction.
+ */
+export async function removeRoundsFromVisits(
+  store: Pick<JobStore, "visitRound" | "visitItem" | "visit">,
+  links: readonly Link[],
+): Promise<void> {
+  if (links.length === 0) return;
+  const pairs = links.map(({ visitId, roundId }) => ({ visitId, roundId }));
+  await store.visitRound.deleteMany({ where: { OR: pairs } });
+  await store.visitItem.deleteMany({ where: { OR: pairs } });
+  await store.visit.deleteMany({
+    where: {
+      id: { in: [...new Set(links.map((l) => l.visitId))] },
+      source: "ROUND",
+      rounds: { none: {} },
+    },
+  });
+}
+
+/** Copies each round's work onto its visit, after the lines already there. Needs a transaction. */
+export async function appendRoundWork(
+  store: Pick<JobStore, "visitItem">,
+  copies: readonly { visitId: string; roundId: string; items: readonly string[] }[],
+): Promise<void> {
+  if (copies.length === 0) return;
+  const ends = await store.visitItem.groupBy({
+    by: ["visitId"],
+    where: { visitId: { in: [...new Set(copies.map((c) => c.visitId))] } },
+    _max: { sortOrder: true },
+  });
+  const last = new Map(ends.map((end) => [end.visitId, end._max.sortOrder ?? 0]));
+  const data = copies.flatMap(({ visitId, roundId, items }) => {
+    const from = last.get(visitId) ?? 0;
+    last.set(visitId, from + items.length);
+    return items.map((description, index) => ({
+      visitId,
+      roundId,
+      sortOrder: from + index + 1,
+      description,
+    }));
+  });
+  await store.visitItem.createMany({ data });
+}
+
+// --- the refresh ------------------------------------------------------------------------------
+
+type Addition = {
+  roundId: string;
+  propertyId: string;
+  teamId: string;
+  date: string;
+  dayPosition: number;
+  items: string[];
+};
+
+type Plan = {
+  /** Round links to take off unstarted visits from today on. */
+  removals: (Link & { propertyId: string })[];
+  /** Unstarted extra and rescheduled visits of archived customers. */
+  cancels: { id: string; propertyId: string }[];
+  /** Round dates in the window that have no visit yet. */
+  additions: Addition[];
+  /** Visits an addition may join. */
+  targets: string[];
+};
+
+const slotKey = (a: { propertyId: string; teamId: string; date: string }) =>
+  `${a.propertyId} ${a.teamId} ${a.date}`;
+
+/** Works out what must change. Reads only, takes no lock. */
+async function readPlan(
+  store: JobStore,
+  propertyIds: readonly string[] | undefined,
+  today: string,
+): Promise<Plan> {
+  const scope = propertyIds ? { propertyId: { in: [...propertyIds] } } : {};
+  const unstarted = unstartedFrom(today);
+  const until = addDays(today, VISIT_HORIZON_DAYS - 1);
+  const rounds = await store.round.findMany({
+    where: { ...scope, OR: [{ endedAt: null }, { visitRounds: { some: { visit: unstarted } } }] },
+    orderBy: [{ dayPosition: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      propertyId: true,
+      teamId: true,
+      frequency: true,
+      startDate: true,
+      dayPosition: true,
+      endedAt: true,
+      items: { orderBy: { sortOrder: "asc" }, select: { description: true } },
+      team: { select: { archivedAt: true } },
+      property: { select: ROUND_PROPERTY_SELECT },
+    },
+  });
+  const agreements = await currentAgreements(
+    store,
+    rounds.map((r) => r.propertyId),
+  );
+  const from = new Map(rounds.map((r) => [r.id, runsFrom(r, agreements.get(r.propertyId))]));
+  const propertyOf = new Map(rounds.map((r) => [r.id, r.propertyId]));
+
+  // Round visits to take the round off: it does not run, or the visit's round date is before it may start.
+  const linked =
+    rounds.length === 0
+      ? []
+      : await store.visitRound.findMany({
+          where: { roundId: { in: rounds.map((r) => r.id) }, visit: unstarted },
+          select: { visitId: true, roundId: true, roundDate: true },
+        });
+  const removals = linked.flatMap((link) => {
+    const first = from.get(link.roundId) ?? null;
+    if (first !== null && toDateString(link.roundDate) >= first) return [];
+    return [
+      { visitId: link.visitId, roundId: link.roundId, propertyId: propertyOf.get(link.roundId)! },
+    ];
+  });
+
+  const cancels = await store.visit.findMany({
+    where: {
+      ...scope,
+      ...unstarted,
+      source: { in: ["EXTRA", "RESCHEDULE"] },
+      property: { customer: { status: "ARCHIVED" } },
+    },
+    select: { id: true, propertyId: true },
+  });
+
+  // Dates in the window that a running round has no visit for.
+  const due = rounds.flatMap((round) => {
+    const first = from.get(round.id);
+    if (!first || round.team.archivedAt) return [];
+    const dates = occurrences(
+      toDateString(round.startDate),
+      round.frequency,
+      first > today ? first : today,
+      until,
+    );
+    return dates.map((date) => ({
+      roundId: round.id,
+      propertyId: round.propertyId,
+      teamId: round.teamId,
+      date,
+      dayPosition: round.dayPosition,
+      items: round.items.map((item) => item.description),
+    }));
+  });
+  const made =
+    due.length === 0
+      ? []
+      : await store.visitRound.findMany({
+          where: {
+            roundId: { in: [...new Set(due.map((d) => d.roundId))] },
+            roundDate: { gte: fromDateString(today), lte: fromDateString(until) },
+          },
+          select: { roundId: true, roundDate: true },
+        });
+  const madeKeys = new Set(made.map((m) => `${m.roundId} ${toDateString(m.roundDate)}`));
+  const additions = due.filter((d) => !madeKeys.has(`${d.roundId} ${d.date}`));
+
+  let targets: string[] = [];
+  if (additions.length > 0) {
+    const slots = new Set(additions.map(slotKey));
+    const candidates = await store.visit.findMany({
+      where: {
+        ...JOINABLE,
+        propertyId: { in: [...new Set(additions.map((a) => a.propertyId))] },
+        date: { in: [...new Set(additions.map((a) => fromDateString(a.date)))] },
+      },
+      select: { id: true, propertyId: true, teamId: true, date: true },
+    });
+    targets = candidates
+      .filter((v) => slots.has(slotKey({ ...v, date: toDateString(v.date) })))
+      .map((v) => v.id);
+  }
+  return { removals, cancels, additions, targets };
+}
+
+const propertiesOf = (plan: Plan): string[] => [
+  ...new Set([
+    ...plan.removals.map((r) => r.propertyId),
+    ...plan.cancels.map((c) => c.propertyId),
+    ...plan.additions.map((a) => a.propertyId),
+  ]),
+];
+
+/** Makes the visits the plan asks for: each joins a visit of the same property, team and date, or starts one. */
+async function addVisits(store: JobStore, additions: readonly Addition[]): Promise<void> {
+  if (additions.length === 0) return;
+  const joinable = await store.visit.findMany({
+    where: {
+      ...JOINABLE,
+      propertyId: { in: [...new Set(additions.map((a) => a.propertyId))] },
+      date: { in: [...new Set(additions.map((a) => fromDateString(a.date)))] },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, propertyId: true, teamId: true, date: true },
+  });
+  const slots = new Map<string, string>();
+  for (const visit of joinable) {
+    const key = slotKey({ ...visit, date: toDateString(visit.date) });
+    if (!slots.has(key)) slots.set(key, visit.id);
+  }
+  const visits: Prisma.VisitCreateManyInput[] = [];
+  const links: Prisma.VisitRoundCreateManyInput[] = [];
+  const copies: { visitId: string; roundId: string; items: string[] }[] = [];
+  for (const a of additions) {
+    const key = slotKey(a);
+    let visitId = slots.get(key);
+    if (!visitId) {
+      visitId = randomUUID();
+      slots.set(key, visitId);
+      visits.push({
+        id: visitId,
+        propertyId: a.propertyId,
+        teamId: a.teamId,
+        date: fromDateString(a.date),
+        position: a.dayPosition,
+        source: "ROUND",
+      });
+    }
+    links.push({ visitId, roundId: a.roundId, roundDate: fromDateString(a.date) });
+    copies.push({ visitId, roundId: a.roundId, items: a.items });
+  }
+  if (visits.length > 0) await store.visit.createMany({ data: visits });
+  await store.visitRound.createMany({ data: links });
+  await appendRoundWork(store, copies);
+}
+
+/**
+ * Brings the visits in step with the rounds: a round that does not run (ended, or its property or customer
+ * is not in use, or there is no accepted monthly agreement) comes off its unstarted visits from today on, an
+ * archived customer's unstarted extra visits are cancelled, and every date of a running round in the 28 days
+ * from today gets its visit (rounds of one property, team and date share one). Started, finished and past
+ * visits are never touched. Dates already made are never made again.
+ *
+ * Run it in a transaction: it locks properties, teams and visits and writes several rows. It works out
+ * first, without any lock, whether anything must change, and writes nothing (not even a lock) if not.
+ * `propertyIds` limits it to those properties (an empty list means none); leave it out for all properties.
+ * Anyone who changes the visits of a property takes `lockProperties` for it first.
+ */
+export async function syncVisits(
+  store: JobStore,
+  opts: { propertyIds?: readonly string[] | undefined; now?: Date | undefined } = {},
+): Promise<void> {
+  const today = todaySA(opts.now);
+  const properties = propertiesOf(await readPlan(store, opts.propertyIds, today));
+  if (properties.length === 0) return;
+
+  await lockProperties(store, properties);
+  const held = await readPlan(store, properties, today);
+  // Teams that are to be given visits, then the visits to be changed or joined.
+  await lockTeams(store, [...new Set(held.additions.map((a) => a.teamId))]);
+  await lockVisits(store, [
+    ...held.removals.map((r) => r.visitId),
+    ...held.cancels.map((c) => c.id),
+    ...held.targets,
+  ]);
+
+  // Read once more under every lock: only what is still true is done.
+  const plan = await readPlan(store, properties, today);
+  await removeRoundsFromVisits(store, plan.removals);
+  if (plan.cancels.length > 0) {
+    await store.visit.updateMany({
+      where: { id: { in: plan.cancels.map((c) => c.id) }, ...unstartedFrom(today) },
+      data: { status: "CANCELLED" },
+    });
+  }
+  await addVisits(store, plan.additions);
+}

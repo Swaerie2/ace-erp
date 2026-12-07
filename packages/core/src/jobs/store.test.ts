@@ -76,13 +76,28 @@ describe("jobs barrel", () => {
       "listUnits",
       "addUnits",
       "archiveUnit",
+      "getRoundFormOptions",
+      "listRounds",
+      "createRound",
+      "updateRound",
+      "endRound",
     ]) {
       expect(barrel, name).toHaveProperty(name);
     }
   });
 
   it("keeps the functions without an access check to itself", () => {
-    for (const name of ["logJobEvent", "lockProperties", "lockTeam", "addUnitLabels"]) {
+    for (const name of [
+      "logJobEvent",
+      "lockProperties",
+      "lockTeam",
+      "lockTeams",
+      "lockVisits",
+      "addUnitLabels",
+      "syncVisits",
+      "removeRoundsFromVisits",
+      "appendRoundWork",
+    ]) {
       expect(barrel, name).not.toHaveProperty(name);
     }
   });

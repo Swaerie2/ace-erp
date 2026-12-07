@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import { recordAudit, staffParty, type AuditParty } from "../audit";
 import { DomainError, type Actor } from "../customers/access";
 import type { Db } from "../db";
@@ -11,14 +12,25 @@ export type JobStore = Pick<
   | "teamMember"
   | "propertyUnit"
   | "round"
+  | "roundItem"
   | "visit"
+  | "visitRound"
+  | "visitItem"
   | "fieldSession"
   | "property"
   | "customer"
   | "staffUser"
+  | "quote"
   | "auditLog"
   | "$executeRaw"
 >;
+
+/** Checks the values again, whoever built them. */
+export function checked<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new DomainError(parsed.error.issues[0]!.message);
+  return parsed.data;
+}
 
 /** Messages the app compares against (to choose a fixed notice code) as well as shows. */
 export const JOB_MESSAGES = {
@@ -32,6 +44,13 @@ export const JOB_MESSAGES = {
   propertyArchived: "This property is archived.",
   unitNotFound: "That unit could not be found.",
   tooManyUnits: "A property can have at most 500 units.",
+  roundNotFound: "That round could not be found.",
+  roundEnded: "That round has ended.",
+  customerAnonymised: "This customer has been anonymised.",
+  customerArchived: "This customer is archived.",
+  customerPaused: "This customer is paused.",
+  customerLead: "This customer is not active yet.",
+  noMonthlyAgreement: "This property has no accepted monthly agreement.",
 } as const;
 
 /**
@@ -80,8 +99,10 @@ export async function logJobEvent(
  * Locks several properties for job work until the transaction ends (so call it inside one), smaller id first.
  * These are advisory locks: they only hold back others who ask for them too, and leave the rows alone.
  *
- * Lock order inside jobs: customer locks (when needed), then these, then rounds by id, then visits by id,
- * then photos.
+ * Lock order inside jobs: customer locks (when needed), then these, then team rows (`lockTeam`, smaller id
+ * first), then rounds by id, then visits by id, then photos. Anything that gives a team a round or a visit
+ * takes `lockTeam` and then reads the team again to check it is not archived: the foreign key alone does not
+ * make that insert wait for `archiveTeam`.
  */
 export async function lockProperties(
   store: Pick<Db, "$executeRaw">,
@@ -100,4 +121,20 @@ export async function lockProperties(
 export async function lockTeam(store: Pick<Db, "team">, id: string): Promise<void> {
   const { count } = await store.team.updateMany({ where: { id }, data: { updatedAt: new Date() } });
   if (count !== 1) throw new DomainError(JOB_MESSAGES.teamNotFound);
+}
+
+/** Locks several team rows, smaller id first (see `lockTeam`; the lock order is described at `lockProperties`). */
+export async function lockTeams(store: Pick<Db, "team">, ids: readonly string[]): Promise<void> {
+  for (const id of sortedUniqueIds(ids)) await lockTeam(store, id);
+}
+
+/**
+ * Locks visit rows until the transaction ends, smaller id first, by touching them, so that whoever changes
+ * a visit and whoever rebuilds the visits of its property take turns. A visit that is already gone is not an
+ * error. Read the visits again afterwards.
+ */
+export async function lockVisits(store: Pick<Db, "visit">, ids: readonly string[]): Promise<void> {
+  for (const id of sortedUniqueIds(ids)) {
+    await store.visit.updateMany({ where: { id }, data: { updatedAt: new Date() } });
+  }
 }
