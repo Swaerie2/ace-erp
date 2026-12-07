@@ -130,6 +130,17 @@ describe("jobs barrel", () => {
       "endFieldSession",
       "endFieldSessionByToken",
       "listOpenFieldSessions",
+      "getDayList",
+      "DAY_LIST_TIMEOUT_MS",
+      "getJob",
+      "arrive",
+      "setItem",
+      "setUnitNote",
+      "addUnitOnSite",
+      "markNotDone",
+      "completeVisit",
+      "JobIncompleteError",
+      "addCorrection",
     ]) {
       expect(barrel, name).toHaveProperty(name);
     }
@@ -149,6 +160,7 @@ describe("jobs barrel", () => {
       "requireVisitAccess",
       "readLiveFieldSession",
       "hashFieldSessionToken",
+      "addJobItem",
     ]) {
       expect(barrel, name).not.toHaveProperty(name);
     }

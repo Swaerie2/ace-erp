@@ -17,6 +17,10 @@ export type JobStore = Pick<
   | "visit"
   | "visitRound"
   | "visitItem"
+  | "visitPhoto"
+  | "visitUnitNote"
+  | "visitSignOff"
+  | "visitCorrection"
   | "fieldSession"
   | "property"
   | "customer"
@@ -67,6 +71,13 @@ export const JOB_MESSAGES = {
   jobNotFound: "That job could not be found.",
   jobLaterDay: "A job on a later day cannot be changed yet.",
   fieldSessionNotFound: "That hand-over could not be found.",
+  chooseTeam: "Choose a team.",
+  jobNotArrived: "Press Arrived before working on this job.",
+  jobCompleted: "This job has been completed and can no longer be changed.",
+  jobClosed: "This job can no longer be changed.",
+  itemNotFound: "That line of work could not be found.",
+  noUnits: "This property has no units.",
+  notCompleted: "Only a completed job can have a correction.",
 } as const;
 
 /**
