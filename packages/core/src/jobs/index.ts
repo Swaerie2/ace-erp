@@ -1,6 +1,17 @@
 // Functions without an access check that touch data are deliberately NOT exported here: core code
 // imports them directly.
+// requireVisitAccess and readLiveFieldSession (sibling modules only) are deliberately not exported.
+export type { AccessibleVisit, JobActor, VisitAccessMode } from "./access";
 export * from "./config";
+// hashFieldSessionToken is deliberately not exported.
+export {
+  endFieldSession,
+  endFieldSessionByToken,
+  listOpenFieldSessions,
+  resolveFieldSession,
+  startFieldSession,
+  type OpenFieldSession,
+} from "./field-sessions";
 export * from "./jpeg";
 export * from "./labels";
 export * from "./photo-rules";

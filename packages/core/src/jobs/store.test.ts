@@ -5,6 +5,7 @@ import { JOB_MESSAGES, lockProperties, logJobEvent } from "./store";
 
 const A = "aaaaaaaa-1111-4111-8111-111111111111";
 const B = "bbbbbbbb-2222-4222-8222-222222222222";
+const C = "cccccccc-3333-4333-8333-333333333333";
 
 describe("lockProperties", () => {
   it("takes one advisory lock per property, smallest id first, whatever the case typed", async () => {
@@ -54,10 +55,40 @@ describe("logJobEvent", () => {
     expect(await written({ kind: "staff", actor }, { count: 2 })).toMatchObject(expected);
   });
 
-  it("writes a hand-over phone's line as the system, with the session id", async () => {
-    const row = await written({ kind: "field", sessionId: B });
-    expect(row).toMatchObject({ actorType: "SYSTEM", actorId: B, ip: null, userAgent: null });
-    expect(row).not.toHaveProperty("after");
+  it("writes a staff job actor's line as that staff member, without their name", async () => {
+    const actor = { id: B, role: "CREW" as const };
+    const row = await written({ kind: "staff", actor, name: "ZZ E2E Crew Name" }, { count: 1 });
+    expect(row).toMatchObject({ actorType: "STAFF", actorId: B, after: { count: 1 } });
+    expect(JSON.stringify(row)).not.toContain("ZZ E2E");
+  });
+
+  it("writes a hand-over phone's line as the system, with the session and member ids only", async () => {
+    const field = {
+      kind: "field" as const,
+      sessionId: B,
+      teamId: A,
+      memberId: C,
+      memberName: "ZZ E2E Member Name",
+      date: "2099-06-15",
+    };
+    const row = await written(field);
+    expect(row).toMatchObject({
+      actorType: "SYSTEM",
+      actorId: B,
+      after: { fieldMemberId: C },
+      ip: null,
+      userAgent: null,
+    });
+    expect(
+      await written({ ...field, ip: "192.0.2.9", userAgent: "ZZ phone" }, { count: 3 }),
+    ).toMatchObject({
+      actorType: "SYSTEM",
+      actorId: B,
+      after: { count: 3, fieldMemberId: C },
+      ip: "192.0.2.9",
+      userAgent: "ZZ phone",
+    });
+    expect(JSON.stringify(row)).not.toContain("ZZ E2E");
   });
 });
 
@@ -65,6 +96,7 @@ describe("jobs barrel", () => {
   it("offers the checked functions and messages", () => {
     expect(barrel.JOB_MESSAGES).toBe(JOB_MESSAGES);
     expect(JOB_MESSAGES.teamInUse).toBe("Move its rounds and visits to another team first.");
+    expect(JOB_MESSAGES.jobNotFound).toBe("That job could not be found.");
     for (const name of [
       "listTeams",
       "saveTeam",
@@ -93,6 +125,11 @@ describe("jobs barrel", () => {
       "listMissed",
       "markMissed",
       "rescheduleVisit",
+      "startFieldSession",
+      "resolveFieldSession",
+      "endFieldSession",
+      "endFieldSessionByToken",
+      "listOpenFieldSessions",
     ]) {
       expect(barrel, name).toHaveProperty(name);
     }
@@ -109,6 +146,9 @@ describe("jobs barrel", () => {
       "syncVisits",
       "removeRoundsFromVisits",
       "appendRoundWork",
+      "requireVisitAccess",
+      "readLiveFieldSession",
+      "hashFieldSessionToken",
     ]) {
       expect(barrel, name).not.toHaveProperty(name);
     }

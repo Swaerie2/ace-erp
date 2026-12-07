@@ -249,13 +249,20 @@ describe.skipIf(!dbTestsEnabled)("adding units", () => {
     });
   });
 
-  it("shares its rules with a hand-over phone, audited as the system with the session id", async () => {
+  it("shares its rules with a hand-over phone, audited as the system with the session and member ids", async () => {
     await withRollback(async (tx) => {
       const p = await makeJobProperty(tx, { isComplex: true });
       const sessionId = randomUUID();
-      const result = await addUnitLabels(tx, { kind: "field", sessionId }, p.propertyId, [
-        "Unit 9",
-      ]);
+      const memberId = randomUUID();
+      const field = {
+        kind: "field" as const,
+        sessionId,
+        teamId: randomUUID(),
+        memberId,
+        memberName: "ZZ E2E Member",
+        date: "2099-06-15",
+      };
+      const result = await addUnitLabels(tx, field, p.propertyId, ["Unit 9"]);
       expect(result).toMatchObject({ added: 1, restored: 0 });
       const line = await tx.auditLog.findFirstOrThrow({
         where: { entityType: "customer", entityId: p.customerId },
@@ -264,8 +271,9 @@ describe.skipIf(!dbTestsEnabled)("adding units", () => {
         actorType: "SYSTEM",
         actorId: sessionId,
         action: "customer.units_added",
-        after: { propertyId: p.propertyId, added: 1, restored: 0 },
+        after: { propertyId: p.propertyId, added: 1, restored: 0, fieldMemberId: memberId },
       });
+      expect(JSON.stringify(line)).not.toContain("ZZ E2E Member");
     });
   });
 });

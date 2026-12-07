@@ -4,6 +4,7 @@ import { DomainError, type Actor } from "../customers/access";
 import type { Db } from "../db";
 import type { Prisma } from "../generated/prisma/client";
 import { sortedUniqueIds } from "../invoices/store";
+import type { JobActor } from "./access";
 
 /** What the job functions need. Works with the normal connection or a transaction. */
 export type JobStore = Pick<
@@ -62,16 +63,17 @@ export const JOB_MESSAGES = {
     "Only a missed visit, or a planned one from an earlier day, can be rescheduled.",
   alreadyRescheduled: "That visit has already been rescheduled.",
   quoteNotOnceOff: "Choose an accepted quote for this property that has once-off work.",
+  /** The one refusal a crew account or a handed-over phone ever gets for a job, whatever check failed. */
+  jobNotFound: "That job could not be found.",
+  jobLaterDay: "A job on a later day cannot be changed yet.",
+  fieldSessionNotFound: "That hand-over could not be found.",
 } as const;
 
 /**
  * Who a job audit line is about: a staff member (plainly, or as a job actor), or a phone handed over to a
- * team (a field session, which has no staff sign-in).
+ * team (a field session, which has no staff sign-in). Any `JobActor` fits.
  */
-export type JobAuditActor =
-  | Actor
-  | { kind: "staff"; actor: Actor }
-  | { kind: "field"; sessionId: string; ip?: string | undefined; userAgent?: string | undefined };
+export type JobAuditActor = Actor | { kind: "staff"; actor: Actor } | JobActor;
 
 function auditParty(who: JobAuditActor): AuditParty {
   if (!("kind" in who)) return staffParty(who);
@@ -84,23 +86,29 @@ function auditParty(who: JobAuditActor): AuditParty {
   };
 }
 
-/** Writes an audit line for a job action. `after` holds fixed words, ids and counts only. */
+/**
+ * Writes an audit line for a job action. `after` holds fixed words, ids and counts only. A staff member is
+ * written as themselves (never their name). A handed-over phone is written as the system with the session id,
+ * and the member's id is added to `after` as `fieldMemberId` (never the member's name).
+ */
 export async function logJobEvent(
   store: Pick<Db, "auditLog">,
   who: JobAuditActor,
   action: string,
   entityType: string,
   entityId: string,
-  after?: Prisma.InputJsonValue,
+  after?: Prisma.InputJsonObject,
 ): Promise<void> {
   const party = auditParty(who);
+  const written =
+    "kind" in who && who.kind === "field" ? { ...after, fieldMemberId: who.memberId } : after;
   await recordAudit(store, {
     actorType: party.actorType,
     ...(party.actorId ? { actorId: party.actorId } : {}),
     action,
     entityType,
     entityId,
-    ...(after !== undefined ? { after } : {}),
+    ...(written !== undefined ? { after: written } : {}),
     ...(party.ip ? { ip: party.ip } : {}),
     ...(party.userAgent ? { userAgent: party.userAgent } : {}),
   });
@@ -111,9 +119,9 @@ export async function logJobEvent(
  * These are advisory locks: they only hold back others who ask for them too, and leave the rows alone.
  *
  * Lock order inside jobs: customer locks (when needed), then these, then team rows (`lockTeam`, smaller id
- * first), then rounds by id, then visits by id, then photos. Anything that gives a team a round or a visit
- * takes `lockTeam` and then reads the team again to check it is not archived: the foreign key alone does not
- * make that insert wait for `archiveTeam`.
+ * first), then rounds by id, then visits by id, then photos. Anything that gives a team a round, a visit or a
+ * hand-over (field session) takes `lockTeam` and then reads the team again to check it is not archived: the
+ * foreign key alone does not make that insert wait for `archiveTeam`.
  */
 export async function lockProperties(
   store: Pick<Db, "$executeRaw">,
