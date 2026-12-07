@@ -5,6 +5,9 @@ import type { Store } from "./store";
 
 const owner: Actor = { id: "owner-1", role: "OWNER" };
 const ID = "11111111-1111-4111-8111-111111111111";
+const PROPERTY = "22222222-2222-4222-8222-222222222222";
+const VISIT = "33333333-3333-4333-8333-333333333333";
+const PHOTO = "44444444-4444-4444-8444-444444444444";
 
 type Where = Record<string, unknown>;
 type Data = Record<string, unknown>;
@@ -44,7 +47,13 @@ function fakeStore(
       findMany: async () => opts.contacts ?? [],
       count: async () => 0,
     },
-    property: { updateMany: record("property.updateMany") },
+    property: {
+      updateMany: record("property.updateMany"),
+      findMany: async (args: { where?: Where }) => {
+        calls.push({ op: "property.findMany", ...(args.where ? { where: args.where } : {}) });
+        return [{ id: PROPERTY }];
+      },
+    },
     quote: { updateMany: record("quote.updateMany") },
     invoice: {
       deleteMany: record("invoice.deleteMany"),
@@ -60,6 +69,24 @@ function fakeStore(
     portalSession: { deleteMany: record("portalSession.deleteMany") },
     portalCode: { deleteMany: record("portalCode.deleteMany") },
     auditLog: { create: record("auditLog.create") },
+    propertyUnit: { updateMany: record("propertyUnit.updateMany") },
+    round: { updateMany: record("round.updateMany") },
+    roundItem: { updateMany: record("roundItem.updateMany") },
+    visit: { deleteMany: record("visit.deleteMany"), updateMany: record("visit.updateMany") },
+    visitItem: { updateMany: record("visitItem.updateMany") },
+    visitPhoto: {
+      findMany: async () => [{ id: PHOTO, visitId: VISIT }],
+      deleteMany: record("visitPhoto.deleteMany"),
+    },
+    visitUnitNote: { deleteMany: record("visitUnitNote.deleteMany") },
+    visitSignOff: { deleteMany: record("visitSignOff.deleteMany") },
+    visitCorrection: { deleteMany: record("visitCorrection.deleteMany") },
+    reportLink: { deleteMany: record("reportLink.deleteMany") },
+    storageDeletion: { createMany: record("storageDeletion.createMany") },
+    $executeRaw: async (strings: TemplateStringsArray) => {
+      calls.push({ op: `$executeRaw:${strings.join("?").replace(/\s+/g, " ").trim()}` });
+      return 1;
+    },
   } as unknown as Store;
   return { store, calls };
 }
@@ -170,5 +197,56 @@ describe("anonymiseCustomer write order", () => {
     });
     // One line-wording update per line kind.
     expect(ops.filter((op) => op === "invoiceLine.updateMany")).toHaveLength(5);
+  });
+
+  it("scrubs the job records after the customer lock and before the contacts, properties and customer row", async () => {
+    const { store, calls } = fakeStore();
+    await anonymiseCustomer(store, owner, ID, "C-0007");
+    const ops = calls.map((c) => c.op);
+    const lockIndex = calls.findIndex(
+      (c) => c.op === "customer.updateMany" && c.data && "updatedAt" in c.data,
+    );
+    const scrubIndex = calls.findIndex((c) => c.data && "anonymisedAt" in c.data);
+    const jobOps = [
+      "round.updateMany",
+      "roundItem.updateMany",
+      "visit.deleteMany",
+      "reportLink.deleteMany",
+      "visitCorrection.deleteMany",
+      "visitSignOff.deleteMany",
+      "visitUnitNote.deleteMany",
+      "visitPhoto.deleteMany",
+      "storageDeletion.createMany",
+      "visit.updateMany",
+      "visitItem.updateMany",
+      "propertyUnit.updateMany",
+    ];
+    for (const op of jobOps) {
+      expect(ops, op).toContain(op);
+      expect(ops.indexOf(op), op).toBeGreaterThan(lockIndex);
+      expect(ops.lastIndexOf(op), op).toBeLessThan(ops.indexOf("contact.updateMany"));
+      expect(ops.lastIndexOf(op), op).toBeLessThan(ops.indexOf("property.updateMany"));
+      expect(ops.lastIndexOf(op), op).toBeLessThan(scrubIndex);
+    }
+    // Lock order: the property lock, then the rounds, then the visits (in id order), then the photo rows,
+    // then their storage keys.
+    const raw = (fragment: string) => ops.findIndex((op) => op.includes(fragment));
+    const propertyLock = raw("hashtextextended(?, 6)");
+    const visitLock = raw("for update");
+    const keyLock = raw("hashtextextended(?, 7)");
+    expect(propertyLock).toBeGreaterThan(lockIndex);
+    expect(propertyLock).toBeLessThan(ops.indexOf("round.updateMany"));
+    expect(ops.lastIndexOf("round.updateMany")).toBeLessThan(visitLock);
+    expect(visitLock).toBeLessThan(ops.indexOf("visit.deleteMany"));
+    expect(ops.indexOf("visitPhoto.deleteMany")).toBeLessThan(keyLock);
+    expect(keyLock).toBeLessThan(ops.indexOf("storageDeletion.createMany"));
+    // Photo files are queued, both sizes, never deleted here.
+    expect(calls.find((c) => c.op === "storageDeletion.createMany")).toBeDefined();
+    // Only unstarted future visits are deleted.
+    expect(calls.find((c) => c.op === "visit.deleteMany")?.where).toMatchObject({
+      propertyId: { in: [PROPERTY] },
+      status: { in: ["PLANNED", "SKIPPED"] },
+      arrivedAt: null,
+    });
   });
 });

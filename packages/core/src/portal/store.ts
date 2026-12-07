@@ -25,5 +25,13 @@ export type PortalStore = Pick<
   | "publicLinkHit"
   | "portalCode"
   | "portalSession"
+  | "reportLink"
+  | "visit"
+  | "visitItem"
+  | "visitPhoto"
+  | "visitSignOff"
+  | "visitUnitNote"
+  | "visitCorrection"
+  | "propertyUnit"
   | "$queryRaw"
 >;

@@ -1,4 +1,5 @@
 import { invoiceExportFor, scrubInvoicesForAnonymise } from "../invoices/anonymise";
+import { jobExportFor, scrubJobsForAnonymise } from "../jobs/anonymise";
 import { endPortalSignIns } from "../portal/end-sign-ins";
 import { HIERARCHY_MESSAGES } from "../portal/hierarchy";
 import { assertRole, DomainError, OWNER_ONLY, type Actor } from "./access";
@@ -24,8 +25,9 @@ export async function exportCustomerData(store: Store, actor: Actor, id: string)
     select: { at: true, action: true, actorType: true },
   });
   const invoicing = await invoiceExportFor(store, id);
+  const jobs = await jobExportFor(store, id);
   await logCustomerEvent(store, actor, "customer.exported", id);
-  return { exportedAt: new Date().toISOString(), customer, ...invoicing, activity };
+  return { exportedAt: new Date().toISOString(), customer, ...invoicing, ...jobs, activity };
 }
 
 /**
@@ -33,7 +35,8 @@ export async function exportCustomerData(store: Store, actor: Actor, id: string)
  * money amounts, so old invoices still add up. Owner only, cannot be undone.
  * An agency that still manages complexes is refused; a complex loses its Managed by link; the contacts' portal sign-ins end.
  * Invoices keep their numbers and amounts but lose the frozen recipient, typed wording, references and notes; drafts and
- * private invoice links are deleted.
+ * private invoice links are deleted. Jobs keep their dates, times and statuses; rounds end, future unstarted visits
+ * go, and photos (queued for deletion), signatures, typed names, notes, unit labels and report links are removed.
  * Call it inside one transaction (`inTx`) so the updates succeed or fail together.
  *
  * Order matters. The customer row is what carries `anonymisedAt`, so it is written LAST: if
@@ -60,6 +63,10 @@ export async function anonymiseCustomer(
   if (await stillManages()) throw new DomainError(HIERARCHY_MESSAGES.agencyStillManages);
   await lockCustomer(store, id);
   if (await stillManages()) throw new DomainError(HIERARCHY_MESSAGES.agencyStillManages);
+
+  // Jobs first, straight after the customer lock: their locks (the properties, rounds, visits, photos) come
+  // after the customer's and before any property row is written.
+  await scrubJobsForAnonymise(store, id);
 
   // Portal sign-ins of this customer's contacts end now (unless that email still has access elsewhere).
   const withEmail = await store.contact.findMany({

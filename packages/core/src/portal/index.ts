@@ -64,6 +64,13 @@ export {
   resolveInvoiceLink,
   type InvoiceLinkView,
 } from "./invoice-link";
+// Private job report links take no scope either: the token is the authority (see report-link.ts).
+export {
+  checkReportPhotoViaLink,
+  getReportViaLink,
+  recordReportLinkView,
+  type ReportLinkView,
+} from "./report-link";
 export { REPORT_PAYMENT_MESSAGES, reportPayment, type ReportPaymentResult } from "./report-payment";
 export { reportPaymentInputFromForm, type ReportPaymentInput } from "../invoices/schemas";
 export { grantPortalAccess, type InviteDeps, type TxRunner } from "./access";

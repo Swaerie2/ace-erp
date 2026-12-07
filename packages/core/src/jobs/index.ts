@@ -27,8 +27,20 @@ export {
 } from "./field-sessions";
 export * from "./jpeg";
 export * from "./labels";
-// mintReportLink (no access check; its token must never leave the caller) is deliberately not exported.
-export { MAX_ACTIVE_REPORT_LINKS, REPORT_LINK_DAYS } from "./links";
+// mintReportLink (no access check; its token must never leave the caller) and hashReportLinkToken are
+// deliberately not exported.
+export {
+  MAX_ACTIVE_REPORT_LINKS,
+  REPORT_LINK_DAYS,
+  REPORT_LINK_MESSAGES,
+  createReportLink,
+  getReportLinkStatus,
+  reportWhatsAppContacts,
+  revokeReportLinks,
+  type ReportLinkStatus,
+  type ReportLinkStore,
+  type ReportWhatsAppContact,
+} from "./links";
 export * from "./photo-rules";
 // readJobReportRows, reportPhotoSizes and readPdfPhotos (no access check) are deliberately not exported.
 export {

@@ -148,6 +148,11 @@ describe("jobs barrel", () => {
       "resendJobReport",
       "REPORT_LINK_DAYS",
       "MAX_ACTIVE_REPORT_LINKS",
+      "REPORT_LINK_MESSAGES",
+      "createReportLink",
+      "revokeReportLinks",
+      "getReportLinkStatus",
+      "reportWhatsAppContacts",
     ]) {
       expect(barrel, name).toHaveProperty(name);
     }
@@ -169,6 +174,9 @@ describe("jobs barrel", () => {
       "hashFieldSessionToken",
       "addJobItem",
       "mintReportLink",
+      "hashReportLinkToken",
+      "scrubJobsForAnonymise",
+      "jobExportFor",
       "jobReportRecipients",
       "readJobReportRows",
       "reportPhotoSizes",

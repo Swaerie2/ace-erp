@@ -19,6 +19,18 @@ export type Store = Pick<
   | "payment"
   | "paymentReport"
   | "invoiceLink"
+  | "propertyUnit"
+  | "round"
+  | "roundItem"
+  | "visit"
+  | "visitItem"
+  | "visitPhoto"
+  | "visitUnitNote"
+  | "visitSignOff"
+  | "visitCorrection"
+  | "reportLink"
+  | "storageDeletion"
+  | "$executeRaw"
 >;
 
 /** Runs several writes as one all-or-nothing step. */
