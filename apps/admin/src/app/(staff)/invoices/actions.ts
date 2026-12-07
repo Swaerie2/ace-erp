@@ -44,7 +44,7 @@ import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
 import { failure, formValues, type FormState } from "@/lib/form";
 import { emailInvoicesLater } from "@/lib/invoice-email";
-import { getInvoiceLinkBase } from "@/lib/portal-url";
+import { getPrivateLinkBase } from "@/lib/portal-url";
 
 const idSchema = z.uuid();
 /** A draft version posted back by a form (whole number, 1 or more). */
@@ -413,7 +413,7 @@ export async function createInvoiceLinkAction(
   const contactId = idSchema.safeParse(contactIdText);
   if (!invoiceId.success || !contactId.success) return { error: BAD_REQUEST };
   // Before anything is made: a link for an address that cannot be trusted would go to a client and not work.
-  const base = getInvoiceLinkBase();
+  const base = getPrivateLinkBase();
   if (base === null) return { error: WHATSAPP_NO_PORTAL };
   try {
     const db = getDb();
