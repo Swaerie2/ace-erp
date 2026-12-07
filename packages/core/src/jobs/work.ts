@@ -359,8 +359,8 @@ async function readWork(store: Pick<JobStore, "visit">, visitId: string): Promis
   return visit;
 }
 
-/** Why a visit in this state cannot take the change. */
-function stateError(status: VisitStatusValue): DomainError {
+/** Why a visit in this state cannot take the change. Also used by photos.ts (not in the barrel). */
+export function stateError(status: VisitStatusValue): DomainError {
   if (status === "COMPLETED") return new DomainError(JOB_MESSAGES.jobCompleted);
   if (status === "PLANNED") return new DomainError(JOB_MESSAGES.jobNotArrived);
   return new DomainError(JOB_MESSAGES.jobClosed);

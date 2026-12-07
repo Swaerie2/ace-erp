@@ -2,6 +2,8 @@
 // imports them directly.
 // requireVisitAccess and readLiveFieldSession (sibling modules only) are deliberately not exported.
 export type { AccessibleVisit, JobActor, VisitAccessMode } from "./access";
+// processStorageDeletions and applyRetention (no access check) are deliberately not exported.
+export { runCleanupNow, runDailyCleanup, type CleanupDeps, type CleanupSummary } from "./cleanup";
 export * from "./config";
 // hashFieldSessionToken is deliberately not exported.
 export {
@@ -15,6 +17,18 @@ export {
 export * from "./jpeg";
 export * from "./labels";
 export * from "./photo-rules";
+// queuePhotoFiles (no access check) is deliberately not exported. readPhotoForReport checks the shared
+// secret itself.
+export {
+  PHOTO_MESSAGES,
+  readPhoto,
+  readPhotoForReport,
+  removePhoto,
+  uploadVisitPhoto,
+  type PhotoStore,
+  type PhotoUpload,
+  type UploadOutcome,
+} from "./photos";
 // syncVisits (no access check) is deliberately not exported.
 export {
   createRound,
@@ -28,7 +42,19 @@ export {
 } from "./rounds";
 export * from "./schedule";
 export * from "./schemas";
+// readRetentionMonths (no role check) is deliberately not exported.
+export {
+  DEFAULT_PHOTO_RETENTION_MONTHS,
+  PHOTO_RETENTION_CHOICES,
+  getJobSettings,
+  updateJobSettings,
+  type JobSettingsView,
+  type PhotoRetentionMonths,
+} from "./settings";
 export * from "./signature";
+// The staff app's photo storage (server only; Ruling R6). Every function that touches a photo checks access
+// itself. memoryPhotoStorage is for tests and is imported directly.
+export { PHOTO_SIZES, supabasePhotoStorage, type PhotoSize, type PhotoStorage } from "./storage";
 export { JOB_MESSAGES, type JobAuditActor, type JobStore } from "./store";
 export {
   archiveMember,

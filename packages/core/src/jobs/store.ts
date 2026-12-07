@@ -130,7 +130,7 @@ export async function logJobEvent(
  * These are advisory locks: they only hold back others who ask for them too, and leave the rows alone.
  *
  * Lock order inside jobs: customer locks (when needed), then these, then team rows (`lockTeam`, smaller id
- * first), then rounds by id, then visits by id, then photos. Anything that gives a team a round, a visit or a
+ * first), then rounds by id, then visits by id, then photos, then photo storage keys (`lockPhotoKeys`). Anything that gives a team a round, a visit or a
  * hand-over (field session) takes `lockTeam` and then reads the team again to check it is not archived: the
  * foreign key alone does not make that insert wait for `archiveTeam`.
  */
@@ -166,5 +166,20 @@ export async function lockTeams(store: Pick<Db, "team">, ids: readonly string[])
 export async function lockVisits(store: Pick<Db, "visit">, ids: readonly string[]): Promise<void> {
   for (const id of sortedUniqueIds(ids)) {
     await store.visit.updateMany({ where: { id }, data: { updatedAt: new Date() } });
+  }
+}
+
+/**
+ * Locks storage keys of photo files until the transaction ends, in key order (advisory locks, like
+ * `lockProperties`; they come last in the lock order). An upload that takes a key back from the deletion
+ * queue and the step that deletes queued files both take it, so a file is never deleted after an upload
+ * has claimed its key again.
+ */
+export async function lockPhotoKeys(
+  store: Pick<Db, "$executeRaw">,
+  keys: readonly string[],
+): Promise<void> {
+  for (const key of [...new Set(keys)].sort()) {
+    await store.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${key}, 7))`;
   }
 }

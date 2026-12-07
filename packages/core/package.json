@@ -20,7 +20,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "postinstall": "prisma generate",
-    "staff:create": "tsx scripts/create-staff.ts"
+    "staff:create": "tsx scripts/create-staff.ts",
+    "storage:setup": "tsx scripts/setup-storage.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
