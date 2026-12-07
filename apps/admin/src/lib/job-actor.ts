@@ -11,6 +11,7 @@ import { cookies } from "next/headers";
 import { toActor } from "@/lib/actor";
 import { findStaff, hasStaffSignIn, requireStaff, type StaffSession } from "@/lib/auth";
 import { clearedFieldCookieOptions, fieldCookieName, fieldCookieOptions } from "@/lib/field-cookie";
+import { leaveFieldMode, pageActorChoice, routeActorChoice } from "@/lib/job-actor-rules";
 import { requestContext } from "@/lib/request-context";
 
 // Who is using the day screens: a phone handed over to a team member (its field cookie), or a signed-in
@@ -51,8 +52,13 @@ export async function staffJobActor(staff: StaffSession): Promise<JobActor> {
  */
 export async function getJobActor(): Promise<JobActor | null> {
   const field = await fieldFromCookie();
-  if (field.who) return field.who;
-  if (field.present && !(await hasStaffSignIn())) return null;
+  const choice = pageActorChoice(
+    field,
+    // Only asked when it matters: a field cookie that no longer works.
+    field.present && field.who === null && (await hasStaffSignIn()),
+  );
+  if (choice === "field" && field.who) return field.who;
+  if (choice === "ended") return null;
   return staffJobActor(await requireStaff());
 }
 
@@ -62,9 +68,10 @@ export async function getJobActor(): Promise<JobActor | null> {
  */
 export async function findJobActor(): Promise<JobActor | null> {
   const field = await fieldFromCookie();
-  if (field.who) return field.who;
-  const staff = await findStaff();
-  return staff ? staffJobActor(staff) : null;
+  const staff = field.who === null ? await findStaff() : null;
+  const chosen = routeActorChoice(field.who, staff);
+  if (chosen === null) return null;
+  return "kind" in chosen ? chosen : staffJobActor(chosen);
 }
 
 /** Only the field actor, or null: for pages that must not be used in field mode (the hand-over page). */
@@ -84,25 +91,18 @@ export async function clearFieldCookie(): Promise<void> {
 
 /**
  * When an owner or manager signs in on a phone that is still handed over: ends that hand-over (so its token
- * is dead everywhere) and removes the cookie. A failure to end it is logged with fixed words; the cookie
- * is removed anyway, so this phone leaves field mode. Actions only. Never throws.
+ * is dead everywhere) and removes the cookie, even if ending it failed. Crew change nothing. Actions only.
+ * Never throws; logs fixed words only (see leaveFieldMode).
  */
-export async function endHandOverOnThisPhone(actor: Actor): Promise<void> {
-  let token: string | null = null;
-  try {
-    token = await readFieldToken();
-    if (!token) return;
-    const value = token;
-    await inTx((tx) => endFieldSessionByToken(tx, actor, value));
-  } catch {
-    console.error("The hand-over on this phone could not be ended at sign-in.");
-  }
-  if (token === null) return;
-  try {
-    await clearFieldCookie();
-  } catch {
-    console.error("The hand-over cookie could not be removed at sign-in.");
-  }
+export async function endHandOverOnThisPhone(actor: Actor, isManagement: boolean): Promise<void> {
+  await leaveFieldMode(isManagement, {
+    readToken: readFieldToken,
+    endByToken: async (token) => {
+      await inTx((tx) => endFieldSessionByToken(tx, actor, token));
+    },
+    clearCookie: clearFieldCookie,
+    log: (words) => console.error(words),
+  });
 }
 
 /**

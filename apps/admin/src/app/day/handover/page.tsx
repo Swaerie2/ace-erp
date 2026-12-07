@@ -8,6 +8,7 @@ import { HandOverForm, type HandOverTeam } from "./handover-form";
 
 /** Owner or manager: hand this phone to a team member in field mode until midnight. */
 export default async function HandOverPage() {
+  const staff = await requireStaff(MANAGEMENT); // every page starts with this
   // A phone already handed over cannot hand itself over again: only a manager sign-in ends field mode.
   if (await currentFieldActor()) {
     return (
@@ -20,7 +21,6 @@ export default async function HandOverPage() {
       </main>
     );
   }
-  const staff = await requireStaff(MANAGEMENT); // every page starts with this
   const teams = await listTeams(getDb(), await toActor(staff));
   const choices: HandOverTeam[] = teams
     .map((team) => ({

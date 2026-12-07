@@ -26,6 +26,8 @@ export type QueueItem = {
   error: string | null;
   /** False when only taking the photo again can help. */
   canRetry: boolean;
+  /** The hand-over ended (or the sign-in ran out) while it was being sent: only a manager sign-in helps. */
+  ended: boolean;
 };
 
 export type SendResult =
@@ -34,6 +36,8 @@ export type SendResult =
   | { kind: "removed"; error: string }
   /** Final for this id: the photo must be taken again. */
   | { kind: "retake"; error: string }
+  /** Nobody is signed in any more (the hand-over ended): no Retry; a manager must sign in. */
+  | { kind: "ended"; error: string }
   /** Refused (no access, a limit, a closed job): shown, and only a Retry by hand sends it again. */
   | { kind: "refused"; error: string }
   /** No answer or a server problem: tried again on its own a few times. */
@@ -108,6 +112,7 @@ export class UploadQueue {
       attempts: 0,
       error: null,
       canRetry: false,
+      ended: false,
     });
     void this.prepare(id, file);
     return id;
@@ -250,6 +255,9 @@ export class UploadQueue {
       case "retake":
         this.files.delete(id);
         this.patch(id, { status: "failed", error: result.error, canRetry: false });
+        return;
+      case "ended":
+        this.patch(id, { status: "failed", error: result.error, canRetry: false, ended: true });
         return;
       case "refused":
         this.patch(id, { status: "failed", error: result.error, canRetry: true });

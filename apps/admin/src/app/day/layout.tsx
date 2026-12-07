@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DayQueuesProvider } from "./day-queues";
 
 export const metadata: Metadata = {
   title: "My day",
@@ -14,7 +15,10 @@ export default function DayLayout({ children }: { children: React.ReactNode }) {
         <p className="text-xs font-semibold tracking-[0.18em] text-ochre uppercase">
           ACE Garden Services
         </p>
-        <div className="mt-3">{children}</div>
+        {/* Photo uploads live here, so they carry on while moving between the day's pages. */}
+        <DayQueuesProvider>
+          <div className="mt-3">{children}</div>
+        </DayQueuesProvider>
       </div>
     </div>
   );

@@ -809,6 +809,7 @@ describe.skipIf(!dbTestsEnabled)("who may open and change which job", () => {
           "completedAt",
           "note",
           "notDoneReason",
+          "notDoneNote",
           "siteNoSignReason",
           "signOffs",
           "corrections",

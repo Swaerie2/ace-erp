@@ -11,6 +11,8 @@ import { addUnitAction, type DayActionState } from "../actions";
 import { removePhotoRemote } from "../_lib/photo-api";
 import { dayButtonClass, sectionClass, sectionTitleClass } from "../_lib/ui";
 import type { QueueItem } from "../_lib/upload-queue";
+import { GuardedLink } from "../day-queues";
+import { MANAGER_SIGN_IN } from "../words";
 import { DayError } from "./day-error";
 import { areaLabel, photoSrc, type JobPhoto, type JobUnit } from "./job-types";
 import { usePhotoQueue } from "./photo-queue";
@@ -104,6 +106,11 @@ export function QueuedThumb({ item, label }: { item: QueueItem; label: string })
         {QUEUE_STATUS_WORDS[item.status]}
         {item.error && item.status !== "uploading" ? `. ${item.error}` : ""}
       </p>
+      {item.ended ? (
+        <GuardedLink href="/login" className={`${dayButtonClass} w-full`} leavesDay>
+          {MANAGER_SIGN_IN}
+        </GuardedLink>
+      ) : null}
       {item.status === "failed" && item.canRetry ? (
         <button
           type="button"

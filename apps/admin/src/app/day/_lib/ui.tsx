@@ -1,7 +1,8 @@
-// Shared pieces of the day screens. Hook-free and without event handlers, so server pages can use them.
+// Shared pieces of the day screens. Hook-free and without event handlers of their own, so server pages can
+// use them (the links that leave the day are the GuardedLink client component).
 
-import Link from "next/link";
 import type { JobActor } from "@ace/core";
+import { GuardedLink } from "../day-queues";
 import { HANDOVER_ENDED, MANAGER_SIGN_IN } from "../words";
 
 export const bigButtonClass =
@@ -32,9 +33,9 @@ export function HandoverEnded() {
       >
         {HANDOVER_ENDED}
       </p>
-      <Link href="/login" className={dayButtonClass}>
+      <GuardedLink href="/login" className={dayButtonClass} leavesDay>
         {MANAGER_SIGN_IN}
-      </Link>
+      </GuardedLink>
     </main>
   );
 }
@@ -51,9 +52,9 @@ export function WhoBar({ who, teamName }: { who: JobActor; teamName?: string | n
           <span className="font-semibold">{who.memberName}</span>
           {teamName ? <span className="text-charcoal/70">, {teamName}</span> : null}
         </p>
-        <Link href="/login" className={dayLinkClass}>
+        <GuardedLink href="/login" className={dayLinkClass} leavesDay>
           {MANAGER_SIGN_IN}
-        </Link>
+        </GuardedLink>
       </div>
     );
   }
@@ -62,9 +63,9 @@ export function WhoBar({ who, teamName }: { who: JobActor; teamName?: string | n
       <p className="text-charcoal">
         Signed in as <span className="font-semibold">{who.name}</span>
       </p>
-      <Link href="/" className={dayLinkClass}>
+      <GuardedLink href="/" className={dayLinkClass} leavesDay>
         Staff area
-      </Link>
+      </GuardedLink>
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { currentFieldActor, getJobActor } from "@/lib/job-actor";
 import { first } from "@/lib/search-params";
 import { formatFullDay } from "../../(staff)/jobs/ui";
 import { dayLinkClass, HandoverEnded, sectionClass, sectionTitleClass, WhoBar } from "../_lib/ui";
+import { GuardedLink } from "../day-queues";
 import { ArriveButton } from "./arrive-button";
 import { areaLabel, photoSrc } from "./job-types";
 import { JobWork } from "./job-work";
@@ -36,6 +37,11 @@ function ReadOnlyJob({ job }: { job: JobView }) {
         <section className={sectionClass}>
           <h2 className={sectionTitleClass}>Not done</h2>
           <p className="text-sm text-charcoal">{NOT_DONE_REASON_LABELS[job.notDoneReason]}</p>
+          {job.notDoneNote ? (
+            <p className="whitespace-pre-line break-words text-sm text-charcoal">
+              {job.notDoneNote}
+            </p>
+          ) : null}
         </section>
       ) : null}
 
@@ -174,9 +180,9 @@ export default async function DayJobPage({
   return (
     <main className="space-y-5">
       <WhoBar who={who} teamName={job.teamName} />
-      <Link href="/day" className={dayLinkClass}>
+      <GuardedLink href="/day" className={dayLinkClass} visitId={job.id}>
         Back to the day
-      </Link>
+      </GuardedLink>
       <div>
         <h1 className="break-words font-display text-2xl font-semibold text-forest">
           {job.propertyLabel}

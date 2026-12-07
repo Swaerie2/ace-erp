@@ -240,6 +240,8 @@ export type JobView = {
   completedAt: Date | null;
   note: string | null;
   notDoneReason: NotDoneReasonValue | null;
+  /** What the team wrote when the job was not done. */
+  notDoneNote: string | null;
   siteNoSignReason: SiteNoSignReasonValue | null;
   /** Team first. Strokes are null when they were removed or cannot be read. */
   signOffs: { kind: SignOffKindValue; name: string; strokes: SignatureStrokes | null }[];
@@ -270,6 +272,7 @@ export async function getJob(
       completedAt: true,
       note: true,
       notDoneReason: true,
+      notDoneNote: true,
       siteNoSignReason: true,
       team: { select: { name: true } },
       property: {
@@ -333,6 +336,7 @@ export async function getJob(
     completedAt: visit.completedAt,
     note: visit.note,
     notDoneReason: visit.notDoneReason,
+    notDoneNote: visit.notDoneNote,
     siteNoSignReason: visit.siteNoSignReason,
     signOffs: visit.signOffs
       .sort((a, b) => SIGN_OFF_KINDS.indexOf(a.kind) - SIGN_OFF_KINDS.indexOf(b.kind))

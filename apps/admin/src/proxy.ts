@@ -9,6 +9,10 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except static files, the robots file and the health check.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|robots.txt|api/health).*)"],
+  // Everything except static files, the robots file, the health check and the day screens' photo routes
+  // (/api/day/...). Those check who is asking themselves; leaving them out also means a photo upload's
+  // body is not first copied into memory by the proxy (which would happen before the route's 1.4 MB check).
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|icon.png|robots.txt|api/health|api/day/).*)",
+  ],
 };

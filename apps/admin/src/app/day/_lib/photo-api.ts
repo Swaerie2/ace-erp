@@ -1,6 +1,7 @@
 // The phone's calls to the photo routes. Browser only. Shows only the server's own fixed words, or these.
 
 import type { PhotoPhaseValue } from "@ace/core/jobs-client";
+import { HANDOVER_ENDED } from "../words";
 import type { SendResult, Shrunk } from "./upload-queue";
 
 const NO_SIGNAL = "The photo could not be sent. Check the signal.";
@@ -47,6 +48,8 @@ export async function sendPhoto(
     return { kind: "transient", error: NO_SIGNAL };
   }
   if (response.ok) return { kind: "stored" };
+  // Nobody is signed in any more: on a handed-over phone, the hand-over has ended.
+  if (response.status === 401) return { kind: "ended", error: HANDOVER_ENDED };
   const error = await errorWords(response, NOT_SAVED);
   if (response.status === 410) return { kind: "removed", error };
   if (response.status === 409) return { kind: "retake", error };

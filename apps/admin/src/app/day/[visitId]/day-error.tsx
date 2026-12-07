@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { dayLinkClass } from "../_lib/ui";
+import { GuardedLink } from "../day-queues";
 import { MANAGER_SIGN_IN } from "../words";
 
 /** A refusal from a day action, with the manager sign-in link when the hand-over has ended. */
@@ -25,9 +25,9 @@ export function DayError({
         </ul>
       ) : null}
       {state.ended ? (
-        <Link href="/login" className={dayLinkClass}>
+        <GuardedLink href="/login" className={dayLinkClass} leavesDay>
           {MANAGER_SIGN_IN}
-        </Link>
+        </GuardedLink>
       ) : null}
     </div>
   );

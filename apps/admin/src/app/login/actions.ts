@@ -153,8 +153,7 @@ export async function confirmEnrolment(
  * ended and its cookie removed. Only for owner and manager (who may end hand-overs). Never throws.
  */
 async function leaveFieldMode(staff: StaffSession): Promise<void> {
-  if (!MANAGEMENT.includes(staff.role)) return;
-  await endHandOverOnThisPhone(await toActor(staff));
+  await endHandOverOnThisPhone(await toActor(staff), MANAGEMENT.includes(staff.role));
 }
 
 export async function signOut() {

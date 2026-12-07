@@ -126,6 +126,24 @@ describe("UploadQueue", () => {
     expect(h.sends[1]?.id).toBe(second);
   });
 
+  it("stops with the sign-in words, no Retry, when the hand-over has ended", async () => {
+    const h = harness([
+      { kind: "ended", error: "The hand-over has ended. A manager needs to sign in." },
+    ]);
+    const id = h.queue.add(file(), { phase: "BEFORE", unitId: null });
+    await flush();
+    expect(h.queue.getSnapshot()[0]).toMatchObject({
+      status: "failed",
+      canRetry: false,
+      ended: true,
+      error: "The hand-over has ended. A manager needs to sign in.",
+    });
+    h.queue.retry(id);
+    await h.runTimers();
+    expect(h.sends).toHaveLength(1);
+    expect(h.queue.waitingCount()).toBe(1);
+  });
+
   it("does not retry a refusal on its own, but allows Retry", async () => {
     const h = harness([{ kind: "refused", error: "A unit can have at most 4 photos." }]);
     h.queue.add(file(), { phase: "BEFORE", unitId: "unit-1" });

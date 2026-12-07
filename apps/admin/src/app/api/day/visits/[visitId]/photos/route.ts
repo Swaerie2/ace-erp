@@ -58,7 +58,10 @@ export async function POST(request: Request, { params }: Params) {
     return errorJson(UPLOAD_WORDS.unreadable, 400);
   }
   const parsed = uploadFieldsFrom(form);
-  if (!parsed.ok) return errorJson(FIELD_WORDS[parsed.problem], 400);
+  // A photo id that cannot be used is answered like core's "take it again" (409): a new photo, a new id.
+  if (!parsed.ok) {
+    return errorJson(FIELD_WORDS[parsed.problem], parsed.problem === "photoId" ? 409 : 400);
+  }
   const { fields } = parsed;
 
   try {
