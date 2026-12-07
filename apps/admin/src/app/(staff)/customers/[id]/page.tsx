@@ -25,6 +25,9 @@ import { OverviewTab } from "./overview-tab";
 import { PropertiesTab } from "./properties-tab";
 import { QuotesTab } from "./quotes-tab";
 
+/** Anonymising (an action on this page) may run for up to a minute on a customer with many jobs. */
+export const maxDuration = 90;
+
 type Param = string | string[] | undefined;
 type Search = {
   tab?: Param;

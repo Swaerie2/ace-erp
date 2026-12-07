@@ -73,7 +73,14 @@ export function PropertiesTab({
                 ) : null}
               </div>
               {locked ? null : (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href={`/jobs/properties/${p.id}`}
+                    className={secondaryButtonClass}
+                    aria-label={`Rounds and units of ${p.label}`}
+                  >
+                    Rounds and units
+                  </Link>
                   <Link
                     href={`/customers/${customer.id}?tab=properties&edit=${p.id}`}
                     className={secondaryButtonClass}

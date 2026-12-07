@@ -33,6 +33,14 @@ export default async function StaffLayout({ children }: { children: React.ReactN
               Customers
             </Link>
             {MANAGEMENT.includes(staff.role) ? (
+              <Link href="/jobs" className="text-charcoal/80 hover:text-forest">
+                Jobs
+              </Link>
+            ) : null}
+            <Link href="/day" className="text-charcoal/80 hover:text-forest">
+              My day
+            </Link>
+            {MANAGEMENT.includes(staff.role) ? (
               <Link href="/quotes" className="text-charcoal/80 hover:text-forest">
                 Quotes
               </Link>

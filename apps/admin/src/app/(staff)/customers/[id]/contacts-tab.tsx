@@ -46,6 +46,7 @@ function toRow(c: Contact): ContactRow {
     phone: c.phone,
     receivesQuotes: c.receivesQuotes,
     receivesInvoices: c.receivesInvoices,
+    receivesJobReports: c.receivesJobReports,
     whatsappOk: c.whatsappOk,
   };
 }
@@ -158,6 +159,7 @@ export function ContactsTab({
                 {[
                   c.receivesQuotes && "quotes",
                   c.receivesInvoices && "invoices",
+                  c.receivesJobReports && "job reports",
                   c.whatsappOk && "WhatsApp OK",
                 ]
                   .filter(Boolean)

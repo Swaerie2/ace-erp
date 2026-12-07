@@ -27,6 +27,7 @@ export {
 } from "./field-sessions";
 export * from "./jpeg";
 export * from "./labels";
+export * from "./office";
 // mintReportLink (no access check; its token must never leave the caller) and hashReportLinkToken are
 // deliberately not exported.
 export {

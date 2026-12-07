@@ -76,6 +76,7 @@ export async function quickAddQuoteAction(
     phone: values.phone,
     receivesQuotes: "on",
     receivesInvoices: "on",
+    receivesJobReports: "on",
   });
   const property = propertySchema.safeParse({
     label: "Main property",

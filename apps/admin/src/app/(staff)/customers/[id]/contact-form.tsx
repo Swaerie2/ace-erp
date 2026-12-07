@@ -17,17 +17,19 @@ export type ContactRow = {
   phone: string | null;
   receivesQuotes: boolean;
   receivesInvoices: boolean;
+  receivesJobReports: boolean;
   whatsappOk: boolean;
 };
 
 function toValues(c?: ContactRow): Record<string, string> {
-  if (!c) return { receivesQuotes: "on", receivesInvoices: "on" };
+  if (!c) return { receivesQuotes: "on", receivesInvoices: "on", receivesJobReports: "on" };
   const v: Record<string, string> = { name: c.name };
   if (c.role) v.role = c.role;
   if (c.email) v.email = c.email;
   if (c.phone) v.phone = c.phone;
   if (c.receivesQuotes) v.receivesQuotes = "on";
   if (c.receivesInvoices) v.receivesInvoices = "on";
+  if (c.receivesJobReports) v.receivesJobReports = "on";
   if (c.whatsappOk) v.whatsappOk = "on";
   return v;
 }
