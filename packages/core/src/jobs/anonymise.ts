@@ -37,7 +37,8 @@ export type JobAnonymiseStore = Pick<
  *
  * - Rounds end (an ended one keeps its date); their names and lines become "Anonymised work".
  * - Future visits nobody has started are deleted.
- * - On every other visit: the photo rows are deleted and their files queued for deletion (never deleted
+ * - On every other visit: a visit whose photos or signatures go is marked as having had its media removed
+ *   (an earlier mark keeps its date); the photo rows are deleted and their files queued for deletion (never deleted
  *   here), and the sign-offs (typed names and signatures), corrections, unit notes and private report links
  *   are deleted; the note and the staff's not-done note are cleared; each line of work becomes
  *   "Anonymised work" and its undone reason is cleared. Dates, times, statuses and ticks stay.
@@ -83,14 +84,28 @@ export async function scrubJobsForAnonymise(
   });
 
   const ofVisits = { visit: ofProperties };
-  await store.reportLink.deleteMany({ where: ofVisits });
-  await store.visitCorrection.deleteMany({ where: ofVisits });
-  await store.visitSignOff.deleteMany({ where: ofVisits });
-  await store.visitUnitNote.deleteMany({ where: ofVisits });
+  // The visits whose photos or signatures are about to go say so ("Photos have been removed."), unless they
+  // already did.
   const photos = await store.visitPhoto.findMany({
     where: ofVisits,
     select: { id: true, visitId: true },
   });
+  const withStrokes = await store.visitSignOff.findMany({
+    where: { ...ofVisits, strokes: { not: Prisma.DbNull } },
+    select: { visitId: true },
+  });
+  const withMedia = [...new Set([...photos, ...withStrokes].map((r) => r.visitId))];
+  if (withMedia.length > 0) {
+    await store.visit.updateMany({
+      where: { id: { in: withMedia }, mediaRemovedAt: null },
+      data: { mediaRemovedAt: now },
+    });
+  }
+
+  await store.reportLink.deleteMany({ where: ofVisits });
+  await store.visitCorrection.deleteMany({ where: ofVisits });
+  await store.visitSignOff.deleteMany({ where: ofVisits });
+  await store.visitUnitNote.deleteMany({ where: ofVisits });
   if (photos.length > 0) {
     await store.visitPhoto.deleteMany({ where: { id: { in: photos.map((p) => p.id) } } });
     await queuePhotoFiles(

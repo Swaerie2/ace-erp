@@ -174,12 +174,18 @@ export async function lockVisits(store: Pick<Db, "visit">, ids: readonly string[
  * `lockProperties`; they come last in the lock order). An upload that takes a key back from the deletion
  * queue and the step that deletes queued files both take it, so a file is never deleted after an upload
  * has claimed its key again.
+ *
+ * One statement for all the keys: the sorted array is read in its own order (a function scan of `unnest`,
+ * with no sort or join that could reorder it), so the locks are taken one after another in key order, as
+ * separate calls would.
  */
 export async function lockPhotoKeys(
   store: Pick<Db, "$executeRaw">,
   keys: readonly string[],
 ): Promise<void> {
-  for (const key of [...new Set(keys)].sort()) {
-    await store.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${key}, 7))`;
-  }
+  const sorted = [...new Set(keys)].sort();
+  if (sorted.length === 0) return;
+  await store.$executeRaw`
+    select count(pg_advisory_xact_lock(hashtextextended(k, 7)))
+      from unnest(${sorted}::text[]) as k`;
 }

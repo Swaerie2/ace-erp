@@ -79,7 +79,10 @@ function fakeStore(
       deleteMany: record("visitPhoto.deleteMany"),
     },
     visitUnitNote: { deleteMany: record("visitUnitNote.deleteMany") },
-    visitSignOff: { deleteMany: record("visitSignOff.deleteMany") },
+    visitSignOff: {
+      findMany: async () => [{ visitId: VISIT }],
+      deleteMany: record("visitSignOff.deleteMany"),
+    },
     visitCorrection: { deleteMany: record("visitCorrection.deleteMany") },
     reportLink: { deleteMany: record("reportLink.deleteMany") },
     storageDeletion: { createMany: record("storageDeletion.createMany") },
@@ -233,13 +236,19 @@ describe("anonymiseCustomer write order", () => {
     const raw = (fragment: string) => ops.findIndex((op) => op.includes(fragment));
     const propertyLock = raw("hashtextextended(?, 6)");
     const visitLock = raw("for update");
-    const keyLock = raw("hashtextextended(?, 7)");
+    const keyLock = raw("hashtextextended(k, 7)");
     expect(propertyLock).toBeGreaterThan(lockIndex);
     expect(propertyLock).toBeLessThan(ops.indexOf("round.updateMany"));
     expect(ops.lastIndexOf("round.updateMany")).toBeLessThan(visitLock);
     expect(visitLock).toBeLessThan(ops.indexOf("visit.deleteMany"));
     expect(ops.indexOf("visitPhoto.deleteMany")).toBeLessThan(keyLock);
     expect(keyLock).toBeLessThan(ops.indexOf("storageDeletion.createMany"));
+    // The visits whose photos or signatures go are marked, unless they were already, before they go.
+    const marked = calls.find(
+      (c) => c.op === "visit.updateMany" && c.data && "mediaRemovedAt" in c.data,
+    );
+    expect(marked?.where).toEqual({ id: { in: [VISIT] }, mediaRemovedAt: null });
+    expect(ops.indexOf("visit.updateMany")).toBeLessThan(ops.indexOf("visitSignOff.deleteMany"));
     // Photo files are queued, both sizes, never deleted here.
     expect(calls.find((c) => c.op === "storageDeletion.createMany")).toBeDefined();
     // Only unstarted future visits are deleted.

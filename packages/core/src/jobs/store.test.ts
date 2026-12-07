@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Db } from "../db";
 import * as barrel from "./index";
-import { JOB_MESSAGES, lockProperties, logJobEvent } from "./store";
+import { JOB_MESSAGES, lockPhotoKeys, lockProperties, logJobEvent } from "./store";
 
 const A = "aaaaaaaa-1111-4111-8111-111111111111";
 const B = "bbbbbbbb-2222-4222-8222-222222222222";
@@ -19,6 +19,37 @@ describe("lockProperties", () => {
     await lockProperties(store, [B.toUpperCase(), A, B]);
     expect(calls.map((c) => c.values)).toEqual([[A], [B]]);
     expect(calls[0]?.sql).toBe("select pg_advisory_xact_lock(hashtextextended(?, 6))");
+  });
+});
+
+describe("lockPhotoKeys", () => {
+  const recording = () => {
+    const calls: { sql: string; values: unknown[] }[] = [];
+    const store = {
+      $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        calls.push({ sql: strings.join("?").replace(/\s+/g, " ").trim(), values });
+        return 1;
+      },
+    } as unknown as Pick<Db, "$executeRaw">;
+    return { calls, store };
+  };
+
+  it("takes every key's lock in one statement, in sorted order, each key once", async () => {
+    const { calls, store } = recording();
+    const keys = Array.from(
+      { length: 600 },
+      (_, i) => `visits/v/${String(599 - i).padStart(3, "0")}`,
+    );
+    await lockPhotoKeys(store, [...keys, keys[0]!]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.sql).toContain("pg_advisory_xact_lock(hashtextextended(k, 7))");
+    expect(calls[0]?.values).toEqual([[...keys].sort()]);
+  });
+
+  it("asks nothing for no keys", async () => {
+    const { calls, store } = recording();
+    await lockPhotoKeys(store, []);
+    expect(calls).toEqual([]);
   });
 });
 

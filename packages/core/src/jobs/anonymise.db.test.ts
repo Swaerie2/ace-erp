@@ -9,6 +9,7 @@ import { ANONYMISED_WORK, scrubJobsForAnonymise } from "./anonymise";
 import type { PhotoPhaseValue } from "./labels";
 import { createReportLink } from "./links";
 import { photoKeys } from "./storage";
+import { lockPhotoKeys } from "./store";
 import { makeJobProperty, makeTeam, makeVisit, manager, owner, tag } from "./test-helpers";
 
 // Made-up data only, inside a transaction that is always rolled back.
@@ -264,8 +265,36 @@ describe.skipIf(!dbTestsEnabled)("anonymise and export with jobs", () => {
       const other = await makeJobHistory(tx);
       const mine = [...Object.values(h.s), sha(h.token)];
       expect(await missingFrom(tx, mine)).toEqual([]);
+      // More past jobs: one with no photos or signatures, one with a signature only, and one whose media was
+      // already marked removed (it keeps that date).
+      const past = (date: string) =>
+        makeVisit(tx, { propertyId: h.propertyId, teamId: h.team, date, status: "COMPLETED" });
+      const plain = await past("2026-03-20");
+      const signedOnly = await past("2026-03-23");
+      await tx.visitSignOff.create({
+        data: { visitId: signedOnly, kind: "TEAM", name: "ZZ E2E Signer", strokes: SIGNATURE },
+      });
+      const marked = await past("2026-03-26");
+      const markedAt = new Date("2026-04-01T00:00:00Z");
+      await addPhoto(tx, marked, "BEFORE", null);
+      await tx.visit.update({
+        where: { id: marked },
+        data: { mediaRemovedAt: markedAt },
+        select: { id: true },
+      });
+
       const before = Date.now();
       await anonymiseCustomer(tx, owner, h.customerId, formatCustomerNumber(h.number));
+
+      // The visits whose photos or signatures went say so; one with none stays as it was.
+      const removedAt = async (id: string) =>
+        (await tx.visit.findUniqueOrThrow({ where: { id }, select: { mediaRemovedAt: true } }))
+          .mediaRemovedAt;
+      for (const id of [h.visits.done, h.visits.missed, signedOnly]) {
+        expect((await removedAt(id))?.getTime(), id).toBeGreaterThanOrEqual(before);
+      }
+      expect(await removedAt(plain)).toBeNull();
+      expect(await removedAt(marked)).toEqual(markedAt);
 
       expect(await heldIn(tx, mine)).toEqual([]);
       // Another customer's job records are untouched.
@@ -288,7 +317,13 @@ describe.skipIf(!dbTestsEnabled)("anonymise and export with jobs", () => {
         orderBy: { date: "asc" },
         include: { items: { orderBy: { sortOrder: "asc" } } },
       });
-      expect(visits.map((v) => v.id)).toEqual([h.visits.done, h.visits.missed]);
+      expect(visits.map((v) => v.id)).toEqual([
+        h.visits.done,
+        h.visits.missed,
+        plain,
+        signedOnly,
+        marked,
+      ]);
       expect(visits[0]).toMatchObject({
         status: "COMPLETED",
         date: fromDateString("2026-03-02"),
@@ -311,7 +346,7 @@ describe.skipIf(!dbTestsEnabled)("anonymise and export with jobs", () => {
       ).toBe(1);
 
       // Photos, signatures, typed names, unit notes, corrections and links are deleted.
-      const ids = [h.visits.done, h.visits.missed];
+      const ids = [h.visits.done, h.visits.missed, signedOnly, marked];
       expect(await tx.visitPhoto.count({ where: { visitId: { in: ids } } })).toBe(0);
       expect(await tx.visitSignOff.count({ where: { visitId: { in: ids } } })).toBe(0);
       expect(await tx.visitUnitNote.count({ where: { visitId: { in: ids } } })).toBe(0);
@@ -334,6 +369,86 @@ describe.skipIf(!dbTestsEnabled)("anonymise and export with jobs", () => {
       expect(units.find((u) => u.id === h.units[1])?.archivedAt).toEqual(
         new Date("2098-01-01T00:00:00Z"),
       );
+    });
+  });
+
+  it("anonymises a customer with 300 photos in about the time of one with none", async () => {
+    await withRollback(async (tx) => {
+      /** A customer with 30 completed visits and `perVisit` stored photos on each, written directly. */
+      const customerWithPhotos = async (perVisit: number) => {
+        const team = await makeTeam(tx);
+        const { customerId, propertyId } = await makeJobProperty(tx);
+        const visitIds: string[] = [];
+        for (let day = 1; day <= 30; day += 1) {
+          visitIds.push(
+            await makeVisit(tx, {
+              propertyId,
+              teamId: team,
+              date: `2026-01-${String(day).padStart(2, "0")}`,
+              status: "COMPLETED",
+            }),
+          );
+        }
+        const photos = visitIds.flatMap((visitId) =>
+          Array.from({ length: perVisit }, (_, i) => ({
+            id: randomUUID(),
+            visitId,
+            phase: i % 2 === 0 ? ("BEFORE" as const) : ("AFTER" as const),
+            state: "STORED" as const,
+            byteSize: 200_000,
+            thumbSize: 20_000,
+            width: 1600,
+            height: 1200,
+          })),
+        );
+        if (photos.length > 0) await tx.visitPhoto.createMany({ data: photos });
+        const { number } = await tx.customer.findUniqueOrThrow({
+          where: { id: customerId },
+          select: { number: true },
+        });
+        return { customerId, number, visitIds, photos };
+      };
+      const timed = async (c: { customerId: string; number: number }) => {
+        const started = Date.now();
+        await anonymiseCustomer(tx, owner, c.customerId, formatCustomerNumber(c.number));
+        return Date.now() - started;
+      };
+
+      // One round trip to this database, on average (the test database may be far away; in production it
+      // is a few milliseconds).
+      const tripStart = Date.now();
+      for (let i = 0; i < 10; i += 1) await tx.$executeRaw`select 1`;
+      const trip = (Date.now() - tripStart) / 10;
+
+      const none = await timed(await customerWithPhotos(0));
+      const many = await customerWithPhotos(10);
+      expect(many.photos).toHaveLength(300);
+      const withPhotos = await timed(many);
+      // The photos add a handful of statements, not one per file: one lock per key (600 keys) would add
+      // 600 round trips. And the whole anonymise is a fixed number of round trips (about 50), well inside
+      // the 15 second default when a round trip takes a few milliseconds.
+      expect(withPhotos - none).toBeLessThan(40 * trip + 1_000);
+      expect(withPhotos).toBeLessThan(120 * trip + 2_000);
+
+      expect(await tx.visitPhoto.count({ where: { visitId: { in: many.visitIds } } })).toBe(0);
+      const keys = many.photos.flatMap((p) => Object.values(photoKeys(p.visitId, p.id)));
+      expect(await tx.storageDeletion.count({ where: { objectKey: { in: keys } } })).toBe(600);
+      expect(
+        await tx.visit.count({
+          where: { id: { in: many.visitIds }, mediaRemovedAt: { not: null } },
+        }),
+      ).toBe(30);
+    });
+  });
+
+  it("holds one advisory lock per photo key after one batched call", async () => {
+    await withRollback(async (tx) => {
+      const keys = Array.from({ length: 50 }, () => `visits/${randomUUID()}/${randomUUID()}.jpg`);
+      await lockPhotoKeys(tx, [...keys, ...keys.slice(0, 5)]);
+      const rows = await tx.$queryRaw<{ n: number }[]>`
+        select count(*)::int as n from pg_locks
+         where locktype = 'advisory' and pid = pg_backend_pid() and granted`;
+      expect(rows[0]?.n).toBe(50);
     });
   });
 
