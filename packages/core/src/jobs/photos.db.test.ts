@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { DomainError, type Actor } from "../customers/access";
+import { getDb } from "../db";
 import type { Prisma } from "../generated/prisma/client";
 import type { TxRunner } from "../portal/access";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import type { JobActor } from "./access";
+import { runCleanupNow } from "./cleanup";
 import { resolveFieldSession, startFieldSession } from "./field-sessions";
 import type { PhotoPhaseValue, VisitStatusValue } from "./labels";
 import { PHOTO_MAX_BYTES, THUMB_MAX_BYTES } from "./photo-rules";
@@ -83,6 +85,16 @@ function jpeg(
 
 const has = (haystack: Uint8Array, needle: string): boolean =>
   Buffer.from(haystack).includes(Buffer.from(needle, "latin1"));
+
+/**
+ * Asks for a storage key's lock on a second connection, in a statement of its own, so a lock it gets is
+ * dropped again at once.
+ */
+async function keyFreeElsewhere(key: string) {
+  const rows = await getDb().$queryRaw<{ free: boolean }[]>`
+    select pg_try_advisory_xact_lock(hashtextextended(${key}, 7)) as free`;
+  return rows[0]?.free;
+}
 
 // --- set-up -------------------------------------------------------------------------------------
 
@@ -425,6 +437,53 @@ describe.skipIf(!dbTestsEnabled)("uploading a photo", () => {
 });
 
 describe.skipIf(!dbTestsEnabled)("an upload tried again", () => {
+  it("counts a resumed upload as new, so the clean-up of stale uploads leaves it alone", async () => {
+    await withRollback(async (tx) => {
+      await tx.jobSettings.deleteMany({});
+      const s = await setUp(tx);
+      const id = await storedPhoto(tx, s.storage, s.visit, { uploading: true });
+      await tx.visitPhoto.update({
+        where: { id },
+        data: { createdAt: new Date(NOW.getTime() - 3 * 86_400_000) },
+      });
+      s.storage.files.clear();
+      let cleaned = false;
+      s.storage.hooks.put = async () => {
+        if (cleaned) return;
+        cleaned = true;
+        // The office's clean-up runs between the two transactions of the upload.
+        await runCleanupNow({ runTx: runIn(tx), storage: memoryPhotoStorage() }, owner, NOW);
+      };
+      expect(
+        await uploadVisitPhoto(s.deps, managerJob, s.visit, upload({ photoId: id }), NOW),
+      ).toBe("stored");
+      const row = await tx.visitPhoto.findUniqueOrThrow({ where: { id } });
+      expect(row.state).toBe("STORED");
+      expect(row.createdAt).toEqual(NOW);
+    });
+  });
+
+  it("a failed try leaves the row alone once a later try has taken it over", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const input = upload();
+      const later = new Date(NOW.getTime() + 5000);
+      s.storage.hooks.put = async () => {
+        // Another try of the same photo resumes the row (a later stamp), then this try's storing fails.
+        await tx.visitPhoto.update({ where: { id: input.photoId }, data: { createdAt: later } });
+        throw new Error("ZZ E2E made-up storage failure");
+      };
+      await expectMessage(
+        uploadVisitPhoto(s.deps, managerJob, s.visit, input, NOW),
+        PHOTO_MESSAGES.notSaved,
+      );
+      const row = await tx.visitPhoto.findUnique({ where: { id: input.photoId } });
+      expect(row?.state).toBe("UPLOADING");
+      expect(row?.createdAt).toEqual(later);
+      expect(await queuedKeys(tx, Object.values(photoKeys(s.visit, input.photoId)))).toEqual([]);
+    });
+  });
+
   it("finishes a photo that was left uploading, in the same row", async () => {
     await withRollback(async (tx) => {
       const s = await setUp(tx);
@@ -575,6 +634,9 @@ describe.skipIf(!dbTestsEnabled)("removing a photo", () => {
       expect(await photoRow(tx, id)).toBeNull();
       const keys = photoKeys(s.visit, id);
       expect(await queuedKeys(tx, [keys.full, keys.small])).toHaveLength(2);
+      // Queuing takes the keys' locks, so a deletion step working on them is waited for.
+      expect(await keyFreeElsewhere(keys.full)).toBe(false);
+      expect(await keyFreeElsewhere(keys.small)).toBe(false);
       const text = await auditText(tx, since);
       expect(text).toContain("visit.photo_removed");
       expect(text).not.toContain(MEMBER_NAME);

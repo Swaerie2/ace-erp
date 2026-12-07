@@ -56,12 +56,17 @@ const isUuid = (value: unknown): value is string =>
 
 const notFound = () => new DomainError(JOB_MESSAGES.jobNotFound);
 
-/** Queues photo files to be deleted from storage (see cleanup.ts). No access check: not in the barrel. */
+/**
+ * Queues photo files to be deleted from storage (see cleanup.ts). It takes the keys' locks first, so it
+ * waits for a deletion step that is removing the same keys and then queues them again (otherwise a file
+ * stored meanwhile could be left with no row and no queue entry). No access check: not in the barrel.
+ */
 export async function queuePhotoFiles(
-  store: Pick<Db, "storageDeletion">,
+  store: Pick<Db, "storageDeletion" | "$executeRaw">,
   keys: readonly string[],
 ): Promise<void> {
   if (keys.length === 0) return;
+  await lockPhotoKeys(store, keys);
   await store.storageDeletion.createMany({
     data: keys.map((objectKey) => ({ objectKey })),
     skipDuplicates: true,
@@ -86,6 +91,8 @@ type Claimed = {
   full: Uint8Array;
   small: Uint8Array;
   keys: { full: string; small: string };
+  /** The row's `createdAt` as this try wrote it, so this try removes only a row it wrote. */
+  stamp: Date;
 };
 
 /** Statuses a job may be in to take a photo of this phase. */
@@ -175,25 +182,54 @@ async function claimUpload(
     width: full.width,
     height: full.height,
   };
+  // Every try stamps the row with its own time, later than any earlier try's: the stale-upload clean-up
+  // then sees a resumed upload as new, and a failed try removes the row only if no later try took it over.
+  const prior =
+    found === "resume"
+      ? await tx.visitPhoto.findUnique({ where: { id }, select: { createdAt: true } })
+      : null;
+  const stamp = new Date(Math.max(now.getTime(), (prior?.createdAt.getTime() ?? 0) + 1));
   const { count } =
     found === "resume"
       ? await tx.visitPhoto.updateMany({
           where: { id, visitId: visit.id, state: "UPLOADING" },
-          data: sizes,
+          data: { ...sizes, createdAt: stamp },
         })
       : // A conflict means the id was just used for another job: refused below, not an aborted transaction.
         await tx.visitPhoto.createMany({
-          data: [{ id, visitId: visit.id, unitId, phase, state: "UPLOADING", ...sizes }],
+          data: [
+            {
+              id,
+              visitId: visit.id,
+              unitId,
+              phase,
+              state: "UPLOADING",
+              ...sizes,
+              createdAt: stamp,
+            },
+          ],
           skipDuplicates: true,
         });
   if (count !== 1) throw new DomainError(PHOTO_MESSAGES.retake);
-  return { id, visitId: visit.id, phase, unitId, full: full.bytes, small: small.bytes, keys };
+  return {
+    id,
+    visitId: visit.id,
+    phase,
+    unitId,
+    full: full.bytes,
+    small: small.bytes,
+    keys,
+    stamp,
+  };
 }
 
-/** After a storage failure: the row goes and both files are queued, unless another try already stored it. */
+/**
+ * After a storage failure: the row this try wrote goes and both files are queued, unless another try has
+ * taken the row over since (a later stamp) or already stored it. Then the files are that try's.
+ */
 async function abandonUpload(tx: PhotoStore, photo: Claimed): Promise<void> {
   await tx.visitPhoto.deleteMany({
-    where: { id: photo.id, visitId: photo.visitId, state: "UPLOADING" },
+    where: { id: photo.id, visitId: photo.visitId, state: "UPLOADING", createdAt: photo.stamp },
   });
   const left = await tx.visitPhoto.findUnique({
     where: { id: photo.id },

@@ -81,7 +81,8 @@ export function supabasePhotoStorage(): PhotoStorage {
         const { error } = await bucket().upload(key, bytes, {
           contentType,
           upsert: true,
-          cacheControl: "no-store",
+          // Becomes "max-age=0": never kept in a cache. The routes set their own private, no-store header.
+          cacheControl: "0",
         });
         ok = !error;
       } catch {
