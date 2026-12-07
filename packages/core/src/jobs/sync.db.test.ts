@@ -5,7 +5,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { replaceAgreement } from "../invoices/test-helpers";
 import { fromDateString, toDateString } from "../quotes/reference";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
-import { syncVisits } from "./sync";
+import { removeRoundsFromVisits, syncVisits } from "./sync";
 import {
   makeJobProperty,
   makeMonthlyAgreement,
@@ -92,6 +92,34 @@ const addPhoto = (tx: Tx, visitId: string) =>
       height: 10,
     },
   });
+
+/**
+ * The transaction, except that `before` runs just before the refresh's third look at the rounds, which is
+ * the one made after its locks. It stands in for another person whose change commits at that moment.
+ */
+function changingBeforeThirdRead(tx: Tx, before: () => Promise<unknown>): Tx {
+  let reads = 0;
+  const rounds = new Proxy(tx.round, {
+    get(target, name) {
+      const value: unknown = Reflect.get(target, name);
+      if (name !== "findMany" || typeof value !== "function") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return async (args: unknown) => {
+        reads += 1;
+        if (reads === 3) await before();
+        return (value as (a: unknown) => Promise<unknown>).call(target, args);
+      };
+    },
+  });
+  return new Proxy(tx, {
+    get(target, name) {
+      if (name === "round") return rounds;
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
 
 /** Asks for a property's job lock on a second connection, in a statement of its own. */
 async function freeElsewhere(propertyId: string) {
@@ -266,13 +294,15 @@ describe.skipIf(!dbTestsEnabled)("the visit refresh", () => {
         source: "ROUND",
         status: "SKIPPED",
       });
+      const photographed = await makeVisit(tx, { ...base, date: "2099-07-06", source: "ROUND" });
+      await addPhoto(tx, photographed);
       await makeRound(tx, { propertyId: s.propertyId, teamId: s.teamId });
 
       await sync(tx, [s.propertyId]);
 
       const visits = await visitsOf(tx, s.propertyId);
-      expect(visits).toHaveLength(7);
-      for (const id of [extra, moved, skipped]) {
+      expect(visits).toHaveLength(8);
+      for (const id of [extra, moved, skipped, photographed]) {
         expect(visits.find((v) => v.id === id)?.work).toEqual(["ZZ Other"]);
       }
     });
@@ -534,6 +564,55 @@ describe.skipIf(!dbTestsEnabled)("the visit refresh", () => {
       await replaceAgreement(tx, other.quoteId, replacement.quoteId);
       await sync(tx, [other.propertyId]);
       expect(await datesOf(tx, other.propertyId)).toEqual(["2099-06-29", "2099-07-06"]);
+    });
+  });
+
+  it("leaves visits it did not lock to the next refresh", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      await makeRound(tx, { propertyId: s.propertyId, teamId: s.teamId });
+      await sync(tx, [s.propertyId]);
+      const before = await visitsOf(tx, s.propertyId);
+      // A new Tuesday round gives the refresh something to do, so it locks, but none of the Monday visits.
+      await makeRound(tx, { propertyId: s.propertyId, teamId: s.teamId, startDate: "2099-01-06" });
+
+      // The customer is paused after the locks were taken: nothing unlocked is touched, nothing is added.
+      const paused = changingBeforeThirdRead(tx, () =>
+        setCustomer(tx, s.customerId, { status: "PAUSED" }),
+      );
+      await syncVisits(paused, { propertyIds: [s.propertyId], now: NOW });
+      expect(await visitsOf(tx, s.propertyId)).toEqual(
+        before.map((visit) => ({ ...visit, updatedAt: expect.any(Date) })),
+      );
+
+      await sync(tx, [s.propertyId]);
+      expect(await datesOf(tx, s.propertyId)).toEqual([]);
+    });
+  });
+
+  it("never takes a round off a visit that has started, even when asked to", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const roundId = await makeRound(tx, { propertyId: s.propertyId, teamId: s.teamId });
+      await sync(tx, [s.propertyId]);
+      const [started, photographed, untouched] = await visitsOf(tx, s.propertyId);
+      await setVisit(tx, started!.id, { status: "IN_PROGRESS", arrivedAt: NOW });
+      await addPhoto(tx, photographed!.id);
+
+      const changed = await removeRoundsFromVisits(
+        tx,
+        [started!, photographed!, untouched!].map((v) => ({ visitId: v.id, roundId })),
+        "2099-06-15",
+      );
+
+      expect(changed).toBe(1);
+      const after = await visitsOf(tx, s.propertyId);
+      expect(after.map((v) => v.id)).toEqual([started!.id, photographed!.id, after[2]!.id]);
+      expect(after.slice(0, 2).map((v) => [v.roundIds, v.work])).toEqual([
+        [[roundId], ["ZZ E2E work"]],
+        [[roundId], ["ZZ E2E work"]],
+      ]);
+      expect(after.map((v) => v.date)).not.toContain(untouched!.date);
     });
   });
 

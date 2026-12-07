@@ -316,20 +316,22 @@ async function rebuildVisits(
     where: { propertyId: round.propertyId, ...unstartedFrom(today) },
     select: { id: true },
   });
-  await lockVisits(
-    store,
-    open.map((v) => v.id),
-  );
-  const links = await store.visitRound.findMany({
-    where: { roundId: round.id, visit: unstartedFrom(today) },
-    select: { visitId: true, visit: { select: { status: true, adjusted: true } } },
-  });
+  const locked = new Set(open.map((v) => v.id));
+  await lockVisits(store, [...locked]);
+  // Read again under the locks, and only for the visits locked.
+  const links = (
+    await store.visitRound.findMany({
+      where: { roundId: round.id, visit: unstartedFrom(today) },
+      select: { visitId: true, visit: { select: { status: true, adjusted: true } } },
+    })
+  ).filter((link) => locked.has(link.visitId));
   // A visit moved by hand, or skipped, is kept (decision 4 of the plan).
   const byHand = (link: (typeof links)[number]) =>
     link.visit.adjusted || link.visit.status === "SKIPPED";
   await removeRoundsFromVisits(
     store,
     links.filter((l) => !byHand(l)).map((l) => ({ visitId: l.visitId, roundId: round.id })),
+    today,
   );
   const kept = [...new Set(links.filter(byHand).map((l) => l.visitId))];
   if (itemsChanged && kept.length > 0) {
@@ -368,13 +370,13 @@ export async function updateRound(
 ): Promise<{ id: string }> {
   assertRole(actor, MANAGEMENT);
   const today = todaySA(now);
-  const stored = toDateString((await findRound(store, roundId)).startDate);
-  const data = checkedEdit(input, today, stored);
   const check = async () => {
     const round = await findRound(store, roundId);
     if (round.endedAt) throw new DomainError(JOB_MESSAGES.roundEnded);
     await findEditableCustomer(store, round.property.customerId);
     if (round.property.archivedAt) throw new DomainError(JOB_MESSAGES.propertyArchived);
+    // The start date it has is read here, so the check made under the locks uses the locked value.
+    const data = checkedEdit(input, today, toDateString(round.startDate));
     await findOpenTeam(store, data.teamId);
     const changed = changedFields(
       {
@@ -387,12 +389,12 @@ export async function updateRound(
       },
       { ...data, items: data.items.join("\n") },
     );
-    return { round, changed };
+    return { round, changed, data };
   };
   const first = await check();
   if (first.changed.length === 0) return { id: first.round.id };
-  await lockForRounds(store, first.round.property, data.teamId);
-  const { round, changed } = await check();
+  await lockForRounds(store, first.round.property, first.data.teamId);
+  const { round, changed, data } = await check();
   if (changed.length === 0) return { id: round.id };
 
   const { items, ...fields } = data;
@@ -445,20 +447,19 @@ export async function endRound(
   });
   if (ended.count !== 1) return;
 
-  const unstarted = unstartedFrom(todaySA(now));
+  const today = todaySA(now);
   const linked = () =>
     store.visitRound.findMany({
-      where: { roundId: first.id, visit: unstarted },
+      where: { roundId: first.id, visit: unstartedFrom(today) },
       select: { visitId: true, roundId: true },
     });
-  await lockVisits(
-    store,
-    (await linked()).map((l) => l.visitId),
-  );
-  const links = await linked();
-  await removeRoundsFromVisits(store, links);
+  const locked = new Set((await linked()).map((l) => l.visitId));
+  await lockVisits(store, [...locked]);
+  // Read again under the locks, and only for the visits locked.
+  const links = (await linked()).filter((l) => locked.has(l.visitId));
+  const visits = await removeRoundsFromVisits(store, links, today);
   await logJobEvent(store, actor, "round.ended", "round", first.id, {
     propertyId: first.propertyId,
-    visits: new Set(links.map((l) => l.visitId)).size,
+    visits,
   });
 }

@@ -146,35 +146,49 @@ export const unstartedFrom = (today: string) =>
     photos: { none: {} },
   }) satisfies Prisma.VisitWhereInput;
 
-/** A round visit another round of the same property, team and date may join. */
-const JOINABLE = {
-  status: "PLANNED",
-  adjusted: false,
-  source: "ROUND",
-} satisfies Prisma.VisitWhereInput;
+/** A round visit another round of the same property, team and date may join: planned, unstarted, not moved. */
+const joinableFrom = (today: string) =>
+  ({
+    ...unstartedFrom(today),
+    status: "PLANNED",
+    adjusted: false,
+    source: "ROUND",
+  }) satisfies Prisma.VisitWhereInput;
 
 type Link = { visitId: string; roundId: string };
 
 /**
  * Takes rounds off visits: their links and their lines of work go, and a round visit left with no round at
- * all is deleted. The caller holds the locks on the visits and has read again that they are unstarted.
- * Needs a transaction.
+ * all is deleted. Only visits still unstarted from `today` on (read again here) are changed; others are left
+ * as they are. The caller holds the locks on the visits. Returns how many visits were changed. Needs a
+ * transaction.
  */
 export async function removeRoundsFromVisits(
   store: Pick<JobStore, "visitRound" | "visitItem" | "visit">,
   links: readonly Link[],
-): Promise<void> {
-  if (links.length === 0) return;
-  const pairs = links.map(({ visitId, roundId }) => ({ visitId, roundId }));
+  today: string,
+): Promise<number> {
+  if (links.length === 0) return 0;
+  const unstarted = await store.visit.findMany({
+    where: { id: { in: [...new Set(links.map((l) => l.visitId))] }, ...unstartedFrom(today) },
+    select: { id: true },
+  });
+  const safe = new Set(unstarted.map((v) => v.id));
+  const pairs = links
+    .filter((l) => safe.has(l.visitId))
+    .map(({ visitId, roundId }) => ({ visitId, roundId }));
+  if (pairs.length === 0) return 0;
   await store.visitRound.deleteMany({ where: { OR: pairs } });
   await store.visitItem.deleteMany({ where: { OR: pairs } });
   await store.visit.deleteMany({
     where: {
-      id: { in: [...new Set(links.map((l) => l.visitId))] },
+      id: { in: [...safe] },
       source: "ROUND",
       rounds: { none: {} },
+      ...unstartedFrom(today),
     },
   });
+  return safe.size;
 }
 
 /** Copies each round's work onto its visit, after the lines already there. Needs a transaction. */
@@ -220,8 +234,8 @@ type Plan = {
   cancels: { id: string; propertyId: string }[];
   /** Round dates in the window that have no visit yet. */
   additions: Addition[];
-  /** Visits an addition may join. */
-  targets: string[];
+  /** Visits an addition may join, oldest first, with the property, team and date they are for. */
+  targets: { id: string; slot: string }[];
 };
 
 const slotKey = (a: { propertyId: string; teamId: string; date: string }) =>
@@ -317,22 +331,47 @@ async function readPlan(
   const madeKeys = new Set(made.map((m) => `${m.roundId} ${toDateString(m.roundDate)}`));
   const additions = due.filter((d) => !madeKeys.has(`${d.roundId} ${d.date}`));
 
-  let targets: string[] = [];
+  let targets: Plan["targets"] = [];
   if (additions.length > 0) {
     const slots = new Set(additions.map(slotKey));
     const candidates = await store.visit.findMany({
       where: {
-        ...JOINABLE,
+        ...joinableFrom(today),
         propertyId: { in: [...new Set(additions.map((a) => a.propertyId))] },
         date: { in: [...new Set(additions.map((a) => fromDateString(a.date)))] },
       },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { id: true, propertyId: true, teamId: true, date: true },
     });
     targets = candidates
-      .filter((v) => slots.has(slotKey({ ...v, date: toDateString(v.date) })))
-      .map((v) => v.id);
+      .map((v) => ({ id: v.id, slot: slotKey({ ...v, date: toDateString(v.date) }) }))
+      .filter((v) => slots.has(v.slot));
   }
   return { removals, cancels, additions, targets };
+}
+
+/**
+ * The part of a plan read under the locks that touches only what was locked: visits locked by id, and
+ * teams locked for new visits. A date whose joinable visit was not locked is left out too, so it is never
+ * given a second visit. Whatever is left out is picked up by the next refresh.
+ */
+function withinLocks(
+  plan: Plan,
+  visitIds: ReadonlySet<string>,
+  teamIds: ReadonlySet<string>,
+): Plan {
+  const targets = plan.targets.filter((t) => visitIds.has(t.id));
+  const lockedSlots = new Set(targets.map((t) => t.slot));
+  const unlockedSlots = new Set(plan.targets.filter((t) => !visitIds.has(t.id)).map((t) => t.slot));
+  return {
+    removals: plan.removals.filter((r) => visitIds.has(r.visitId)),
+    cancels: plan.cancels.filter((c) => visitIds.has(c.id)),
+    additions: plan.additions.filter((a) => {
+      const slot = slotKey(a);
+      return teamIds.has(a.teamId) && (lockedSlots.has(slot) || !unlockedSlots.has(slot));
+    }),
+    targets,
+  };
 }
 
 const propertiesOf = (plan: Plan): string[] => [
@@ -343,22 +382,19 @@ const propertiesOf = (plan: Plan): string[] => [
   ]),
 ];
 
-/** Makes the visits the plan asks for: each joins a visit of the same property, team and date, or starts one. */
-async function addVisits(store: JobStore, additions: readonly Addition[]): Promise<void> {
+/**
+ * Makes the visits the plan asks for: each joins the oldest locked visit of the same property, team and date
+ * (`targets`), or starts one.
+ */
+async function addVisits(
+  store: JobStore,
+  additions: readonly Addition[],
+  targets: Plan["targets"],
+): Promise<void> {
   if (additions.length === 0) return;
-  const joinable = await store.visit.findMany({
-    where: {
-      ...JOINABLE,
-      propertyId: { in: [...new Set(additions.map((a) => a.propertyId))] },
-      date: { in: [...new Set(additions.map((a) => fromDateString(a.date)))] },
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, propertyId: true, teamId: true, date: true },
-  });
   const slots = new Map<string, string>();
-  for (const visit of joinable) {
-    const key = slotKey({ ...visit, date: toDateString(visit.date) });
-    if (!slots.has(key)) slots.set(key, visit.id);
+  for (const target of targets) {
+    if (!slots.has(target.slot)) slots.set(target.slot, target.id);
   }
   const visits: Prisma.VisitCreateManyInput[] = [];
   const links: Prisma.VisitRoundCreateManyInput[] = [];
@@ -409,21 +445,24 @@ export async function syncVisits(
   await lockProperties(store, properties);
   const held = await readPlan(store, properties, today);
   // Teams that are to be given visits, then the visits to be changed or joined.
-  await lockTeams(store, [...new Set(held.additions.map((a) => a.teamId))]);
-  await lockVisits(store, [
+  const teamIds = new Set(held.additions.map((a) => a.teamId));
+  const visitIds = new Set([
     ...held.removals.map((r) => r.visitId),
     ...held.cancels.map((c) => c.id),
-    ...held.targets,
+    ...held.targets.map((t) => t.id),
   ]);
+  await lockTeams(store, [...teamIds]);
+  await lockVisits(store, [...visitIds]);
 
-  // Read once more under every lock: only what is still true is done.
-  const plan = await readPlan(store, properties, today);
-  await removeRoundsFromVisits(store, plan.removals);
+  // Read once more under every lock (a customer, agreement or property may have changed meanwhile, as those
+  // do not take the property lock), and do only what is still true and was locked.
+  const plan = withinLocks(await readPlan(store, properties, today), visitIds, teamIds);
+  await removeRoundsFromVisits(store, plan.removals, today);
   if (plan.cancels.length > 0) {
     await store.visit.updateMany({
       where: { id: { in: plan.cancels.map((c) => c.id) }, ...unstartedFrom(today) },
       data: { status: "CANCELLED" },
     });
   }
-  await addVisits(store, plan.additions);
+  await addVisits(store, plan.additions, plan.targets);
 }
