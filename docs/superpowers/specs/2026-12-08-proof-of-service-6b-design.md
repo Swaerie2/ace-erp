@@ -1,6 +1,6 @@
 # Module 6b: proof of service in the client portal
 
-Status: Design approved by the owner in conversation (2026-12-08). Implemented on branch module-6b-proof; browser check pending. Builds on Module 6a (merged, PR #8) and Module 4 (portal). Parent spec: `2026-12-04-jobs-scheduling-design.md` (stage 6b).
+Status: Design approved by the owner in conversation (2026-12-08). Implemented on branch module-6b-proof and checked in a real browser at phone size (2026-12-08). Builds on Module 6a (merged, PR #8) and Module 4 (portal). Parent spec: `2026-12-04-jobs-scheduling-design.md` (stage 6b).
 
 ## Purpose
 

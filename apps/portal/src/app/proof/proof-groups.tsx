@@ -18,9 +18,9 @@ export function JobRow({ job }: { job: ProofJob }) {
         className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-lg bg-cream/60 px-3 py-2 ring-1 ring-charcoal/10 hover:ring-forest/40"
       >
         <span className="font-semibold text-forest">{dayLabel(job.date)}</span>
-        <span className="flex flex-wrap items-center justify-end gap-2 text-sm text-charcoal/70">
+        <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 text-right text-sm text-charcoal/70">
           {job.someNotDone ? <span>Some work not done</span> : null}
-          <span className="rounded-full bg-forest/10 px-2.5 py-0.5 text-xs font-semibold text-forest">
+          <span className="shrink-0 rounded-full bg-forest/10 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-forest">
             Completed
           </span>
         </span>
