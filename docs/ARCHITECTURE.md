@@ -47,7 +47,7 @@ Each module is built, tested and approved before the next begins.
 | 3   | Quotes                       | 3a built (builder, PDF, accept by staff); 3b (client link) built                                                                                                                                       |
 | 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                                    |
 | 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b)          |
-| 6   | Jobs and scheduling          | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b planned: proof of service in the portal |
+| 6   | Jobs and scheduling          | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b built: proof of service in the portal (finished job reports and the next visit) |
 | 7+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                         |
 
 Requirements carried forward to later modules:
@@ -922,6 +922,18 @@ These apply to every module. A module is not finished until it follows all of th
       and cleared.
 - [ ] The earlier items still apply: Resend (`RESEND_API_KEY`, `EMAIL_FROM` and the verified domain) in both apps,
       the `ace_portal` login password and `PORTAL_DATABASE_URL`.
+
+## Proof of service in the portal (Module 6b)
+
+- **Pages.** `/proof` lists, per customer and complex, each property's next visit ("Next visit: Tuesday 15 December") and its 5 newest finished jobs, with "See all N jobs" leading to `/proof/property/[propertyId]` (50 a page). `/proof/[visitId]` shows the same report as the private link page `/r/[token]`, with `/pdf` and `/photo/[photoId]`. The home page links to it when the person has any property. The day label is built with the en-GB date format (the en-ZA format pads the day with a zero).
+- **Scope.** The live portal scope (own customers plus the complexes they manage now), in every query's own WHERE clause, customers neither archived nor anonymised, COMPLETED visits only. Out of scope, unfinished and unknown are the same "not found".
+- **Shared reader.** `portal/report-read.ts` builds the report for both the link and the signed-in pages; it checks nothing itself and is never exported from a barrel.
+- **Next visit.** The portal login still reads only COMPLETED visits. The next visit comes from the `SECURITY DEFINER` function `portal_next_visits(uuid[], date)` (migration `20261208120000_portal_next_visits`): the earliest PLANNED or IN_PROGRESS date per property within 28 days, nothing else; EXECUTE for `ace_portal` only, frozen in the grants test.
+- **Photos.** The photo route checks session, scope and photo, then fetches through the staff app's secret-protected endpoint, as the link page does. Same rate limits ("view" for the PDF, "media" for photos). Headers as private links (`no-store`, `noindex`, `no-referrer`).
+
+### Before real customer data goes in
+
+- Apply `20261208120000_portal_next_visits` on the live project (with the other migrations).
 
 ## Working agreement
 
