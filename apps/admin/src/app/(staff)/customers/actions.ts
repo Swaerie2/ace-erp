@@ -103,6 +103,8 @@ export async function createCustomerAction(
 }
 
 const idSchema = z.uuid();
+/** Anonymising a customer with many jobs touches many rows (see the anonymise action). */
+const ANONYMISE_TIMEOUT_MS = 60_000;
 
 export async function updateCustomerAction(
   _prev: FormState,
@@ -280,8 +282,11 @@ export async function anonymiseCustomerAction(
     return { error: "Something went wrong. Refresh the page and try again.", nonce: Date.now() };
 
   try {
-    // One transaction: the three updates and the audit entry succeed or fail together.
-    await inTx((tx) => anonymiseCustomer(tx, actor, id.data, values.confirm ?? ""));
+    // One transaction: every update and the audit entry succeed or fail together. It also clears the
+    // customer's jobs (photos, signatures, notes, links), which can take longer than the usual limit.
+    await inTx((tx) => anonymiseCustomer(tx, actor, id.data, values.confirm ?? ""), {
+      timeoutMs: ANONYMISE_TIMEOUT_MS,
+    });
   } catch (error) {
     return failure(error);
   }

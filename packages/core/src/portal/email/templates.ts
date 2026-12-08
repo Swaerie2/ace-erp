@@ -1,5 +1,8 @@
 import { CODE_TTL_MINUTES } from "../codes";
 import { NOT_VAT_REGISTERED } from "../../invoices/labels";
+import { isOneWebAddress, oneLine } from "../../invoices/whatsapp";
+import { REPORT_LINK_DAYS } from "../../jobs/links";
+import { isValidDateString } from "../../quotes/reference";
 import type { EmailMessage } from "./send";
 
 // Subject lines carry nothing personal.
@@ -8,6 +11,7 @@ export const WELCOME_SUBJECT = "Welcome to the ACE client portal";
 export const INVOICE_SUBJECT = "Your ACE invoice";
 export const INVOICES_SUBJECT = "Your ACE invoices";
 export const PAYMENT_REPORT_ALERT_SUBJECT = "A client has reported a payment";
+export const JOB_REPORT_SUBJECT = "Your ACE job report";
 
 export function escapeHtml(value: string): string {
   return value
@@ -138,4 +142,49 @@ export function invoiceEmail(input: {
       `<p style="margin:0;color:#6b6457">${escapeHtml(NOT_VAT_REGISTERED)}</p>`,
   );
   return { to: input.to, subject: many ? INVOICES_SUBJECT : INVOICE_SUBJECT, text, html };
+}
+
+/** The job report PDF's file name for a visit date ("YYYY-MM-DD"): only safe characters, whatever is given. */
+export function JOB_REPORT_PDF_NAME(date: string): string {
+  return isValidDateString(date) ? `ACE-job-report-${date}.pdf` : "ACE-job-report.pdf";
+}
+
+/**
+ * The email sent with a job report PDF attached (by the caller). The subject is fixed; the property and the
+ * date are in the body only. With a link, it says where to see the photos and for how long the link works.
+ * `linkUrl` must be one http or https address (anything else is refused).
+ */
+export function jobReportEmail(input: {
+  to: string;
+  propertyLabel: string;
+  dateLabel: string;
+  linkUrl: string | null;
+}): EmailMessage {
+  const link = input.linkUrl;
+  if (link !== null && !isOneWebAddress(link)) {
+    throw new RangeError("The link must be one web address.");
+  }
+  const property = oneLine(input.propertyLabel);
+  const date = oneLine(input.dateLabel);
+  const about = [property ? `for ${property}` : "", date ? `on ${date}` : ""]
+    .filter((part) => part !== "")
+    .join(" ");
+  const intro = `Your job report from ACE Garden Services${about ? ` ${about}` : ""} is attached.`;
+  const lasts = `(the link works for ${REPORT_LINK_DAYS} days)`;
+  const text = [
+    "Hello,",
+    "",
+    intro,
+    ...(link ? ["", `View the photos here: ${link} ${lasts}`] : []),
+    "",
+    "ACE Garden Services",
+  ].join("\n");
+  const html = wrap(
+    `<p style="margin:0 0 12px">Hello,</p>` +
+      `<p style="margin:0 0 12px">${escapeHtml(intro)}</p>` +
+      (link
+        ? `<p style="margin:0">View the photos here: <a href="${escapeHtml(link)}" style="color:#22422e;font-weight:bold">${escapeHtml(link)}</a> ${escapeHtml(lasts)}</p>`
+        : ""),
+  );
+  return { to: input.to, subject: JOB_REPORT_SUBJECT, text, html };
 }

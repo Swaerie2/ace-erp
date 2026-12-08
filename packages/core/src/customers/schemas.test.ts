@@ -89,6 +89,17 @@ describe("contactSchema whatsappOk", () => {
   });
 });
 
+describe("contactSchema receivesJobReports", () => {
+  it("is off unless the box is ticked", () => {
+    const base = { name: "Sam", phone: "0821234567" };
+    expect(contactSchema.parse(base).receivesJobReports).toBe(false);
+    expect(contactSchema.parse({ ...base, receivesJobReports: "on" }).receivesJobReports).toBe(
+      true,
+    );
+    expect(contactSchema.parse({ ...base, receivesJobReports: "" }).receivesJobReports).toBe(false);
+  });
+});
+
 describe("propertySchema", () => {
   it("converts numbers to integers and checkboxes to booleans", () => {
     const p = propertySchema.parse({

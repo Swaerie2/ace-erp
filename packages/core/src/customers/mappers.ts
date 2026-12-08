@@ -30,6 +30,7 @@ export function contactData(c: ContactInput) {
     receivesQuotes: c.receivesQuotes,
     receivesInvoices: c.receivesInvoices,
     whatsappOk: c.whatsappOk,
+    receivesJobReports: c.receivesJobReports,
   };
 }
 

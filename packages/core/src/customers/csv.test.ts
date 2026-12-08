@@ -94,6 +94,14 @@ describe("mapImportRow", () => {
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.row.contact.whatsappOk).toBe(false);
   });
+  it("ticks job reports for an imported contact, who receives invoices", () => {
+    const r = mapImportRow(row({ phone: "082 123 4567" }), 2);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.row.contact.receivesInvoices).toBe(true);
+      expect(r.row.contact.receivesJobReports).toBe(true);
+    }
+  });
   it("reports every problem with the line number", () => {
     const r = mapImportRow(
       row({ display_name: "", email: "nope", phone: "12", frequency: "daily", type: "alien" }),

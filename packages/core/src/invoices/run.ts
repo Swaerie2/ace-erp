@@ -9,7 +9,8 @@ import {
 import { lockCustomer } from "../customers/store";
 import type { Prisma } from "../generated/prisma/client";
 import type { TxRunner } from "../portal/access";
-import { fromDateString, toDateString, todaySA } from "../quotes/reference";
+import { agreementStartDate, MONTHLY_AGREEMENT } from "../quotes/agreement-filters";
+import { fromDateString, todaySA } from "../quotes/reference";
 import {
   dueDateFor,
   firstDayOf,
@@ -31,12 +32,6 @@ import {
   logInvoiceEvent,
   type InvoiceStore,
 } from "./store";
-
-/** A monthly agreement line: priced monthly, or an optional monthly line the client chose. */
-export const MONTHLY_AGREEMENT: Prisma.QuoteLineWhereInput = {
-  billing: "MONTHLY",
-  OR: [{ lineKind: "PRICED" }, { lineKind: "OPTIONAL", chosen: true }],
-};
 
 /** The same rule as `MONTHLY_AGREEMENT`, for lines already read (keep the two in step). */
 export function isMonthlyAgreementLine(line: {
@@ -78,12 +73,6 @@ type Outcome = { invoiceId: string } | Skipped;
 const skipped = (reason: RunSkipReason): Skipped => ({ reason });
 
 type Context = { actor: Actor; runMonth: string; today: string; lateFeeCents: number };
-
-/** The start of an agreement: its accepted start date, else its acceptance date; null means never started. */
-function startOf(q: { acceptedStartDate: Date | null; acceptedAt: Date | null }): string | null {
-  if (q.acceptedStartDate) return toDateString(q.acceptedStartDate);
-  return q.acceptedAt ? todaySA(q.acceptedAt) : null;
-}
 
 /** Later start first; on the same start the later acceptance (then the larger id) wins. */
 function laterFirst(
@@ -129,7 +118,7 @@ export async function loadAgreements(tx: InvoiceStore, customerId: string, servi
     },
   });
   const started = quotes.flatMap((q) => {
-    const start = startOf(q);
+    const start = agreementStartDate(q);
     return start ? [{ ...q, start }] : [];
   });
   const startById = new Map(started.map((q) => [q.id, q.start]));

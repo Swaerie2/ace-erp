@@ -11,13 +11,13 @@ const LINK_SHAPE = /^https?:\/\/[\x21-\x7e]+$/i;
 const IPV4_HOST = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 /**
- * The portal address to build a private invoice link on, or null when it cannot be trusted. Production needs
- * `PORTAL_URL` set to a public https address (not localhost, not a raw IP address); development may use the
- * local http default. A link is never made for a missing, broken or insecure address, because it would be
+ * The portal address to build a private link on (invoice links and job report links), or null when it
+ * cannot be trusted. Production needs `PORTAL_URL` set to a public https address (not localhost, not a raw
+ * IP address); development may use the local http default. A link is never made for a missing, broken or insecure address, because it would be
  * sent to a client and could not be fixed after. The result is the cleaned-up address (host in lowercase, no
  * trailing slash); a value that would change in any other way is refused rather than quietly rewritten.
  */
-export function getInvoiceLinkBase(): string | null {
+export function getPrivateLinkBase(): string | null {
   let base: string;
   try {
     base = getPortalBaseUrl();

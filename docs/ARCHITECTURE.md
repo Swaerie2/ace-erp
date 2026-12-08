@@ -39,24 +39,26 @@ There is deliberately **no separate API server**: each app runs its own server-s
 
 Each module is built, tested and approved before the next begins.
 
-| #   | Module                       | Delivers                                                                                                                                                                                      |
-| --- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | Foundation                   | Project, checks, staff sign-in and roles, audit log, backups, email, error alerts                                                                                                             |
-| 1   | Customers                    | Client profiles, properties, contacts, notes, import from a spreadsheet                                                                                                                       |
-| 2   | Services catalogue           | The list of services quotes are built from (no prices: each client is quoted)                                                                                                                 |
-| 3   | Quotes                       | 3a built (builder, PDF, accept by staff); 3b (client link) built                                                                                                                              |
-| 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                           |
-| 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b) |
-| 6   | Jobs and scheduling          | Recurring weekly rounds, crew allocation                                                                                                                                                      |
-| 7+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                |
+| #   | Module                       | Delivers                                                                                                                                                                                               |
+| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0   | Foundation                   | Project, checks, staff sign-in and roles, audit log, backups, email, error alerts                                                                                                                      |
+| 1   | Customers                    | Client profiles, properties, contacts, notes, import from a spreadsheet                                                                                                                                |
+| 2   | Services catalogue           | The list of services quotes are built from (no prices: each client is quoted)                                                                                                                          |
+| 3   | Quotes                       | 3a built (builder, PDF, accept by staff); 3b (client link) built                                                                                                                                       |
+| 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                                    |
+| 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b)          |
+| 6   | Jobs and scheduling          | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b planned: proof of service in the portal |
+| 7+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                         |
 
 Requirements carried forward to later modules:
 
 - ~~**Module 3b (Quotes): client link.** A private link per quote so the client can accept or
   decline.~~ Done in Module 3b (see the Quotes sections below). Extra work asked for later is
   simply a new quote for the same property.
-- **Module 6 (Jobs): crew see the agreed scope** for each property, so included work and extras
-  are clear on the day.
+- ~~**Module 6 (Jobs): crew see the agreed scope** for each property, so included work and extras
+  are clear on the day.~~ Done in Module 6a: a round's work lines are picked from the property's
+  accepted monthly agreement (its included scope rows and monthly lines, plus free lines), and the
+  phone shows them as the job's work list, without prices.
 
 ## Security and privacy rules (POPIA)
 
@@ -713,6 +715,213 @@ These apply to every module. A module is not finished until it follows all of th
 - A phone photo's rotation flag (EXIF) is not applied, and a lossless JPEG is refused: save the logo again
   as a plain PNG or JPEG.
 - A file with extra bytes after the end of the picture is refused as damaged; saving it again fixes it.
+
+## Jobs, rounds and job reports (Module 6a)
+
+- **Where the code lives.** `packages/core/src/jobs/` (barrel `index.ts`): `teams.ts`, `units.ts` (the complex
+  switch and unit numbers, at most 500 per property), `rounds.ts`, `schedule.ts` (pure date rules), `sync.ts` (the
+  visit refresh), `visits.ts` (the week board, changes to single visits, extra and once-off jobs, the Missed list),
+  `field-sessions.ts` and `access.ts` (hand-overs and who may touch a job), `work.ts` (the day list and doing a
+  job), `photos.ts`, `photo-rules.ts`, `jpeg.ts` and `storage.ts` (photos), `report.ts` and `delivery.ts` (the
+  report and its email), `links.ts` and `whatsapp.ts` (private report links), `settings.ts` and `cleanup.ts`
+  (keeping and removing photos), `anonymise.ts`, and `config.ts` (the bucket name, the shared secret and the staff
+  app address). Functions with no access check of their own (`syncVisits`, `requireVisitAccess`, `mintReportLink`,
+  `jobReportRecipients`, `applyRetention` and others) are deliberately not in the barrel; the comments in
+  `index.ts` name them. Portal side, `packages/core/src/portal/`: `report-link.ts` (the link check and the report
+  read; no scope, the token is the authority) and `report-media.ts` (fetching a photo from the staff app). Staff
+  app: `(staff)/jobs/` (the week board, `teams`, `missed`, `new`, `properties/[propertyId]` for rounds and units,
+  and `visits/[visitId]`, the office job page with its `pdf` route), `(staff)/settings/jobs/` (owner),
+  `app/day/` (the phone screens: the day list, `handover` and `[visitId]`), `app/api/day/` (photo upload, delete
+  and read) and `app/api/report-media/[photoId]`. Portal: `apps/portal/src/app/r/[token]/` (the page, `pdf` and
+  `photo/[photoId]`). Migration `20261205120000_jobs`.
+- **Who can do what.** Teams, rounds, units, the week board, the Missed list, hand-overs, the office job page,
+  report links and corrections: owner and manager, checked in core (`assertRole(actor, MANAGEMENT)`). Job settings
+  and Clean up now: owner only. Crew: of the job screens, only My day, for a team they are linked to as an
+  unarchived member, today only. Nothing the day screens read holds prices, invoices, payments, quotes or contact lists.
+- **Rounds and the visit refresh.** A round belongs to a property: a name, its work lines (picked from the
+  property's current accepted monthly agreement, plus free lines), a team, a frequency (weekly, every 2 weeks,
+  monthly, every 3 months, every 6 months, yearly), a start date and a position in the day. Rounds are ended, never
+  deleted. `syncVisits` keeps the visits for the next 28 days (`VISIT_HORIZON_DAYS`): each date of a running round
+  (customer in use, property in use, an accepted monthly agreement in force) gets a visit, and rounds of one
+  property, team and date share one visit. A round that stops running comes off its unstarted visits from today
+  on, and an archived customer's unstarted extra jobs are cancelled. Started, finished and past visits are never
+  touched, and a date is never made twice. There is no background scheduler: the refresh runs when a round is
+  created or changed, when the week board is opened and when a day list for today or later is opened. Ending a
+  round takes it off its unstarted visits from today on at once.
+  Changing one visit (move, reorder, skip, extra job) never changes its round. A missed visit stays on the Missed
+  list for 90 days unless it is rescheduled; a visit nobody recorded (from before today and still planned or in
+  progress) stays on the list with no age limit until it is recorded. Reschedule makes a new visit linked to the
+  missed one.
+- **Hand-over.** On a phone, an owner or manager opens My day, Hand over, and picks a team and a member.
+  `handOverAction` ends any hand-over the phone still holds, starts a field session (`startFieldSession`), signs
+  this phone only out of the staff sign-in (`signOut({ scope: "local" })`; if that fails, the new hand-over is
+  ended again and nothing changes), then stores the token in the field cookie. The token is 256-bit random, shown
+  once for the cookie and stored only as a SHA-256 hash; it is never logged, audited or put in an address. The
+  cookie is `__Host-ace-field` in production (`ace-field` over http in development), HTTP-only, SameSite Lax,
+  Secure in production, and expires with the hand-over (`apps/admin/src/lib/field-cookie.ts`).
+- **When field mode ends.** At the next South African midnight (`nextMidnightSA`), or when an owner or manager
+  presses End hand-over under Jobs, Teams, Open hand-overs. Leaving early on the phone needs an owner or manager
+  to sign in on it: that sign-in ends the hand-over behind the cookie and removes the cookie
+  (`endHandOverOnThisPhone`); a crew sign-in changes nothing.
+- **What a handed-over phone can reach.** Only the day screens. `lib/job-actor.ts` reads the field cookie on every
+  request, and a working field cookie wins even over a staff sign-in. Every other staff page uses `requireStaff()`,
+  which never looks at the field cookie, so the phone is treated as signed out there. The day layout has no staff
+  header or links. In core, `requireVisitAccess` reads the field session again from the database (not ended, not
+  expired, for today, member and team unarchived) and requires the visit's team and date to match it; crew get the
+  same rule through their team membership. Every field action re-checks the session, the team and the visit date:
+  once more after it takes the visit lock (`recheckVisitAccess`), so a visit the office moved to another team or
+  day, or a hand-over ended, while the phone waited is refused and nothing is written. Every refusal for a field
+  phone or crew, and an unknown visit for anyone, is the same sentence, "That job could not be found.", so the
+  answer never tells which check failed.
+- **The proxy and `/api/day`.** The proxy lets `/day`, `/api/day/...` and `/api/report-media/...` through
+  without the sign-in redirect (`lib/proxy-paths.ts`), and `/api/day/` is left out of the proxy matcher
+  altogether, so a photo upload's body is not copied into memory by the proxy (and cut by its body limit) before
+  the route's own 1.4 MB check. Every one of those pages and handlers works out who is asking itself, on every
+  request (`getJobActor` for pages and actions, `findJobActor` for `/api/day`); the proxy never grants access. The
+  upload and delete handlers also refuse a request whose Origin is not this site.
+- **Doing a job.** Arrived, photos, the work list (each line ticked, or left undone with a reason), a note, the
+  team sign-off (the holder's name and a finger signature) and the site sign-off (a typed name and signature, or
+  Nobody on site or Declined to sign), then Complete. A missing unit number can be added on site. Completion is
+  refused with every missing item listed together (`JobIncompleteError`), including a photo still uploading. Photo
+  rules (`photo-rules.ts`): a house needs at least one before and one after, at most 12; a complex's common area
+  the same, at most 12; a unit with any photo needs a before and an after (or a recorded reason), at most 4; at
+  most 300 per job. Not done (rain, locked gate, truck, other) takes up to 2 photos, puts the visit on the Missed
+  list and sends no email. Online only: photo uploads wait in a queue on the phone, retry, and carry on while
+  moving between the day screens. Once a job is completed the phone cannot change it; an owner or manager adds a
+  correction in the office and the original stays.
+- **Photos.** The phone shrinks each photo before upload (long side 1600 pixels, at most 1 MB) and makes a small
+  copy (480 pixels, at most 150 KB). The server checks the file's own bytes (`jpeg.ts`: JPEG only, at most 2000
+  pixels a side), writes it again without its metadata segments (only a plain JFIF header is kept, so location,
+  camera and time details are removed), checks the size again and the per-job limits, and stores both files in the private bucket
+  `job-photos` as `visits/<visitId>/<photoId>.jpg` and `.s.jpg`. Keys are built only from checked uuids. The
+  database backs up the sizes (a photo at most 1 MB, its small copy at most 150 KB). The bucket has no public
+  addresses: the staff screens and the phone get photos through `/api/day/photos/<photoId>`, with the same access
+  rule as the job.
+- **The storage key.** Only the staff app holds `SUPABASE_SERVICE_ROLE_KEY`. It reads it on the server when a
+  photo is first stored or read (`supabasePhotoStorage`); it never reaches a browser and the portal never has it.
+  This is the first module in which a running app uses the secret key (earlier modules used it only in command
+  line scripts). The bucket is made with `npm run storage:setup -w @ace/core`
+  (`packages/core/scripts/setup-storage.ts`): private, JPEG only, at most 1 MB a file. It never makes a public
+  bucket, leaves an existing private one as it is, and stops if one of that name is public.
+- **Report photos for the portal.** The portal gets photo bytes from the staff app's
+  `/api/report-media/<photoId>?size=small|full`, sending `Authorization: Bearer <REPORT_MEDIA_SECRET>` (a
+  redirect is never followed; 10 seconds at most). `readPhotoForReport` compares hashes of the two secrets in
+  constant time and serves only a stored before or after photo of a completed job whose photos have not been
+  removed; anything else is 404. The portal's report PDF gives all its photo fetches one shared deadline of 25
+  seconds (`REPORT_PDF_DEADLINE_MS`); photos not fetched by then are left out and counted, and the PDF is still
+  drawn. Before asking, the portal checks the link and that the photo is a before or after photo of that link's
+  own job. The secret (`getReportMediaSecret` in `jobs/config.ts`): with no value in development or test, a fixed
+  development-only stand-in is used; a value shorter than 32 characters is refused everywhere; in production a
+  missing value is refused. In production `ADMIN_URL` must be a public https address (not localhost, not a raw IP
+  address), as the private link address must be. The portal checks the secret and `ADMIN_URL` at start-up
+  (`apps/portal/src/instrumentation.ts`) and does not start in production without them; the staff app checks the
+  secret at start-up (`apps/admin/src/instrumentation.ts`) and does not start in production without it.
+- **The report email.** After completion is saved, the report is sent with `after()` as the same job actor
+  (`deliverJobReportLater`). The send is claimed first (the state goes to FAILED by a conditional update), so only
+  one send runs at a time and a crash part way shows Report not sent. Recipients (`jobReportRecipients`): contacts
+  with an email and Receives job reports ticked, at the property's customer and, when that customer is managed by
+  an agency, at the agency (for any property of that customer), each only while that customer is neither archived
+  nor anonymised; each address once. One email per address with the PDF attached (small photos within an 11 MB
+  photo budget, so the email stays under 15 MB; a very large job keeps the house or common area photos and then one
+  before and one after per unit, as far as they fit) and one private link. Just before the emails go, a short
+  transaction takes the visit lock, reads the customer again and makes the link there: a customer archived or
+  anonymised meanwhile gets no email and no link (the report shows as not sent). No ticked address is shown as
+  such; a failure never undoes the completion. The office job page shows the state with Send or Resend (each time with a new link) and Download
+  PDF. The new tick starts on for contacts who received invoices when the migration ran, and is ticked by default
+  on new contacts and CSV imports.
+- **Private report links.** `links.ts` makes a 256-bit token (the quote link generator); only its SHA-256 hash is
+  stored in `report_links`, and the token goes only into the email or the WhatsApp message. A link works for 90
+  days, at most 10 are active per job (an 11th revokes the oldest), staff can Cancel all links on the office job
+  page, and audit lines hold ids and counts only. A link is made only for a completed job of a customer that is
+  neither archived nor anonymised. The portal page `/r/<token>` needs no sign-in; unknown, expired, revoked, not
+  completed, archived and anonymised all give the same not-found page. Link previews and crawlers get a bare page
+  and are not counted as a view. The page, its PDF and its photos are `noindex`, `no-store` and send no referrer
+  (`apps/portal/next.config.ts`). Page and PDF views share the 120 per visitor per 10 minutes limit; photos have
+  their own limit of 1,500. Send on WhatsApp works as for invoices: the contact's WhatsApp tick, a usable cell
+  number, and staff press send themselves.
+- **The portal report leaves out the unit count.** It is built by the same `buildJobReport` as the email, but the
+  portal role cannot read `property_units.archivedAt`, so it cannot tell which units are current; `unitCount` is
+  null and the page leaves it out. It reads only the units this job used.
+- **The portal's database login** (`ace_portal`) gained exactly the grants in `20261205120000_jobs`, frozen in
+  `EXPECTED_PORTAL_GRANTS` (`packages/core/src/quotes/portal-role.db.test.ts`):
+  - `report_links`: read `id`, `visitId`, `tokenHash`, `expiresAt`, `revokedAt`, `firstViewedAt` and
+    `lastViewedAt`; update only `firstViewedAt` and `lastViewedAt`.
+  - `visits`: read `id`, `propertyId`, `date`, `status`, `arrivedAt`, `completedAt`, `note`, `siteNoSignReason`
+    and `mediaRemovedAt`. The policy is `status = 'COMPLETED'`, so planned, started and missed work is invisible
+    even if a query forgets its own filter.
+  - `visit_items`, `visit_sign_offs` (including the signer's name and strokes), `visit_unit_notes` and
+    `visit_corrections`: the listed columns, only for a visit the visits policy shows. `visit_photos`: `id`,
+    `visitId`, `unitId`, `phase`, `state`, `thumbSize` and `createdAt`, only stored photos of such a visit.
+  - `property_units`: read `id`, `propertyId` and `label`; `properties`: read `isComplex` added.
+  - Nothing on teams, members, rounds, field sessions, storage deletions or job settings, and never
+    `contacts.receivesJobReports`, a visit's team, why it was not done, the not-done note, the report send state
+    or any staff id.
+- **Keeping photos.** Job settings (owner): photos and signatures are kept 6 or 12 months (default 12; no row
+  until the owner saves). The clean-up (`cleanup.ts`) clears only completed or missed visits dated before the
+  cut-off: photo rows deleted and their files queued in `storage_deletions`, signature strokes cleared (names
+  stay) and `mediaRemovedAt` set, so the report says the photos have been removed. The same run removes uploads
+  still unfinished after a day and deletes the queued files (a file the storage will not delete stays queued for
+  next time). Each batch of 200 is its own transaction, at most 25 batches of each kind per run. The daily run
+  starts from the office layout on an owner's or manager's page load, with `after()`, at most once in 24 hours (a
+  conditional update claims it); Clean up now in Job settings (`/settings/jobs`) runs it by hand. That page also
+  shows the storage used, photos kept, files waiting to be deleted and the last clean-up.
+- **Anonymise and export.** Anonymising a customer ends its rounds and renames their work "Anonymised work",
+  deletes future unstarted visits, deletes the photos (files queued), sign-offs, corrections, unit notes and
+  report links, clears the notes, and renames and archives the units; dates, times, statuses and ticks stay. The
+  export lists the visits (date, status, times and work) and how many report links there are.
+- **Audit.** Audit lines hold ids, counts and fixed words only: never a name typed on site, an address, a storage
+  key, a token or the secret.
+
+### Known limitations and follow-ups
+
+- The staff app has no start-up check for `SUPABASE_SERVICE_ROLE_KEY`. A missing key shows only when a photo is
+  saved ("The photo could not be saved"). A secret that differs between the two apps shows only as report photos
+  that do not load on the portal (logged there with fixed words).
+- The clean-up runs only when an owner or manager uses the office. If nobody does, nothing is cleared until
+  someone does or the owner presses Clean up now. A large backlog is cleared over several runs.
+- Visits exist only 28 days ahead, made when the board, a day list or a round is opened or saved; a week further
+  ahead shows no round visits yet.
+- Public holidays are not applied: staff skip or move those visits.
+- Online only. A phone with no signal cannot upload or complete; queued photos retry when it can.
+- A hand-over that ends (midnight) between completing a job and its report being sent leaves the report not
+  sent; the office sends it from the job page.
+- "Viewed" on a report link is only a hint: the bot list (`quotes/bots.ts`) does not know every mail scanner.
+- A forwarded report link works for whoever holds it until it expires or staff cancel it.
+- The portal report has no unit count (see above).
+- Storage used is worked out from the photo rows (each photo and its small copy), not read from the bucket.
+- The `__Host-ace-field` cookie could not be tested over http. Check it on the first https deployment.
+- The day screens and the portal have no automated browser tests. The real-browser check at phone size (with real
+  photo uploads, the portal on its own `ace_portal` login and a check that the photo bucket refuses anonymous
+  requests) was done by hand on 2026-12-08 with made-up data; repeat it after changes to the day screens.
+
+### Before real customer data goes in
+
+- [ ] Apply the migration on the live database (`prisma migrate deploy`). It switches Receives job reports on for
+      every contact who receives invoices.
+- [ ] Create the private photo bucket `job-photos` in the live Supabase project: private, JPEG only, at most 1 MB a
+      file (the same settings `npm run storage:setup -w @ace/core` uses on the development project; live keys never
+      go in `.env.local`, so this can be done in the Supabase dashboard). Check that it is private: a photo address
+      opened without signing in must fail.
+- [ ] In the staff app's hosting settings: `SUPABASE_SERVICE_ROLE_KEY` (the staff app only, never the portal),
+      `REPORT_MEDIA_SECRET` (the staff app does not start in production without it) and `PORTAL_URL` (the portal's
+      public https address; without a usable one, report emails go out without the private link and Send on
+      WhatsApp refuses).
+- [ ] In the portal's hosting settings: the same `REPORT_MEDIA_SECRET` (at least 32 random characters, the same
+      value in both apps, typed in the dashboards only, never in chat or git) and `ADMIN_URL`, the staff app's public
+      https address (not localhost, not a raw IP address). The portal does not start in production without them. The staff app does not read `ADMIN_URL` today;
+      setting it there too keeps the two apps' settings alike.
+- [ ] Move to a paid Supabase plan before photos build up (the free 1 GB of storage is not enough for normal use),
+      and check the backups, including what they cover: the photo files live in storage, not in the database.
+- [ ] Make the teams and their members (Jobs, Teams). Switch each complex on and add its unit numbers (the
+      customer's Properties tab, Rounds and units), then add the rounds.
+- [ ] Check the Receives job reports ticks on the contacts, especially complexes and their managing agencies,
+      before the first job is completed.
+- [ ] On a real phone over https: hand over, take before and after photos with the camera, sign with a finger,
+      complete, check the email and its PDF arrive, open the private link and its photos, then end a hand-over from
+      Jobs, Teams and another by a manager signing in on the phone. Check that the `__Host-ace-field` cookie is set
+      and cleared.
+- [ ] The earlier items still apply: Resend (`RESEND_API_KEY`, `EMAIL_FROM` and the verified domain) in both apps,
+      the `ace_portal` login password and `PORTAL_DATABASE_URL`.
 
 ## Working agreement
 

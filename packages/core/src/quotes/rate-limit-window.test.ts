@@ -32,6 +32,7 @@ describe("rate limit windows", () => {
     expect(rateBucket("code-email", "abc")).toBe("code-email:abc");
     expect(rateBucket("code-ip", "abc")).toBe("code-ip:abc");
     expect(rateBucket("code-email-day", "abc")).toBe("code-email-day:abc");
+    expect(rateBucket("media", "abc")).toBe("media:abc");
   });
   it("allows 3 code requests per email and 10 per visitor per hour", () => {
     expect(RATE_LIMITS["code-email"]).toEqual({ limit: 3, windowMinutes: 60 });
@@ -39,5 +40,8 @@ describe("rate limit windows", () => {
     expect(RATE_LIMITS["code-email-day"]).toEqual({ limit: 10, windowMinutes: 1440 });
     expect(RATE_LIMITS.view).toEqual({ limit: 120, windowMinutes: 10 });
     expect(RATE_LIMITS.act).toEqual({ limit: 10, windowMinutes: 10 });
+  });
+  it("allows 1500 job report photo requests per visitor per 10 minutes", () => {
+    expect(RATE_LIMITS.media).toEqual({ limit: 1500, windowMinutes: 10 });
   });
 });

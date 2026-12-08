@@ -61,8 +61,9 @@ async function grantsOfPortal(tx: Tx): Promise<string[]> {
   return rows.map((r) => r.p).sort();
 }
 
-// Checked by eye against migrations/20261121120000_client_link, 20261123120000_client_portal and
-// 20261128120000_invoices_portal: exactly what they grant, no more. Sorted with the default JavaScript sort.
+// Checked by eye against migrations/20261121120000_client_link, 20261123120000_client_portal,
+// 20261127150000_company_profile, 20261128120000_invoices_portal and 20261205120000_jobs: exactly what they
+// grant, no more. Sorted with the default JavaScript sort.
 const EXPECTED_PORTAL_GRANTS: string[] = [
   "public.audit_log.id:SELECT",
   "public.audit_log:INSERT",
@@ -183,10 +184,14 @@ const EXPECTED_PORTAL_GRANTS: string[] = [
   "public.properties.city:SELECT",
   "public.properties.customerId:SELECT",
   "public.properties.id:SELECT",
+  "public.properties.isComplex:SELECT",
   "public.properties.label:SELECT",
   "public.properties.postalCode:SELECT",
   "public.properties.suburb:SELECT",
   "public.properties.updatedAt:UPDATE",
+  "public.property_units.id:SELECT",
+  "public.property_units.label:SELECT",
+  "public.property_units.propertyId:SELECT",
   "public.public_link_hits:DELETE",
   "public.public_link_hits:INSERT",
   "public.public_link_hits:SELECT",
@@ -240,11 +245,55 @@ const EXPECTED_PORTAL_GRANTS: string[] = [
   "public.quotes.validUntil:SELECT",
   "public.quotes.withdrawnAt:SELECT",
   "public.quotes.wordingSnapshot:SELECT",
+  "public.report_links.expiresAt:SELECT",
+  "public.report_links.firstViewedAt:SELECT",
+  "public.report_links.firstViewedAt:UPDATE",
+  "public.report_links.id:SELECT",
+  "public.report_links.lastViewedAt:SELECT",
+  "public.report_links.lastViewedAt:UPDATE",
+  "public.report_links.revokedAt:SELECT",
+  "public.report_links.tokenHash:SELECT",
+  "public.report_links.visitId:SELECT",
+  "public.visit_corrections.createdAt:SELECT",
+  "public.visit_corrections.id:SELECT",
+  "public.visit_corrections.text:SELECT",
+  "public.visit_corrections.visitId:SELECT",
+  "public.visit_items.description:SELECT",
+  "public.visit_items.done:SELECT",
+  "public.visit_items.id:SELECT",
+  "public.visit_items.sortOrder:SELECT",
+  "public.visit_items.undoneReason:SELECT",
+  "public.visit_items.visitId:SELECT",
+  "public.visit_photos.createdAt:SELECT",
+  "public.visit_photos.id:SELECT",
+  "public.visit_photos.phase:SELECT",
+  "public.visit_photos.state:SELECT",
+  "public.visit_photos.thumbSize:SELECT",
+  "public.visit_photos.unitId:SELECT",
+  "public.visit_photos.visitId:SELECT",
+  "public.visit_sign_offs.id:SELECT",
+  "public.visit_sign_offs.kind:SELECT",
+  "public.visit_sign_offs.name:SELECT",
+  "public.visit_sign_offs.strokes:SELECT",
+  "public.visit_sign_offs.visitId:SELECT",
+  "public.visit_unit_notes.id:SELECT",
+  "public.visit_unit_notes.reason:SELECT",
+  "public.visit_unit_notes.unitId:SELECT",
+  "public.visit_unit_notes.visitId:SELECT",
+  "public.visits.arrivedAt:SELECT",
+  "public.visits.completedAt:SELECT",
+  "public.visits.date:SELECT",
+  "public.visits.id:SELECT",
+  "public.visits.mediaRemovedAt:SELECT",
+  "public.visits.note:SELECT",
+  "public.visits.propertyId:SELECT",
+  "public.visits.siteNoSignReason:SELECT",
+  "public.visits.status:SELECT",
   "schema public:USAGE",
 ];
 
 describe.skipIf(!dbTestsEnabled)("the ace_portal role: exact privileges", () => {
-  it("holds exactly the privileges the three portal migrations grant, and nothing else", async () => {
+  it("holds exactly the privileges the portal migrations grant, and nothing else", async () => {
     await withRollback(async (tx) => {
       expect(await grantsOfPortal(tx)).toEqual(EXPECTED_PORTAL_GRANTS);
     });

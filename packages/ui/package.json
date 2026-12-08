@@ -8,6 +8,9 @@
     "./quote-pdf": "./src/quote-pdf.tsx",
     "./invoice-document": "./src/invoice-document.tsx",
     "./invoice-pdf": "./src/invoice-pdf.tsx",
+    "./job-report-document": "./src/job-report-document.tsx",
+    "./job-report-pdf": "./src/job-report-pdf.tsx",
+    "./signature-svg": "./src/signature-svg.tsx",
     "./use-focus-on-feedback": "./src/use-focus-on-feedback.ts"
   },
   "scripts": {

@@ -29,7 +29,12 @@ const parallel =
     ? [`--maxWorkers=${workers}`]
     : ["--no-file-parallelism"];
 
-const result = spawnSync(process.execPath, [vitestBin, "run", ".db.test.ts", ...parallel], {
+// Command line arguments replace the file filter, to run only some files:
+// npm run test:db -w @ace/core -- jobs/teams.db.test.ts
+const args = process.argv.slice(2);
+const filters = args.length > 0 ? args : [".db.test.ts"];
+
+const result = spawnSync(process.execPath, [vitestBin, "run", ...filters, ...parallel], {
   cwd: join(here, ".."),
   stdio: "inherit",
   env: { ...process.env, ACE_DB_TESTS: "1" },

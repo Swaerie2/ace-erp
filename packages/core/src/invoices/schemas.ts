@@ -26,6 +26,8 @@ export const SPECIAL_CHARACTERS = "Remove the special characters.";
 /** True when single-line text has no control characters. Shared with the company address form. */
 export const isPlainText = (v: string) => !CONTROL_ANY.test(v);
 const plainText = isPlainText;
+/** True when a note has no control characters other than line breaks. Shared with the job forms. */
+export const isNoteText = (v: string) => !CONTROL_EXCEPT_NEWLINE.test(v);
 const LIMIT_WORDS = "R1 000 000";
 const TOO_MANY_LINES = `Keep the invoice to ${MAX_INVOICE_LINES} lines or fewer.`;
 

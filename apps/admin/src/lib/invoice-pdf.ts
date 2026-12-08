@@ -17,7 +17,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
  * Renders with the logo, and if that fails, once more without it: a PDF must never fail because of a bad
  * logo. Only fixed words are logged (never the error or the picture). A failure without a logo is thrown.
  */
-async function withLogoFallback(
+export async function withLogoFallback(
   logo: PdfLogo | null | undefined,
   render: (logo: PdfLogo | null) => Promise<Buffer>,
 ): Promise<Uint8Array<ArrayBuffer>> {

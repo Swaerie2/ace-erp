@@ -2,21 +2,12 @@ import { staffParty } from "../audit";
 import { assertRole, DomainError, MANAGEMENT, OWNER_ONLY, type Actor } from "../customers/access";
 import { findEditableCustomer, lockCustomer } from "../customers/store";
 import type { Prisma } from "../generated/prisma/client";
+import { MONTHLY_AGREEMENT, ONCE_OFF_AGREEMENT } from "./agreement-filters";
 import { formatQuoteReference } from "./reference";
 import type { AcceptInput, DeclineInput } from "./schemas";
 import { acceptCore, declineCore } from "./acceptance";
 import { findQuote, lockQuote, logQuoteEvent, type QuoteStore } from "./store";
 import { acceptedTotals } from "./totals";
-
-/** A monthly agreement means a priced monthly line, or an optional monthly line the client chose. */
-const MONTHLY_AGREEMENT: Prisma.QuoteLineWhereInput = {
-  billing: "MONTHLY",
-  OR: [{ lineKind: "PRICED" }, { lineKind: "OPTIONAL", chosen: true }],
-};
-const ONCE_OFF_AGREEMENT: Prisma.QuoteLineWhereInput = {
-  billing: "ONCE_OFF",
-  OR: [{ lineKind: "PRICED" }, { lineKind: "OPTIONAL", chosen: true }],
-};
 
 export async function acceptQuote(
   store: QuoteStore,

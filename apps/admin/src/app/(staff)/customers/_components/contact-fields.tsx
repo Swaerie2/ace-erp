@@ -54,6 +54,12 @@ export function ContactFields({ values: v, errors: e, prefix = "" }: Props) {
           defaultChecked={v[n("receivesInvoices")] === "on"}
         />
         <CheckboxField
+          label="Receives job reports"
+          name={n("receivesJobReports")}
+          defaultChecked={v[n("receivesJobReports")] === "on"}
+          hint="Gets the report with photos when a job is completed."
+        />
+        <CheckboxField
           label="OK to message on WhatsApp"
           name={n("whatsappOk")}
           defaultChecked={v[n("whatsappOk")] === "on"}

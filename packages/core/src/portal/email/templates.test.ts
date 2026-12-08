@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   INVOICE_SUBJECT,
   INVOICES_SUBJECT,
+  JOB_REPORT_PDF_NAME,
+  JOB_REPORT_SUBJECT,
   PAYMENT_REPORT_ALERT_SUBJECT,
   SIGN_IN_SUBJECT,
   WELCOME_SUBJECT,
   escapeHtml,
   invoiceEmail,
+  jobReportEmail,
   paymentReportAlertEmail,
   signInCodeEmail,
   welcomeEmail,
@@ -150,5 +153,85 @@ describe("invoiceEmail", () => {
       expect(m.text).not.toContain(EM_DASH);
       expect(m.html).not.toContain(EM_DASH);
     }
+  });
+});
+
+describe("jobReportEmail", () => {
+  const LINK = "https://portal.example.com/r/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
+  const withLink = jobReportEmail({
+    to: "zz.client@example.com",
+    propertyLabel: "ZZ <b>Main</b> & house",
+    dateLabel: "15 Jun 2099",
+    linkUrl: LINK,
+  });
+  const noLink = jobReportEmail({
+    to: "zz.client@example.com",
+    propertyLabel: "ZZ Main house",
+    dateLabel: "15 Jun 2099",
+    linkUrl: null,
+  });
+
+  it("has a fixed subject with nothing personal in it", () => {
+    expect(JOB_REPORT_SUBJECT).toBe("Your ACE job report");
+    for (const m of [withLink, noLink]) {
+      expect(m.subject).toBe(JOB_REPORT_SUBJECT);
+      expect(m.to).toBe("zz.client@example.com");
+    }
+  });
+
+  it("says the report is attached, for the property and date", () => {
+    expect(noLink.text).toContain(
+      "Your job report from ACE Garden Services for ZZ Main house on 15 Jun 2099 is attached.",
+    );
+    expect(noLink.html).toContain("ZZ Main house");
+    expect(noLink.text).not.toContain("View the photos");
+    expect(noLink.html).not.toContain("View the photos");
+    expect(noLink.html).not.toMatch(/href=/);
+  });
+
+  it("gives the link and how long it works when there is one", () => {
+    expect(withLink.text).toContain(`View the photos here: ${LINK} (the link works for 90 days)`);
+    expect(withLink.html).toContain(`href="${LINK}"`);
+    expect(withLink.html).toContain("(the link works for 90 days)");
+  });
+
+  it("escapes the property in the HTML and keeps it plain in the text", () => {
+    expect(withLink.html).toContain("ZZ &lt;b&gt;Main&lt;/b&gt; &amp; house");
+    expect(withLink.html).not.toContain("<b>Main</b>");
+    expect(withLink.text).toContain("ZZ <b>Main</b> & house");
+  });
+
+  it("puts a typed property on one line and refuses a link that is not one web address", () => {
+    const tidy = jobReportEmail({
+      to: "zz.client@example.com",
+      propertyLabel: `ZZ\nMain ${EM_DASH} house`,
+      dateLabel: "15 Jun 2099",
+      linkUrl: null,
+    });
+    expect(tidy.text).toContain("for ZZ Main - house on");
+    for (const bad of ["javascript:alert(1)", "https://portal.example.com/r/a b", ""]) {
+      expect(() =>
+        jobReportEmail({
+          to: "zz.client@example.com",
+          propertyLabel: "ZZ",
+          dateLabel: "15 Jun 2099",
+          linkUrl: bad,
+        }),
+      ).toThrow(RangeError);
+    }
+  });
+
+  it("uses no em dashes", () => {
+    for (const m of [withLink, noLink]) {
+      expect(m.text + m.html + m.subject).not.toContain(EM_DASH);
+    }
+  });
+});
+
+describe("JOB_REPORT_PDF_NAME", () => {
+  it("is a safe file name with the date", () => {
+    expect(JOB_REPORT_PDF_NAME("2099-06-15")).toBe("ACE-job-report-2099-06-15.pdf");
+    expect(JOB_REPORT_PDF_NAME('../"x"')).toBe("ACE-job-report.pdf");
+    expect(JOB_REPORT_PDF_NAME("2099-02-30")).toBe("ACE-job-report.pdf");
   });
 });

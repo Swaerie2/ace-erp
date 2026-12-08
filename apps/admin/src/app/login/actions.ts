@@ -1,9 +1,11 @@
 "use server";
 
-import { getDb, recordAudit } from "@ace/core";
+import { getDb, MANAGEMENT, recordAudit } from "@ace/core";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { getSignedInStaff } from "@/lib/auth";
+import { toActor } from "@/lib/actor";
+import { getSignedInStaff, type StaffSession } from "@/lib/auth";
+import { endHandOverOnThisPhone } from "@/lib/job-actor";
 import { requestContext } from "@/lib/request-context";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -102,6 +104,7 @@ export async function verifyCode(_previous: FormState, formData: FormData): Prom
     action: "staff.signed_in",
     ...ctx,
   });
+  await leaveFieldMode(staff);
   redirect("/");
 }
 
@@ -141,7 +144,16 @@ export async function confirmEnrolment(
     action: "staff.signed_in",
     ...ctx,
   });
+  await leaveFieldMode(staff);
   redirect("/");
+}
+
+/**
+ * A manager signing in on a phone that is still handed over takes it out of field mode: that hand-over is
+ * ended and its cookie removed. Only for owner and manager (who may end hand-overs). Never throws.
+ */
+async function leaveFieldMode(staff: StaffSession): Promise<void> {
+  await endHandOverOnThisPhone(await toActor(staff), MANAGEMENT.includes(staff.role));
 }
 
 export async function signOut() {

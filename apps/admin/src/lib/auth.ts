@@ -53,3 +53,31 @@ export async function requireStaff(allowed?: readonly StaffRole[]): Promise<Staf
 
   return staff;
 }
+
+/**
+ * The same checks as `requireStaff()` (signed in, active staff member, second step done), for routes that
+ * must answer with a status instead of a redirect: null when any check fails. Changes nothing (unlike
+ * `getSignedInStaff`, it never signs anyone out). Like `requireStaff`, it only looks at the staff sign-in:
+ * a handed-over phone's field cookie never counts here.
+ */
+export async function findStaff(): Promise<StaffSession | null> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+  const staff = await getDb().staffUser.findUnique({ where: { id: user.id } });
+  if (!staff || !staff.active) return null;
+  const { data: assurance } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assurance?.currentLevel !== "aal2") return null;
+  return { id: staff.id, email: staff.email, name: staff.name, role: staff.role };
+}
+
+/** True when this browser has a staff sign-in at all (the first step), whatever else is missing. */
+export async function hasStaffSignIn(): Promise<boolean> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return user !== null;
+}

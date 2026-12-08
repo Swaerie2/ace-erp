@@ -89,6 +89,53 @@ describe.skipIf(!dbTestsEnabled)("contact WhatsApp flag", () => {
   });
 });
 
+describe.skipIf(!dbTestsEnabled)("contact job report flag", () => {
+  const owner: Actor = { id: randomUUID(), role: "OWNER" };
+
+  it("is off unless ticked, is saved and exported, and changing it audits the field name only", async () => {
+    await withRollback(async (tx) => {
+      const { id } = await createCustomer(tx, manager, {
+        ...base(),
+        contact: contactSchema.parse({
+          name: "First",
+          phone: "0821234567",
+          receivesJobReports: "on",
+        }),
+      });
+      const same = contactSchema.parse({ name: "Rita", phone: "0821234568" });
+      const c = await addContact(tx, manager, id, same);
+      const flags = async () =>
+        Object.fromEntries(
+          (await tx.contact.findMany({ where: { customerId: id } })).map((x) => [
+            x.name,
+            x.receivesJobReports,
+          ]),
+        );
+      expect(await flags()).toEqual({ First: true, Rita: false });
+
+      const audit = () =>
+        tx.auditLog.findMany({
+          where: { entityId: id, action: "customer.contact_updated" },
+          select: { after: true },
+        });
+      await updateContact(tx, manager, c.id, same);
+      expect(await audit()).toHaveLength(0);
+
+      await updateContact(tx, manager, c.id, { ...same, receivesJobReports: true });
+      expect(await flags()).toEqual({ First: true, Rita: true });
+      const lines = await audit();
+      expect(lines).toEqual([{ after: { contactId: c.id, changed: ["receivesJobReports"] } }]);
+
+      const exported = await exportCustomerData(tx, owner, id);
+      expect(exported.customer.contacts.map((x) => x.receivesJobReports)).toEqual([true, true]);
+      await expect(
+        updateContact(tx, crew, c.id, { ...same, receivesJobReports: false }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      expect(await flags()).toEqual({ First: true, Rita: true });
+    });
+  });
+});
+
 describe.skipIf(!dbTestsEnabled)("contacts and properties", () => {
   it("adds, updates and removes contacts but keeps at least one", async () => {
     await withRollback(async (tx) => {

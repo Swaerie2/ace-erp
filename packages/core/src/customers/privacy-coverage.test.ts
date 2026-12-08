@@ -48,6 +48,7 @@ const CONTACT: Record<string, Rule> = {
   phone: "scrubbed",
   receivesQuotes: "kept: yes/no setting",
   receivesInvoices: "kept: yes/no setting",
+  receivesJobReports: "kept: yes/no setting",
   portalAccess: "scrubbed",
   portalInvitedAt: "scrubbed",
   portalWelcomedAt: "scrubbed",
@@ -72,6 +73,7 @@ const PROPERTY: Record<string, Rule> = {
   lawnSizeSqm: "kept: a measurement, not personal once the address is gone",
   grassType: "scrubbed",
   hasIrrigation: "kept: yes/no fact about the lawn",
+  isComplex: "kept: yes/no fact about the property, says nothing about who lives there",
   terrainNotes: "scrubbed",
   frequency: "kept: enum (weekly, monthly...)",
   preferredDay: "kept: day of the week, not personal",
@@ -284,6 +286,174 @@ const INVOICE_COUNTER: Record<string, Rule> = {
   lastSeq: "kept: whole number",
 };
 
+// Module 6: jobs. On anonymise the customer's rounds are ended, and what staff typed or the client signed is
+// wiped; visit dates, times and statuses stay. Photo, sign-off, correction, unit note and report link rows are
+// deleted outright, so their "kept" columns go with the row; "scrubbed" marks the typed or identifying values.
+const TEAM: Record<string, Rule> = {
+  id: "kept: identifier",
+  name: "kept: ACE's own team name, nothing about any customer",
+  archivedAt: "kept: timestamp",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
+const TEAM_MEMBER: Record<string, Rule> = {
+  id: "kept: identifier",
+  teamId: "kept: identifier",
+  name: "kept: ACE's own team member, not customer data",
+  staffUserId: "kept: staff id, not about the customer",
+  archivedAt: "kept: timestamp",
+  createdAt: "kept: timestamp",
+};
+
+const PROPERTY_UNIT: Record<string, Rule> = {
+  id: "kept: identifier",
+  propertyId: "kept: identifier",
+  label: "scrubbed",
+  archivedAt: "kept: timestamp, set by the scrub itself",
+  createdAt: "kept: timestamp",
+};
+
+const ROUND: Record<string, Rule> = {
+  id: "kept: identifier",
+  propertyId: "kept: identifier (the property row itself is scrubbed)",
+  teamId: "kept: identifier",
+  name: "scrubbed",
+  frequency: "kept: enum (weekly, monthly...)",
+  startDate: "kept: date the round started",
+  dayPosition: "kept: whole number, order in the team's day",
+  endedAt: "kept: timestamp, set by the scrub itself",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
+const ROUND_ITEM: Record<string, Rule> = {
+  id: "kept: identifier",
+  roundId: "kept: identifier",
+  sortOrder: "kept: whole number",
+  description: "scrubbed",
+};
+
+const VISIT: Record<string, Rule> = {
+  id: "kept: identifier",
+  propertyId: "kept: identifier (the property row itself is scrubbed)",
+  teamId: "kept: identifier",
+  date: "kept: date of the visit",
+  position: "kept: whole number, order in the team's day",
+  status: "kept: enum, not personal",
+  source: "kept: enum (round, extra or reschedule)",
+  adjusted: "kept: yes/no, was it moved or skipped by hand",
+  sourceQuoteId: "kept: identifier",
+  rescheduledFromId: "kept: identifier",
+  arrivedAt: "kept: timestamp",
+  completedAt: "kept: timestamp",
+  note: "scrubbed",
+  notDoneReason: "kept: enum (rain, locked gate...)",
+  notDoneNote: "scrubbed",
+  siteNoSignReason: "kept: enum (nobody on site or declined)",
+  mediaRemovedAt: "kept: timestamp",
+  reportStatus: "kept: enum (not sent, sent, failed...)",
+  reportSentAt: "kept: timestamp",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
+const VISIT_ROUND: Record<string, Rule> = {
+  id: "kept: identifier",
+  visitId: "kept: identifier",
+  roundId: "kept: identifier",
+  roundDate: "kept: date the round fell on",
+};
+
+const VISIT_ITEM: Record<string, Rule> = {
+  id: "kept: identifier",
+  visitId: "kept: identifier",
+  roundId: "kept: identifier",
+  sortOrder: "kept: whole number",
+  description: "scrubbed",
+  done: "kept: yes/no, was the work done",
+  undoneReason: "scrubbed",
+};
+
+const VISIT_PHOTO: Record<string, Rule> = {
+  id: "kept: identifier",
+  visitId: "kept: identifier",
+  unitId: "kept: identifier",
+  phase: "kept: enum (before, after, not done)",
+  state: "kept: enum (uploading or stored)",
+  byteSize: "kept: whole number, size of the picture",
+  thumbSize: "kept: whole number, size of the small picture",
+  width: "kept: whole number, picture width",
+  height: "kept: whole number, picture height",
+  createdAt: "kept: timestamp",
+};
+
+const VISIT_UNIT_NOTE: Record<string, Rule> = {
+  id: "kept: identifier",
+  visitId: "kept: identifier",
+  unitId: "kept: identifier",
+  reason: "scrubbed",
+};
+
+const VISIT_SIGN_OFF: Record<string, Rule> = {
+  id: "kept: identifier",
+  visitId: "kept: identifier",
+  kind: "kept: enum (team or site)",
+  name: "scrubbed",
+  strokes: "scrubbed",
+  createdAt: "kept: timestamp",
+};
+
+const VISIT_CORRECTION: Record<string, Rule> = {
+  id: "kept: identifier",
+  visitId: "kept: identifier",
+  text: "scrubbed",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+};
+
+// Like an invoice link: a hash, dates and a staff id, but it identifies a person's job report.
+const REPORT_LINK: Record<string, Rule> = {
+  id: "kept: identifier",
+  visitId: "kept: identifier",
+  tokenHash: "scrubbed",
+  expiresAt: "kept: timestamp",
+  revokedAt: "kept: timestamp",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  firstViewedAt: "kept: timestamp",
+  lastViewedAt: "kept: timestamp",
+};
+
+// ACE's own hand-overs of a phone to a team: nothing about any customer.
+const FIELD_SESSION: Record<string, Rule> = {
+  id: "kept: identifier",
+  tokenHash: "kept: one-way hash of a random value, for an ACE team's phone",
+  teamId: "kept: identifier",
+  memberId: "kept: identifier",
+  date: "kept: date the hand-over was for",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  expiresAt: "kept: timestamp",
+  endedAt: "kept: timestamp",
+};
+
+const STORAGE_DELETION: Record<string, Rule> = {
+  id: "kept: identifier",
+  objectKey: "kept: file name built only from record ids, waiting to be deleted",
+  createdAt: "kept: timestamp",
+};
+
+const JOB_SETTINGS: Record<string, Rule> = {
+  id: "kept: fixed singleton key",
+  photoRetentionMonths: "kept: whole number setting",
+  lastCleanupAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+  updatedById: "kept: staff id, not about the customer",
+};
+
 // The company logo: ACE's own image, nothing about any customer.
 const COMPANY_LOGO: Record<string, Rule> = {
   id: "kept: fixed singleton key",
@@ -326,4 +496,20 @@ describe("personal data coverage", () => {
   check("invoice links", Prisma.InvoiceLinkScalarFieldEnum, INVOICE_LINK);
   check("invoice counters", Prisma.InvoiceCounterScalarFieldEnum, INVOICE_COUNTER);
   check("company logo", Prisma.CompanyLogoScalarFieldEnum, COMPANY_LOGO);
+  check("teams", Prisma.TeamScalarFieldEnum, TEAM);
+  check("team members", Prisma.TeamMemberScalarFieldEnum, TEAM_MEMBER);
+  check("property units", Prisma.PropertyUnitScalarFieldEnum, PROPERTY_UNIT);
+  check("rounds", Prisma.RoundScalarFieldEnum, ROUND);
+  check("round items", Prisma.RoundItemScalarFieldEnum, ROUND_ITEM);
+  check("visits", Prisma.VisitScalarFieldEnum, VISIT);
+  check("visit rounds", Prisma.VisitRoundScalarFieldEnum, VISIT_ROUND);
+  check("visit items", Prisma.VisitItemScalarFieldEnum, VISIT_ITEM);
+  check("visit photos", Prisma.VisitPhotoScalarFieldEnum, VISIT_PHOTO);
+  check("visit unit notes", Prisma.VisitUnitNoteScalarFieldEnum, VISIT_UNIT_NOTE);
+  check("visit sign-offs", Prisma.VisitSignOffScalarFieldEnum, VISIT_SIGN_OFF);
+  check("visit corrections", Prisma.VisitCorrectionScalarFieldEnum, VISIT_CORRECTION);
+  check("report links", Prisma.ReportLinkScalarFieldEnum, REPORT_LINK);
+  check("field sessions", Prisma.FieldSessionScalarFieldEnum, FIELD_SESSION);
+  check("storage deletions", Prisma.StorageDeletionScalarFieldEnum, STORAGE_DELETION);
+  check("job settings", Prisma.JobSettingsScalarFieldEnum, JOB_SETTINGS);
 });

@@ -7,6 +7,8 @@ export { sendEmail, type EmailAttachment, type EmailMessage } from "./portal/ema
 export {
   INVOICE_SUBJECT,
   INVOICES_SUBJECT,
+  JOB_REPORT_PDF_NAME,
+  JOB_REPORT_SUBJECT,
   invoiceEmail,
   signInCodeEmail,
   welcomeEmail,
@@ -45,4 +47,5 @@ export * from "./customers";
 export * from "./services";
 export * from "./quotes";
 export * from "./invoices";
+export * from "./jobs";
 export * from "./company";

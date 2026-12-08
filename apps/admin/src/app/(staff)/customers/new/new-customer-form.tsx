@@ -14,8 +14,10 @@ import { createCustomerAction } from "../actions";
 const INITIAL = {
   receivesQuotes: "on",
   receivesInvoices: "on",
+  receivesJobReports: "on",
   contact_receivesQuotes: "on",
   contact_receivesInvoices: "on",
+  contact_receivesJobReports: "on",
 };
 
 export function NewCustomerForm() {
