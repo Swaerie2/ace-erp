@@ -46,7 +46,8 @@ export {
   type ReportWhatsAppContact,
 } from "./links";
 export * from "./photo-rules";
-// readJobReportRows, reportPhotoSizes and readPdfPhotos (no access check) are deliberately not exported.
+// readJobReportRows, readBusinessContact, reportPhotoSizes and readPdfPhotos (no access check) are deliberately
+// not exported.
 export {
   JOB_REPORT_BUSINESS_NAME,
   PDF_PHOTO_BUDGET,
@@ -54,6 +55,7 @@ export {
   formatTimeOnSite,
   loadJobReport,
   selectPdfPhotos,
+  type BusinessContact,
   type JobReportDocument,
   type JobReportPhotoGroup,
   type JobReportRows,

@@ -54,6 +54,7 @@ function report(overrides: Partial<JobReportDocument> = {}): JobReportDocument {
     unitCount: null,
     photoCount: 3,
     mediaRemoved: false,
+    contact: { phone: "", email: "", website: "" },
     ...overrides,
   };
 }

@@ -211,6 +211,7 @@ describe("jobs barrel", () => {
       "jobExportFor",
       "jobReportRecipients",
       "readJobReportRows",
+      "readBusinessContact",
       "reportPhotoSizes",
       "readPdfPhotos",
     ]) {

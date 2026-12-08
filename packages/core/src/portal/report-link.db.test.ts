@@ -8,6 +8,7 @@ import { makeJobProperty, makeTeam, makeVisit, manager } from "../jobs/test-help
 import { generateLinkToken } from "../quotes/token";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import { checkReportPhotoViaLink, getReportViaLink, recordReportLinkView } from "./report-link";
+import { readPortalReportRows } from "./report-read";
 import { asPortal } from "./test-helpers";
 
 // Links are made with the staff function (normal login); every portal-side call runs as the ace_portal role,
@@ -150,6 +151,22 @@ describe.skipIf(!dbTestsEnabled)("private job report links, portal side, run as 
       const text = JSON.stringify(view);
       expect(text).not.toContain("ZZ E2E staff only");
       expect(text).not.toContain(job.customerId);
+    });
+  });
+
+  it("reads the business phone, email and website as ace_portal", async () => {
+    await withRollback(async (tx) => {
+      const contact = {
+        phone: "082 000 0000",
+        email: "zz-e2e@example.com",
+        website: "example.com",
+      };
+      await tx.quoteWording.update({ where: { id: "singleton" }, data: contact });
+      const job = await linkedComplexJob(tx);
+      const rows = await asPortal(tx, () => readPortalReportRows(tx, { id: job.visitId }));
+      expect(rows?.contact).toEqual(contact);
+      const view = await asPortal(tx, () => getReportViaLink(tx, job.token));
+      expect(view?.doc.contact).toEqual(contact);
     });
   });
 
