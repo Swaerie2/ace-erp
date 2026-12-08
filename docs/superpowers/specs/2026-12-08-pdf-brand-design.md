@@ -32,7 +32,7 @@ The content, wording and order of each document; which photos are drawn and the 
 
 ## Data
 
-- **Job report contact details.** `JobReportDocument` gains `business: { name, phone, email, website }` (phone, email and website may be empty strings). The name stays the fixed `JOB_REPORT_BUSINESS_NAME`. Phone, email and website are read live from the `quote_wording` row (the same settings the quote and invoice snapshots are taken from) by both report readers: the staff app's and the portal's shared `report-read.ts`. A job report is not a frozen document, so live values are right.
+- **Job report contact details.** `JobReportDocument` gains `contact: { phone, email, website }` (each may be an empty string); `businessName` stays the fixed `JOB_REPORT_BUSINESS_NAME`. Phone, email and website are read live from the `quote_wording` row (the same settings the quote and invoice snapshots are taken from) by both report readers: the staff app's and the portal's shared `report-read.ts`. A job report is not a frozen document, so live values are right.
 - **Migration** (one, owner's yes before applying): `GRANT SELECT ("id", "phone", "email", "website") ON "quote_wording" TO "ace_portal"` and a policy `ace_portal_access` FOR SELECT TO `ace_portal` USING (`"id" = 'singleton'`), the same pattern as `invoice_settings` in `20261128120000_invoices_portal`. The frozen grants test (`EXPECTED_PORTAL_GRANTS`) gains these four entries.
 - Quotes, invoices and statements already carry phone, email and website in their frozen snapshots. Nothing changes there.
 
