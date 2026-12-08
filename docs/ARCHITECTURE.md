@@ -749,7 +749,9 @@ These apply to every module. A module is not finished until it follows all of th
   created or changed, when the week board is opened and when a day list for today or later is opened. Ending a
   round takes it off its unstarted visits from today on at once.
   Changing one visit (move, reorder, skip, extra job) never changes its round. A missed visit stays on the Missed
-  list for 90 days unless it is rescheduled; Reschedule makes a new visit linked to the missed one.
+  list for 90 days unless it is rescheduled; a visit nobody recorded (from before today and still planned or in
+  progress) stays on the list with no age limit until it is recorded. Reschedule makes a new visit linked to the
+  missed one.
 - **Hand-over.** On a phone, an owner or manager opens My day, Hand over, and picks a team and a member.
   `handOverAction` ends any hand-over the phone still holds, starts a field session (`startFieldSession`), signs
   this phone only out of the staff sign-in (`signOut({ scope: "local" })`; if that fails, the new hand-over is
@@ -766,8 +768,11 @@ These apply to every module. A module is not finished until it follows all of th
   which never looks at the field cookie, so the phone is treated as signed out there. The day layout has no staff
   header or links. In core, `requireVisitAccess` reads the field session again from the database (not ended, not
   expired, for today, member and team unarchived) and requires the visit's team and date to match it; crew get the
-  same rule through their team membership. Every refusal for a field phone or crew, and an unknown visit for
-  anyone, is the same sentence, "That job could not be found.", so the answer never tells which check failed.
+  same rule through their team membership. Every field action re-checks the session, the team and the visit date:
+  once more after it takes the visit lock (`recheckVisitAccess`), so a visit the office moved to another team or
+  day, or a hand-over ended, while the phone waited is refused and nothing is written. Every refusal for a field
+  phone or crew, and an unknown visit for anyone, is the same sentence, "That job could not be found.", so the
+  answer never tells which check failed.
 - **The proxy and `/api/day`.** The proxy lets `/day`, `/api/day/...` and `/api/report-media/...` through
   without the sign-in redirect (`lib/proxy-paths.ts`), and `/api/day/` is left out of the proxy matcher
   altogether, so a photo upload's body is not copied into memory by the proxy (and cut by its body limit) before
@@ -786,8 +791,8 @@ These apply to every module. A module is not finished until it follows all of th
   correction in the office and the original stays.
 - **Photos.** The phone shrinks each photo before upload (long side 1600 pixels, at most 1 MB) and makes a small
   copy (480 pixels, at most 150 KB). The server checks the file's own bytes (`jpeg.ts`: JPEG only, at most 2000
-  pixels a side), writes it again without its APP segments and comments (so location, camera and time details are
-  removed), checks the size again and the per-job limits, and stores both files in the private bucket
+  pixels a side), writes it again without its metadata segments (only a plain JFIF header is kept, so location,
+  camera and time details are removed), checks the size again and the per-job limits, and stores both files in the private bucket
   `job-photos` as `visits/<visitId>/<photoId>.jpg` and `.s.jpg`. Keys are built only from checked uuids. The
   database backs up the sizes (a photo at most 1 MB, its small copy at most 150 KB). The bucket has no public
   addresses: the staff screens and the phone get photos through `/api/day/photos/<photoId>`, with the same access
@@ -801,12 +806,16 @@ These apply to every module. A module is not finished until it follows all of th
 - **Report photos for the portal.** The portal gets photo bytes from the staff app's
   `/api/report-media/<photoId>?size=small|full`, sending `Authorization: Bearer <REPORT_MEDIA_SECRET>` (a
   redirect is never followed; 10 seconds at most). `readPhotoForReport` compares hashes of the two secrets in
-  constant time and serves only a stored photo of a completed job whose photos have not been removed; anything else
-  is 404. Before asking, the portal checks the link and that the photo is a before or after photo of that link's
+  constant time and serves only a stored before or after photo of a completed job whose photos have not been
+  removed; anything else is 404. The portal's report PDF gives all its photo fetches one shared deadline of 25
+  seconds (`REPORT_PDF_DEADLINE_MS`); photos not fetched by then are left out and counted, and the PDF is still
+  drawn. Before asking, the portal checks the link and that the photo is a before or after photo of that link's
   own job. The secret (`getReportMediaSecret` in `jobs/config.ts`): with no value in development or test, a fixed
   development-only stand-in is used; a value shorter than 32 characters is refused everywhere; in production a
-  missing value is refused. The portal checks the secret and `ADMIN_URL` at start-up
-  (`apps/portal/src/instrumentation.ts`) and does not start in production without them.
+  missing value is refused. In production `ADMIN_URL` must be a public https address (not localhost, not a raw IP
+  address), as the private link address must be. The portal checks the secret and `ADMIN_URL` at start-up
+  (`apps/portal/src/instrumentation.ts`) and does not start in production without them; the staff app checks the
+  secret at start-up (`apps/admin/src/instrumentation.ts`) and does not start in production without it.
 - **The report email.** After completion is saved, the report is sent with `after()` as the same job actor
   (`deliverJobReportLater`). The send is claimed first (the state goes to FAILED by a conditional update), so only
   one send runs at a time and a crash part way shows Report not sent. Recipients (`jobReportRecipients`): contacts
@@ -814,8 +823,10 @@ These apply to every module. A module is not finished until it follows all of th
   an agency, at the agency (for any property of that customer), each only while that customer is neither archived
   nor anonymised; each address once. One email per address with the PDF attached (small photos within an 11 MB
   photo budget, so the email stays under 15 MB; a very large job keeps the house or common area photos and then one
-  before and one after per unit, as far as they fit) and one private link. No ticked address is shown as such; a failure never undoes
-  the completion. The office job page shows the state with Send or Resend (each time with a new link) and Download
+  before and one after per unit, as far as they fit) and one private link. Just before the emails go, a short
+  transaction takes the visit lock, reads the customer again and makes the link there: a customer archived or
+  anonymised meanwhile gets no email and no link (the report shows as not sent). No ticked address is shown as
+  such; a failure never undoes the completion. The office job page shows the state with Send or Resend (each time with a new link) and Download
   PDF. The new tick starts on for contacts who received invoices when the migration ran, and is ticked by default
   on new contacts and CSV imports.
 - **Private report links.** `links.ts` makes a 256-bit token (the quote link generator); only its SHA-256 hash is
@@ -863,9 +874,9 @@ These apply to every module. A module is not finished until it follows all of th
 
 ### Known limitations and follow-ups
 
-- The staff app has no start-up check for `SUPABASE_SERVICE_ROLE_KEY` or `REPORT_MEDIA_SECRET`. A missing key
-  shows only when a photo is saved ("The photo could not be saved"); a missing or different secret shows only as
-  report photos that do not load on the portal (logged there with fixed words).
+- The staff app has no start-up check for `SUPABASE_SERVICE_ROLE_KEY`. A missing key shows only when a photo is
+  saved ("The photo could not be saved"). A secret that differs between the two apps shows only as report photos
+  that do not load on the portal (logged there with fixed words).
 - The clean-up runs only when an owner or manager uses the office. If nobody does, nothing is cleared until
   someone does or the owner presses Clean up now. A large backlog is cleared over several runs.
 - Visits exist only 28 days ahead, made when the board, a day list or a round is opened or saved; a week further
@@ -891,11 +902,12 @@ These apply to every module. A module is not finished until it follows all of th
       go in `.env.local`, so this can be done in the Supabase dashboard). Check that it is private: a photo address
       opened without signing in must fail.
 - [ ] In the staff app's hosting settings: `SUPABASE_SERVICE_ROLE_KEY` (the staff app only, never the portal),
-      `REPORT_MEDIA_SECRET` and `PORTAL_URL` (the portal's public https address; without a usable one, report emails
-      go out without the private link and Send on WhatsApp refuses).
+      `REPORT_MEDIA_SECRET` (the staff app does not start in production without it) and `PORTAL_URL` (the portal's
+      public https address; without a usable one, report emails go out without the private link and Send on
+      WhatsApp refuses).
 - [ ] In the portal's hosting settings: the same `REPORT_MEDIA_SECRET` (at least 32 random characters, the same
       value in both apps, typed in the dashboards only, never in chat or git) and `ADMIN_URL`, the staff app's public
-      address. The portal does not start in production without them. The staff app does not read `ADMIN_URL` today;
+      https address (not localhost, not a raw IP address). The portal does not start in production without them. The staff app does not read `ADMIN_URL` today;
       setting it there too keeps the two apps' settings alike.
 - [ ] Move to a paid Supabase plan before photos build up (the free 1 GB of storage is not enough for normal use),
       and check the backups, including what they cover: the photo files live in storage, not in the database.
