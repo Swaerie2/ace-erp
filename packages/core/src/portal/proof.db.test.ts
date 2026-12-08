@@ -122,6 +122,11 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       );
       expect(page2?.jobs.map((j) => j.visitId)).toEqual(ids.slice(0, 3).reverse());
       expect(page2?.hasMore).toBe(false);
+      const notANumber = await asPortal(tx, () =>
+        listPortalPropertyJobs(tx, scope, mine.propertyId, { perPage: Number.NaN }),
+      );
+      expect(notANumber).not.toBeNull();
+      expect(notANumber?.jobs.length).toBeGreaterThan(0);
 
       const other = await makeClient(tx);
       expect(
@@ -158,6 +163,37 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       const newScope = await scopeOf(tx, newAgency.email);
       const proof = await asPortal(tx, () => listPortalProof(tx, newScope, NOW));
       expect(proof.groups.find((g) => g.customerId === complex.customerId)?.managed).toBe(true);
+    });
+  });
+
+  it("follows an agency move on the report, photo and property page", async () => {
+    await withRollback(async (tx) => {
+      const team = await makeTeam(tx);
+      const oldAgency = await makeClient(tx, { name: "ZZ E2E Old Agency" });
+      const newAgency = await makeClient(tx, { name: "ZZ E2E New Agency" });
+      const complex = await makeClient(tx, { managedById: oldAgency.customerId });
+      const job = await finishedJob(tx, complex.propertyId, team, "2099-06-01");
+      const photo = await addPhoto(tx, job, "BEFORE");
+
+      // [report found, photo allowed, property page found] for the email's current scope.
+      const reach = async (email: string) => {
+        const scope = await scopeOf(tx, email);
+        return asPortal(tx, async () => [
+          (await getPortalReport(tx, scope, job)) !== null,
+          await checkPortalReportPhoto(tx, scope, job, photo),
+          (await listPortalPropertyJobs(tx, scope, complex.propertyId)) !== null,
+        ]);
+      };
+      expect(await reach(oldAgency.email)).toEqual([true, true, true]);
+      expect(await reach(newAgency.email)).toEqual([false, false, false]);
+
+      await tx.customer.update({
+        where: { id: complex.customerId },
+        data: { managedById: newAgency.customerId },
+        select: { id: true },
+      });
+      expect(await reach(oldAgency.email)).toEqual([false, false, false]);
+      expect(await reach(newAgency.email)).toEqual([true, true, true]);
     });
   });
 
@@ -215,6 +251,31 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       await tx.customer.update({ where: { id: mine.customerId }, data: { anonymisedAt: new Date() }, select: { id: true } });
       expect(await asPortal(tx, () => getPortalReport(tx, scope, job))).toBeNull();
       expect(await asPortal(tx, () => hasPortalProperties(tx, scope))).toBe(false);
+      expect((await asPortal(tx, () => listPortalProof(tx, scope, NOW))).groups).toEqual([]);
+    });
+  });
+
+  it("shows nothing of a customer archived after the scope was taken", async () => {
+    await withRollback(async (tx) => {
+      const team = await makeTeam(tx);
+      const mine = await makeClient(tx);
+      const job = await finishedJob(tx, mine.propertyId, team, "2099-06-10");
+      const photo = await addPhoto(tx, job, "BEFORE");
+      // Taken first: loadPortalScope already drops archived customers, so only `inScope` can refuse here.
+      const scope = await scopeOf(tx, mine.email);
+      await tx.customer.update({
+        where: { id: mine.customerId },
+        data: { status: "ARCHIVED", archivedAt: new Date() },
+        select: { id: true },
+      });
+
+      await asPortal(tx, async () => {
+        expect((await listPortalProof(tx, scope, NOW)).groups).toEqual([]);
+        expect(await getPortalReport(tx, scope, job)).toBeNull();
+        expect(await checkPortalReportPhoto(tx, scope, job, photo)).toBe(false);
+        expect(await listPortalPropertyJobs(tx, scope, mine.propertyId)).toBeNull();
+        expect(await hasPortalProperties(tx, scope)).toBe(false);
+      });
     });
   });
 
@@ -253,6 +314,22 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       const mine = await makeClient(tx);
       const scope = await scopeOf(tx, mine.email);
       expect(await asPortal(tx, () => hasPortalProperties(tx, scope))).toBe(true);
+    });
+  });
+
+  it("says no property when the scope's customers have none left", async () => {
+    await withRollback(async (tx) => {
+      const a = await makeClient(tx);
+      const b = await makeClient(tx);
+      const scopeA = await scopeOf(tx, a.email);
+      // An archived property still counts, so move A's only property to B instead.
+      await tx.property.update({
+        where: { id: a.propertyId },
+        data: { customerId: b.customerId },
+        select: { id: true },
+      });
+      expect(await asPortal(tx, () => hasPortalProperties(tx, scopeA))).toBe(false);
+      expect((await asPortal(tx, () => listPortalProof(tx, scopeA, NOW))).groups).toEqual([]);
     });
   });
 

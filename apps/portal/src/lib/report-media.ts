@@ -82,8 +82,8 @@ export async function reportPhotoForProof(
 }
 
 /**
- * The small pictures for the report PDF, of photos in a report read through a live link (getReportViaLink),
- * fetched a few at a time. A photo that cannot be had is left out and counted in `missing`. `deadline` is
+ * The small pictures for the report PDF, of photos in a report the caller has already allowed (a live
+ * private link, or a signed-in person's in-scope job), fetched a few at a time. A photo that cannot be had is left out and counted in `missing`. `deadline` is
  * one overall signal shared by every fetch (REPORT_PDF_DEADLINE_MS): once it fires, the photos not yet
  * fetched count as missing too, and the PDF is drawn with the rest.
  */

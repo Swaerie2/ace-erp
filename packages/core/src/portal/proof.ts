@@ -126,7 +126,10 @@ export async function listPortalPropertyJobs(
   if (!isUuid(propertyId)) return null;
   const asked = Math.floor(opts.page ?? 1);
   const page = Number.isFinite(asked) && asked >= 1 ? Math.min(asked, 10_000) : 1;
-  const perPage = Math.min(Math.max(Math.floor(opts.perPage ?? PROOF_JOBS_PER_PAGE), 1), PROOF_JOBS_PER_PAGE);
+  const askedPer = Math.floor(opts.perPage ?? PROOF_JOBS_PER_PAGE);
+  const perPage = Number.isFinite(askedPer)
+    ? Math.min(Math.max(askedPer, 1), PROOF_JOBS_PER_PAGE)
+    : PROOF_JOBS_PER_PAGE;
   const property = await store.property.findFirst({
     where: { id: propertyId.toLowerCase(), ...inScope(scope) },
     select: {

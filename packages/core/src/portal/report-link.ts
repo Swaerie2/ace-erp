@@ -17,8 +17,9 @@ import type { PortalStore } from "./store";
  * false), so the page can only ever say "not found". Rate limiting is the app's job (checkRateLimit with the
  * hashed visitor address; kind "media" for photos).
  *
- * The portal database login may read every report link and every unit, so each read below is narrowed by the
- * checked link: its visit, and that visit's property. Nothing is ever looked up by an id the caller supplies
+ * The portal database login may read every report link and every unit, so each read (here and in
+ * report-read.ts) is narrowed by the checked link through `showableVisit` and the link's own visit id: its
+ * visit, and that visit's property. Nothing is ever looked up by an id the caller supplies
  * alone. Every column is named (the login has column rights only).
  */
 

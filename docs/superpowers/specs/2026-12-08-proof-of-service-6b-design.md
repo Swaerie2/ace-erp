@@ -51,7 +51,7 @@ The portal login may read only COMPLETED visits (the 6a policy). That stays as i
 - Only completed jobs are readable by the portal login, enforced by the database policy and by every query's own filter.
 - Scope is checked on every page, PDF and photo request, from live data. An out-of-scope, unfinished or unknown visit gives the same "not found".
 - Anonymised or archived customers show nothing (6a already deletes photos, signatures, names and notes on anonymise).
-- No audit lines (read-only pages). Logs carry fixed words and ids only.
+- No audit lines (read-only pages). Logs carry fixed words only: never ids, tokens, emails or names.
 
 ## Testing
 
