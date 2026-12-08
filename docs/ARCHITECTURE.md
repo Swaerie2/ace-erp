@@ -891,7 +891,8 @@ These apply to every module. A module is not finished until it follows all of th
 - Storage used is worked out from the photo rows (each photo and its small copy), not read from the bucket.
 - The `__Host-ace-field` cookie could not be tested over http. Check it on the first https deployment.
 - The day screens and the portal have no automated browser tests. The real-browser check at phone size (with real
-  photo uploads) is done by hand and was still pending when this was written.
+  photo uploads, the portal on its own `ace_portal` login and a check that the photo bucket refuses anonymous
+  requests) was done by hand on 2026-12-08 with made-up data; repeat it after changes to the day screens.
 
 ### Before real customer data goes in
 

@@ -1,6 +1,6 @@
 # Module 6: jobs, rounds, the team's day and job reports
 
-Status: Stage 6a implemented on branch module-6-jobs, browser check pending. Stage 6b (portal proof of service) planned, not started. Design approved by the owner in conversation (2026-12-04). Builds on Modules 1 to 5 (customers, quotes and agreed scope, client portal, invoices).
+Status: Stage 6a implemented on branch module-6-jobs and checked in a real browser at phone size (2026-12-08). Stage 6b (portal proof of service) planned, not started. Design approved by the owner in conversation (2026-12-04). Builds on Modules 1 to 5 (customers, quotes and agreed scope, client portal, invoices).
 
 ## Purpose
 
