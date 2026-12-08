@@ -308,48 +308,51 @@ describe.skipIf(!dbTestsEnabled)("the visit refresh", () => {
     });
   });
 
-  it("takes a round off untouched visits when it stops running, whatever stopped it", async () => {
-    await withRollback(async (tx) => {
-      type Setup = Awaited<ReturnType<typeof setUp>> & { roundId: string };
-      const causes: [string, (s: Setup) => Promise<unknown>][] = [
-        ["round ended", (s) => endRoundRow(tx, s.roundId)],
-        [
-          "property archived",
-          (s) => tx.property.update({ where: { id: s.propertyId }, data: { archivedAt: NOW } }),
-        ],
-        ["customer paused", (s) => setCustomer(tx, s.customerId, { status: "PAUSED" })],
-        ["customer a lead", (s) => setCustomer(tx, s.customerId, { status: "LEAD" })],
-        ["customer archived", (s) => setCustomer(tx, s.customerId, { status: "ARCHIVED" })],
-        ["customer anonymised", (s) => setCustomer(tx, s.customerId, { anonymisedAt: NOW })],
-        [
-          "agreement ended",
-          (s) => tx.quote.update({ where: { id: s.quoteId }, data: { agreementEndedAt: NOW } }),
-        ],
-        [
-          "acceptance reversed",
-          (s) => tx.quote.update({ where: { id: s.quoteId }, data: { status: "ISSUED" } }),
-        ],
-        [
-          "no monthly work left",
-          (s) =>
-            tx.quoteLine.updateMany({
-              where: { quoteId: s.quoteId },
-              data: { billing: "ONCE_OFF" },
-            }),
-        ],
-      ];
-      for (const [cause, stop] of causes) {
+  type StopSetup = Awaited<ReturnType<typeof setUp>> & { roundId: string };
+  // One transaction per cause: all of them in one rolled-back transaction ran past its time limit.
+  const stopCauses: [string, (tx: Tx, s: StopSetup) => Promise<unknown>][] = [
+    ["round ended", (tx, s) => endRoundRow(tx, s.roundId)],
+    [
+      "property archived",
+      (tx, s) => tx.property.update({ where: { id: s.propertyId }, data: { archivedAt: NOW } }),
+    ],
+    ["customer paused", (tx, s) => setCustomer(tx, s.customerId, { status: "PAUSED" })],
+    ["customer a lead", (tx, s) => setCustomer(tx, s.customerId, { status: "LEAD" })],
+    ["customer archived", (tx, s) => setCustomer(tx, s.customerId, { status: "ARCHIVED" })],
+    ["customer anonymised", (tx, s) => setCustomer(tx, s.customerId, { anonymisedAt: NOW })],
+    [
+      "agreement ended",
+      (tx, s) => tx.quote.update({ where: { id: s.quoteId }, data: { agreementEndedAt: NOW } }),
+    ],
+    [
+      "acceptance reversed",
+      (tx, s) => tx.quote.update({ where: { id: s.quoteId }, data: { status: "ISSUED" } }),
+    ],
+    [
+      "no monthly work left",
+      (tx, s) =>
+        tx.quoteLine.updateMany({
+          where: { quoteId: s.quoteId },
+          data: { billing: "ONCE_OFF" },
+        }),
+    ],
+  ];
+
+  it.each(stopCauses)(
+    "takes a round off untouched visits when it stops running: %s",
+    async (cause, stop) => {
+      await withRollback(async (tx) => {
         const s = await setUp(tx);
         const roundId = await makeRound(tx, { propertyId: s.propertyId, teamId: s.teamId });
         await sync(tx, [s.propertyId]);
         expect(await datesOf(tx, s.propertyId), cause).toEqual(MONDAYS);
-        await stop({ ...s, roundId });
+        await stop(tx, { ...s, roundId });
         await sync(tx, [s.propertyId]);
         expect(await datesOf(tx, s.propertyId), cause).toEqual([]);
         expect(await tx.visitRound.count({ where: { roundId } }), cause).toBe(0);
-      }
-    });
-  });
+      });
+    },
+  );
 
   it("leaves started and past visits exactly as they are", async () => {
     await withRollback(async (tx) => {
