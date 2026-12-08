@@ -1,6 +1,6 @@
 # Branded PDFs: job reports, quotes, invoices and statements
 
-Status: Design approved by the owner in conversation (2026-12-08). Not built yet. Branch `pdf-brand`.
+Status: Design approved by the owner in conversation (2026-12-08). Implemented on branch `pdf-brand`.
 
 ## Purpose
 

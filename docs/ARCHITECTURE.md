@@ -241,9 +241,10 @@ These apply to every module. A module is not finished until it follows all of th
   wording and the content hash stay. Anonymised customers' quotes cannot be accepted, declined or
   reversed. The privacy guard test covers every quote column, and the customer export includes the
   customer's quotes.
-- **PDF:** generated on the server with the built-in PDF fonts (Helvetica), so no font files are
-  bundled. The staff route is staff only; clients get the same PDF (without their email or phone)
-  from the portal at `/q/<token>/pdf`, which is refused for bots and rate limited.
+- **PDF:** generated on the server in the brand look with embedded fonts (see "Branded client PDFs"
+  near the end; it first used the built-in Helvetica). The staff route is staff only; clients get
+  the same PDF (without their email or phone) from the portal at `/q/<token>/pdf`, which is refused
+  for bots and rate limited.
 - **Hand-written SQL:** the check constraints, the RLS and REVOKE statements, the unique index on
   the quote number and the seeded `quote_wording` row in the quotes migration are hand-written SQL
   that Prisma does not know about (same note as services). Any generated migration must be read for
@@ -934,6 +935,17 @@ These apply to every module. A module is not finished until it follows all of th
 ### Before real customer data goes in
 
 - Apply `20261208120000_portal_next_visits` on the live project (with the other migrations).
+
+## Branded client PDFs
+
+- **One look.** The job report, quote, invoice and statement PDFs share `packages/ui/src/pdf-brand.tsx`: the website's colours, the embedded Poppins (headings) and Inter (text) fonts, the green header band on page 1 with a slim strip on later pages, and a footer with the business contact details and page numbers.
+- **Fonts.** The font files and their licences live in `packages/ui/fonts`. They are embedded through `src/generated/pdf-fonts.ts`, so nothing is read from disk at run time; after changing a font, run `node packages/ui/scripts/embed-fonts.mjs` and commit the new module. Use TTF files: WOFF2 does not work with the PDF library.
+- **Job report contact.** The job report reads the business phone, email and website live from the quote wording settings for its footer. The portal login may read only those three columns (migration `20261208150000_portal_business_contact`).
+- **Samples.** To see every PDF with made-up data, run `PDF_SAMPLES_DIR=<folder> npm run test -w @ace/ui -- pdf-samples` (Git Bash). It writes 14 files, each with and without a logo. `PDF_SAMPLES_LOGO` (a PNG or JPEG) and `PDF_SAMPLES_PHOTO` (a JPEG) are optional and make them look real; keep those pictures out of the repository. The normal test run skips this.
+
+### Before real customer data goes in
+
+- Apply `20261208150000_portal_business_contact` on the live project (with the other migrations).
 
 ## Working agreement
 
