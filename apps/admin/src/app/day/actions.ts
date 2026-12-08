@@ -21,7 +21,7 @@ import {
   type JobActor,
 } from "@ace/core";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
 import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
@@ -168,7 +168,9 @@ export async function handOverAction(
   } catch {
     console.error("A sign-out for a hand-over could not be written to the audit log.");
   }
-  return { ok: true, nonce: stamp() };
+  // Straight to the day from here: re-showing the hand-over page would send the signed-out phone to
+  // the staff sign-in (that page starts with requireStaff). Replace keeps Back off the hand-over form.
+  redirect("/day", RedirectType.replace);
 }
 
 // --- doing a job ----------------------------------------------------------------------------------

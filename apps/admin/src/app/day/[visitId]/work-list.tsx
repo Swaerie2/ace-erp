@@ -16,9 +16,12 @@ function stateWords(item: JobItem): string {
 /** One line of work: Done, or Not done with a short reason, or the tick cleared. */
 function WorkItem({ visitId, item }: { visitId: string; item: JobItem }) {
   const { state, submit, pending } = useDayAction(setItemAction);
-  const [asking, setAsking] = useState(false);
+  // The reason box stays open only until the saved answer comes back (the item then changes); a failed
+  // save leaves it open with the error.
+  const saved = `${item.done}|${item.undoneReason ?? ""}`;
+  const [askingFor, setAskingFor] = useState<string | null>(null);
   const reasonId = useId();
-  const showReason = asking || item.done === false;
+  const showReason = askingFor === saved;
   return (
     <li className="space-y-2 py-3">
       <p className="break-words font-semibold text-charcoal">{item.description}</p>
@@ -41,8 +44,9 @@ function WorkItem({ visitId, item }: { visitId: string; item: JobItem }) {
             Done<span className="sr-only">: {item.description}</span>
           </button>
           {!showReason ? (
-            <button type="button" onClick={() => setAsking(true)} className={dayButtonClass}>
-              Not done<span className="sr-only">: {item.description}</span>
+            <button type="button" onClick={() => setAskingFor(saved)} className={dayButtonClass}>
+              {item.done === false ? "Change the reason" : "Not done"}
+              <span className="sr-only">: {item.description}</span>
             </button>
           ) : null}
           {item.done !== null ? (

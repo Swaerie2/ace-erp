@@ -291,7 +291,7 @@ export function PhotoSection({
           htmlFor={cameraId}
           className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full bg-forest px-5 py-3 font-display text-base font-semibold text-cream hover:bg-forest-deep focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-forest"
         >
-          Take a {PHOTO_PHASE_LABELS[phase].toLowerCase()} photo
+          Take {phase === "AFTER" ? "an" : "a"} {PHOTO_PHASE_LABELS[phase].toLowerCase()} photo
           {isComplex
             ? ` (${chosenUnit === "" ? "common area" : `unit ${open.find((u) => u.id === chosenUnit)?.label ?? ""}`})`
             : ""}

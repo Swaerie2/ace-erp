@@ -1,6 +1,7 @@
 "use client";
 
 import { useFocusOnFeedback } from "@ace/ui/use-focus-on-feedback";
+import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { buttonClass, inputClass } from "@/components/auth-card";
 import { createReportLinkAction } from "./actions";
@@ -37,6 +38,7 @@ export function ReportWhatsAppBlock({
   const firstReady = contacts.find((c) => c.status === "ok") ?? contacts[0];
   const [contactId, setContactId] = useState(firstReady?.id ?? "");
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [nonce, setNonce] = useState<number | undefined>(undefined);
@@ -72,6 +74,8 @@ export function ReportWhatsAppBlock({
           // before the server answered, a plain link is shown instead.
           if (tab && !tab.closed) tab.location.href = result.url;
           else setFallbackUrl(result.url);
+          // A new link was made: bring "Links made" up to date.
+          router.refresh();
         } else {
           tab?.close();
           setError(result && "error" in result ? result.error : FAILED);

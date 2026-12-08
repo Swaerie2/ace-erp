@@ -197,7 +197,7 @@ export function JobReportView({
         ) : null}
         {doc.groups.map((group, i) => (
           <div key={i} className="mt-4">
-            <h4 className="font-semibold">{group.title}</h4>
+            {group.kind === "house" ? null : <h4 className="font-semibold">{group.title}</h4>}
             {group.note ? <p className="mt-1 break-words text-charcoal/70">{group.note}</p> : null}
             {doc.mediaRemoved ? null : (
               <div className="mt-2 grid grid-cols-2 gap-3">

@@ -154,9 +154,11 @@ function Group({
   if (rows === 0 && !group.note) return null;
   return (
     <>
-      <Text style={s.h3} minPresenceAhead={rows > 0 ? PHOTO_HEIGHT + 16 : 24}>
-        {group.title}
-      </Text>
+      {group.kind === "house" ? null : (
+        <Text style={s.h3} minPresenceAhead={rows > 0 ? PHOTO_HEIGHT + 16 : 24}>
+          {group.title}
+        </Text>
+      )}
       {group.note ? <Text style={[s.muted, { marginBottom: 4 }]}>{group.note}</Text> : null}
       {Array.from({ length: rows }, (_, i) => {
         const b = before[i];
