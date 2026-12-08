@@ -29,12 +29,9 @@ export const BRAND = {
 export const BODY_FONT = "Inter";
 export const DISPLAY_FONT = "Poppins";
 
-// Registered once per process, at import time. Next dev reloads modules, so the flag lives on globalThis
-// rather than in a module variable.
-const FONTS_REGISTERED = Symbol.for("ace.pdfFontsRegistered");
-const registry = globalThis as { [FONTS_REGISTERED]?: boolean };
-if (!registry[FONTS_REGISTERED]) {
-  registry[FONTS_REGISTERED] = true;
+// Registered once, at import time. The check asks react-pdf's own font store, so a module reload
+// does not register twice and a fresh font store always gets the fonts.
+if (!Font.getRegisteredFontFamilies().includes(BODY_FONT)) {
   Font.register({
     family: BODY_FONT,
     fonts: [
