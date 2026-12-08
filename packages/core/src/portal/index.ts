@@ -71,6 +71,25 @@ export {
   recordReportLinkView,
   type ReportLinkView,
 } from "./report-link";
+// Proof of service for signed-in people (Module 6b): scope-based, finished jobs only (see proof.ts).
+export {
+  checkPortalReportPhoto,
+  getPortalReport,
+  hasPortalProperties,
+  listPortalPropertyJobs,
+  listPortalProof,
+  type PortalPropertyJobs,
+} from "./proof";
+export {
+  PROOF_JOBS_PER_PAGE,
+  PROOF_JOBS_PER_PROPERTY,
+  proofDayLabel,
+  type PortalProof,
+  type ProofCustomerGroup,
+  type ProofJob,
+  type ProofProperty,
+} from "./proof-view";
+export type { PortalReportView } from "./report-read";
 // Fetching report photos from the staff app with the shared secret; the caller checks the link first.
 export {
   REPORT_MEDIA_TIMEOUT_MS,
