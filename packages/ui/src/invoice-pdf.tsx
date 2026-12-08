@@ -24,7 +24,7 @@ const s = StyleSheet.create({
   banner: {
     marginTop: 10,
     padding: 8,
-    backgroundColor: "#f8e7d4",
+    backgroundColor: BRAND.ochreTint,
     borderRadius: 6,
     color: BRAND.charcoal,
     fontFamily: BODY_FONT,

@@ -441,7 +441,7 @@ describe.runIf(dir)("PDF samples (writes files; set PDF_SAMPLES_DIR)", () => {
     ];
 
     for (const [name, make] of cases) {
-      for (const l of [logo, null]) {
+      for (const l of logo ? [logo, null] : [null]) {
         const buffer = await renderToBuffer(make(l));
         writeFileSync(join(dir!, `${name}${l ? "" : "-no-logo"}.pdf`), buffer);
       }

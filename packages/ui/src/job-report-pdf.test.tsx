@@ -145,6 +145,33 @@ describe("JobReportPdf", () => {
     expect(text).toContain("40units");
   });
 
+  it("keeps the Photos heading on the same page as the first photo row", async () => {
+    // Page content streams come out in page order and each ends with its footer, so text before
+    // "Page1of" is on page 1. From 17 to 32 done items the Photos heading walks down to the bottom of
+    // page 1 and over to page 2 (19 is the case where the row's own bottom margin pushes it over).
+    let movedToPage2 = 0;
+    for (let n = 17; n <= 32; n += 1) {
+      const doc = report({
+        done: Array.from({ length: n }, (_, i) => `ZZ E2E task ${i + 1}`),
+        notDone: [],
+        note: null,
+        corrections: [],
+        teamSigner: null,
+        siteSigner: null,
+        groups: [group("house", "Photos", ["b1"], ["a1"])],
+        photoCount: 2,
+      });
+      const text = pdfText(
+        await renderToBuffer(JobReportPdf({ doc, photos: photosFor(["b1", "a1"]), omitted: 0 })),
+      );
+      const pageBreak = text.indexOf("Page1of");
+      const onPage1 = (words: string) => text.indexOf(words) < pageBreak;
+      expect(onPage1("Photos"), `${n} done items`).toBe(onPage1("Before"));
+      if (!onPage1("Photos")) movedToPage2 += 1;
+    }
+    expect(movedToPage2).toBeGreaterThan(0);
+  });
+
   it("uses the brand fonts, header and contact footer", async () => {
     const buffer = await renderToBuffer(
       JobReportPdf({ doc: report(), photos: photosFor(["b1", "a1"]), omitted: 0 }),

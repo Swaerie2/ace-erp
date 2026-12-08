@@ -20,7 +20,7 @@ const s = StyleSheet.create({
   banner: {
     marginTop: 10,
     padding: 8,
-    backgroundColor: "#f8e7d4",
+    backgroundColor: BRAND.ochreTint,
     borderRadius: 6,
     color: BRAND.charcoal,
     fontFamily: BODY_FONT,
@@ -51,7 +51,7 @@ const s = StyleSheet.create({
     marginRight: 6.5,
   },
   bulletText: { flex: 1 },
-  excluded: { padding: 8, backgroundColor: "#efeae0", borderRadius: 6, marginTop: 4 },
+  excluded: { padding: 8, backgroundColor: BRAND.stone, borderRadius: 6, marginTop: 4 },
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -156,7 +156,7 @@ export function QuotePdf({ doc, logo }: { doc: QuoteDocument; logo?: PdfLogo | n
             </View>
           ) : null}
           {doc.summary.optionalNote ? (
-            <View style={[s.card, { backgroundColor: "#f8e7d4" }]}>
+            <View style={[s.card, { backgroundColor: BRAND.ochreTint }]}>
               <Text style={s.label}>OPTIONAL</Text>
               <Text style={s.strong}>{doc.summary.optionalNote}</Text>
             </View>

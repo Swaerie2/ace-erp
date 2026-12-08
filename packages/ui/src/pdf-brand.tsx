@@ -22,25 +22,34 @@ export const BRAND = {
   muted: "#6b655a",
   hairline: "#ddd5c4",
   white: "#ffffff",
+  ochreTint: "#f8e7d4",
+  stone: "#efeae0",
 } as const;
 
 export const BODY_FONT = "Inter";
 export const DISPLAY_FONT = "Poppins";
 
-Font.register({
-  family: BODY_FONT,
-  fonts: [
-    { src: INTER_REGULAR, fontWeight: 400 },
-    { src: INTER_SEMIBOLD, fontWeight: 600 },
-  ],
-});
-Font.register({
-  family: DISPLAY_FONT,
-  fonts: [
-    { src: POPPINS_SEMIBOLD, fontWeight: 600 },
-    { src: POPPINS_BOLD, fontWeight: 700 },
-  ],
-});
+// Registered once per process, at import time. Next dev reloads modules, so the flag lives on globalThis
+// rather than in a module variable.
+const FONTS_REGISTERED = Symbol.for("ace.pdfFontsRegistered");
+const registry = globalThis as { [FONTS_REGISTERED]?: boolean };
+if (!registry[FONTS_REGISTERED]) {
+  registry[FONTS_REGISTERED] = true;
+  Font.register({
+    family: BODY_FONT,
+    fonts: [
+      { src: INTER_REGULAR, fontWeight: 400 },
+      { src: INTER_SEMIBOLD, fontWeight: 600 },
+    ],
+  });
+  Font.register({
+    family: DISPLAY_FONT,
+    fonts: [
+      { src: POPPINS_SEMIBOLD, fontWeight: 600 },
+      { src: POPPINS_BOLD, fontWeight: 700 },
+    ],
+  });
+}
 
 /** A4 is 595 x 842 pt. The band and the strip are drawn over the page's top padding. */
 const MARGIN = 40;

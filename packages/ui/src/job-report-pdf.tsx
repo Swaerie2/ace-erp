@@ -147,26 +147,42 @@ function PhotoCell({ label, bytes }: { label: string; bytes: Uint8Array | undefi
   );
 }
 
+/** The photos of a group that this PDF draws, and how many before-and-after rows they make. */
+function drawn(group: JobReportPhotoGroup, photos: ReadonlyMap<string, Uint8Array>) {
+  const before = group.before.filter((p) => photos.has(p.photoId));
+  const after = group.after.filter((p) => photos.has(p.photoId));
+  return { before, after, rows: Math.max(before.length, after.length) };
+}
+
+/**
+ * A group's title, note and photo rows. `part` splits it for the Photos section: "head" is the title,
+ * the note and the first row only, "rest" is every later row.
+ */
 function Group({
   group,
   photos,
+  part = "all",
 }: {
   group: JobReportPhotoGroup;
   photos: ReadonlyMap<string, Uint8Array>;
+  part?: "all" | "head" | "rest";
 }) {
-  const before = group.before.filter((p) => photos.has(p.photoId));
-  const after = group.after.filter((p) => photos.has(p.photoId));
-  const rows = Math.max(before.length, after.length);
+  const { before, after, rows } = drawn(group, photos);
   if (rows === 0 && !group.note) return null;
+  const first = part === "rest" ? 1 : 0;
+  const last = part === "head" ? Math.min(rows, 1) : rows;
   return (
     <>
-      {group.kind === "house" ? null : (
+      {group.kind === "house" || part === "rest" ? null : (
         <Text style={s.h3} minPresenceAhead={rows > 0 ? PHOTO_HEIGHT + 16 : 24}>
           {group.title}
         </Text>
       )}
-      {group.note ? <Text style={[s.muted, { marginBottom: 4 }]}>{group.note}</Text> : null}
-      {Array.from({ length: rows }, (_, i) => {
+      {group.note && part !== "rest" ? (
+        <Text style={[s.muted, { marginBottom: 4 }]}>{group.note}</Text>
+      ) : null}
+      {Array.from({ length: Math.max(last - first, 0) }, (_, k) => {
+        const i = first + k;
         const b = before[i];
         const a = after[i];
         return (
@@ -193,6 +209,13 @@ export function JobReportPdf({
   /** How many of the report's photos were left out of this PDF. */
   omitted: number;
 }) {
+  // The first group that draws a photo row. The Photos heading, anything before that row and the row
+  // itself go in one block that never breaks, so the heading cannot sit alone at the bottom of a page.
+  const firstRowGroup = doc.mediaRemoved
+    ? -1
+    : doc.groups.findIndex((group) => drawn(group, photos).rows > 0);
+  const moreOnline =
+    omitted > 0 && !doc.mediaRemoved ? <Text style={s.muted}>{MORE_PHOTOS_ONLINE}</Text> : null;
   return (
     <Document title={`Job report ${doc.dateLabel}`} author={doc.businessName}>
       <Page size="A4" style={brandPage}>
@@ -261,17 +284,34 @@ export function JobReportPdf({
           </>
         ) : null}
 
-        <SectionHeading minPresenceAhead={40}>Photos</SectionHeading>
-        {doc.mediaRemoved ? <Text style={s.muted}>{PHOTOS_REMOVED_PDF}</Text> : null}
-        {!doc.mediaRemoved && doc.groups.length === 0 ? (
-          <Text style={s.muted}>No photos.</Text>
-        ) : null}
-        {omitted > 0 && !doc.mediaRemoved ? (
-          <Text style={s.muted}>{MORE_PHOTOS_ONLINE}</Text>
-        ) : null}
-        {doc.groups.map((group, i) => (
-          <Group key={i} group={group} photos={doc.mediaRemoved ? new Map() : photos} />
-        ))}
+        {firstRowGroup >= 0 ? (
+          <>
+            <View wrap={false}>
+              <SectionHeading>Photos</SectionHeading>
+              {moreOnline}
+              {doc.groups.slice(0, firstRowGroup).map((group, i) => (
+                <Group key={i} group={group} photos={photos} />
+              ))}
+              <Group group={doc.groups[firstRowGroup]!} photos={photos} part="head" />
+            </View>
+            <Group group={doc.groups[firstRowGroup]!} photos={photos} part="rest" />
+            {doc.groups.slice(firstRowGroup + 1).map((group, i) => (
+              <Group key={i} group={group} photos={photos} />
+            ))}
+          </>
+        ) : (
+          <>
+            <SectionHeading minPresenceAhead={40}>Photos</SectionHeading>
+            {doc.mediaRemoved ? <Text style={s.muted}>{PHOTOS_REMOVED_PDF}</Text> : null}
+            {!doc.mediaRemoved && doc.groups.length === 0 ? (
+              <Text style={s.muted}>No photos.</Text>
+            ) : null}
+            {moreOnline}
+            {doc.groups.map((group, i) => (
+              <Group key={i} group={group} photos={doc.mediaRemoved ? new Map() : photos} />
+            ))}
+          </>
+        )}
 
         <BrandFooter
           parts={[doc.businessName, doc.contact.phone, doc.contact.email, doc.contact.website]}
