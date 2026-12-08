@@ -1,7 +1,7 @@
 import { Document, Page, Text, renderToBuffer } from "@react-pdf/renderer";
 import { describe, expect, it } from "vitest";
 import { BrandFooter, BrandHeader, SectionHeading, brandPage, footerLine } from "./pdf-brand";
-import { TINY_JPEG, hasImage, pageCount, pdfText, squeeze } from "./testing/pdf";
+import { TINY_JPEG, drawsImage, hasImage, pageCount, pdfText, squeeze } from "./testing/pdf";
 
 const EM_DASH = String.fromCharCode(0x2014);
 
@@ -48,9 +48,11 @@ describe("brand parts", () => {
     const buffer = await renderToBuffer(sample(true, 3));
     const raw = buffer.toString("latin1");
     expect(raw).toMatch(/\/BaseFont \/[A-Z]{6}\+Poppins-Bold/);
+    expect(raw).toMatch(/\+Poppins-SemiBold/);
     expect(raw).toMatch(/\/BaseFont \/[A-Z]{6}\+Inter-Regular/);
     expect(raw).not.toMatch(/\/BaseFont \/Helvetica/);
     expect(hasImage(buffer)).toBe(true);
+    expect(drawsImage(buffer)).toBe(true);
     const text = pdfText(buffer);
     for (const words of ["Job report", "15 Jun 2099", "Work done", "môre, êrens and Ëlsa"]) {
       expect(text).toContain(squeeze(words));
@@ -63,6 +65,7 @@ describe("brand parts", () => {
   it("shows the business name instead of a logo when there is none", async () => {
     const buffer = await renderToBuffer(sample(false, 1));
     expect(hasImage(buffer)).toBe(false);
+    expect(drawsImage(buffer)).toBe(false);
     // Once in the header and once in the footer.
     expect(pdfText(buffer).split("ACEGardenServices").length - 1).toBe(2);
   });

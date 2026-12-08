@@ -100,3 +100,19 @@ export function pageCount(buffer: Buffer): number {
 
 /** True when the PDF embeds a picture (an image XObject). */
 export const hasImage = (buffer: Buffer) => /\/Subtype \/Image/.test(buffer.toString("latin1"));
+
+/**
+ * True when a page actually paints a picture: a content stream draws an image XObject (react-pdf names
+ * them /I1, /I2, ...). Unlike hasImage, this fails when the picture is embedded but never drawn.
+ */
+export function drawsImage(buffer: Buffer): boolean {
+  for (const m of buffer.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    try {
+      const body = inflateSync(Buffer.from(m[1] ?? "", "latin1")).toString("latin1");
+      if (/\/I\d+\s+Do\b/.test(body)) return true;
+    } catch {
+      // Not a deflated stream (a picture's own bytes, for example).
+    }
+  }
+  return false;
+}

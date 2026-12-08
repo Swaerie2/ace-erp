@@ -44,7 +44,7 @@ Font.register({
 
 /** A4 is 595 x 842 pt. The band and the strip are drawn over the page's top padding. */
 const MARGIN = 40;
-const BAND_HEIGHT = 108;
+const BAND_HEIGHT = 116;
 const STRIP_HEIGHT = 30;
 const STRIPE = 3;
 const CONTENT_TOP = STRIP_HEIGHT + STRIPE + 20;
@@ -81,6 +81,7 @@ const s = StyleSheet.create({
     fontWeight: 700,
     fontSize: 24,
     color: BRAND.cream,
+    lineHeight: 1.15,
     marginTop: 8,
   },
   keyLine: { fontSize: 10, color: BRAND.ochreLight, marginTop: 1 },
@@ -93,7 +94,7 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   stripTitle: { fontFamily: DISPLAY_FONT, fontWeight: 600, fontSize: 10, color: BRAND.cream },
-  stripKey: { fontSize: 9, color: BRAND.ochreLight },
+  stripKey: { fontSize: 9, color: BRAND.cream },
   stripe: { height: STRIPE, backgroundColor: BRAND.ochre },
   /** Pushes page 1's content below the taller band. */
   spacer: { height: BAND_HEIGHT - STRIP_HEIGHT },
@@ -130,7 +131,7 @@ export function footerLine(parts: readonly (string | null | undefined)[]): strin
  *
  * Only the strip's two texts are dynamic. The PDF library loads fonts and pictures, and measures
  * pictures, before it splits pages, so anything built inside a `render` callback on a View would miss
- * its font (falling back to Helvetica) and draw its logo zero wide. The strip is on every page; on
+ * its font (falling back to Helvetica) and never draw its logo. The strip is on every page; on
  * page 1 its texts are empty and the band, which comes after it, is painted over it.
  */
 export function BrandHeader({
