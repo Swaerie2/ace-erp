@@ -4,6 +4,7 @@ import {
   DomainError,
   getDb,
   getJobReportState,
+  inTx,
   JOB_REPORT_PDF_NAME,
   loadJobReport,
   readPhoto,
@@ -33,6 +34,7 @@ export const renderJobReportPdf: JobReportRender = (doc, logo, photos, omitted) 
 export function jobReportDeps(): JobReportDeps {
   return {
     store: getDb(),
+    runTx: inTx,
     send: (message) => sendEmail(message),
     storage: supabasePhotoStorage(),
     render: renderJobReportPdf,

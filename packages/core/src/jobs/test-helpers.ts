@@ -177,3 +177,38 @@ export async function makeFieldSession(
   });
   return session.id;
 }
+
+/** Binds a method to its own object, so a proxy can hand it out. */
+const bound = (target: object, prop: string | symbol): unknown => {
+  const value: unknown = Reflect.get(target, prop);
+  return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+};
+
+/**
+ * The test's transaction, except that the first time the visit lock is taken on `visitId` (`lockVisits`
+ * touches only the row's `updatedAt`), `change` runs just before it: what the office would do while a phone
+ * waits for that lock. Everything else goes straight to `tx`.
+ */
+export function changedWhileLocking(tx: Tx, visitId: string, change: () => Promise<unknown>): Tx {
+  let changed = false;
+  const visit = new Proxy(tx.visit, {
+    get(target, prop) {
+      if (prop !== "updateMany") return bound(target, prop);
+      return async (args: Prisma.VisitUpdateManyArgs) => {
+        const keys = Object.keys(args.data ?? {});
+        const isLock =
+          !changed && args.where?.id === visitId && keys.length === 1 && keys[0] === "updatedAt";
+        if (isLock) {
+          changed = true;
+          await change();
+        }
+        return target.updateMany(args);
+      };
+    },
+  });
+  return new Proxy(tx, {
+    get(target, prop) {
+      return prop === "visit" ? visit : bound(target, prop);
+    },
+  });
+}

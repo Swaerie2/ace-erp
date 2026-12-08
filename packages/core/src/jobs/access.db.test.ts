@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { DomainError, type Actor } from "../customers/access";
 import type { Prisma } from "../generated/prisma/client";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
-import { requireVisitAccess, type JobActor, type VisitAccessMode } from "./access";
+import {
+  recheckVisitAccess,
+  requireVisitAccess,
+  type JobActor,
+  type VisitAccessMode,
+} from "./access";
 import { endFieldSession, resolveFieldSession, startFieldSession } from "./field-sessions";
 import { JOB_MESSAGES } from "./store";
 import {
@@ -179,6 +184,118 @@ describe.skipIf(!dbTestsEnabled)("visit access for a handed-over phone", () => {
         data: { date: new Date(`${YESTERDAY}T00:00:00.000Z`) },
       });
       await expectNotFound(requireVisitAccess(tx, field, s.today, { mode: "read", now: NOW }));
+    });
+  });
+});
+
+describe.skipIf(!dbTestsEnabled)("a handed-over phone's claims about its own visit", () => {
+  it("refuses its own team's visit of today when the member, day or session it claims is not the row's", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const field = await handOver(tx, s);
+      if (field.kind !== "field") throw new Error("expected a field actor");
+      // Another live hand-over of the same team, to another member, whose id a forged claim could carry.
+      const otherMember = await makeMember(tx, s.teamA);
+      const { token } = await startFieldSession(
+        tx,
+        manager,
+        { teamId: s.teamA, memberId: otherMember },
+        NOW,
+      );
+      const other = await resolveFieldSession(tx, token, NOW);
+      if (other?.kind !== "field") throw new Error("the second hand-over did not resolve");
+
+      // The real claims open it.
+      await requireVisitAccess(tx, field, s.today, { mode: "write", now: NOW });
+      const forged: JobActor[] = [
+        { ...field, memberId: otherMember },
+        { ...field, memberId: randomUUID() },
+        { ...field, date: TOMORROW },
+        { ...field, date: YESTERDAY },
+        { ...field, sessionId: randomUUID() },
+        // A real session of the same team, but the member it claims is not that session's.
+        { ...field, sessionId: other.sessionId },
+      ];
+      for (const claim of forged) {
+        for (const mode of MODES) {
+          await expectNotFound(requireVisitAccess(tx, claim, s.today, { mode, now: NOW }));
+        }
+      }
+    });
+  });
+});
+
+describe.skipIf(!dbTestsEnabled)("visit access checked again under the visit lock", () => {
+  it("refuses crew and a phone once the visit was moved to another team or day", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const field = await handOver(tx, s);
+      for (const who of [field, s.crewActor]) {
+        const approved = await requireVisitAccess(tx, who, s.today, { mode: "write", now: NOW });
+        // Unchanged: still allowed.
+        expect(await recheckVisitAccess(tx, who, approved, { now: NOW })).toEqual(approved);
+
+        await tx.visit.update({ where: { id: s.today }, data: { teamId: s.teamB } });
+        await expectNotFound(recheckVisitAccess(tx, who, approved, { now: NOW }));
+
+        await tx.visit.update({
+          where: { id: s.today },
+          data: { teamId: s.teamA, date: new Date(`${TOMORROW}T00:00:00.000Z`) },
+        });
+        await expectNotFound(recheckVisitAccess(tx, who, approved, { now: NOW }));
+
+        await tx.visit.update({
+          where: { id: s.today },
+          data: { date: new Date(`${TODAY}T00:00:00.000Z`) },
+        });
+      }
+    });
+  });
+
+  it("refuses crew when they belong to both teams but the visit moved, and a phone whose hand-over ended", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const approved = await requireVisitAccess(tx, s.crewActor, s.today, {
+        mode: "write",
+        now: NOW,
+      });
+      if (s.crewActor.kind !== "staff") throw new Error("expected a staff actor");
+      await makeMember(tx, s.teamB, { staffUserId: s.crewActor.actor.id });
+      await tx.visit.update({ where: { id: s.today }, data: { teamId: s.teamB } });
+      // Crew may open team B's visit, but not as the change approved for team A.
+      await requireVisitAccess(tx, s.crewActor, s.today, { mode: "write", now: NOW });
+      await expectNotFound(recheckVisitAccess(tx, s.crewActor, approved, { now: NOW }));
+
+      await tx.visit.update({ where: { id: s.today }, data: { teamId: s.teamA } });
+      const field = await handOver(tx, s);
+      const forPhone = await requireVisitAccess(tx, field, s.today, { mode: "write", now: NOW });
+      if (field.kind !== "field") throw new Error("expected a field actor");
+      await endFieldSession(tx, manager, field.sessionId, NOW);
+      await expectNotFound(recheckVisitAccess(tx, field, forPhone, { now: NOW }));
+    });
+  });
+
+  it("lets the office carry on with a visit moved to another team or an earlier day", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      for (const who of [staffActor(owner), staffActor(manager)]) {
+        const approved = await requireVisitAccess(tx, who, s.today, { mode: "write", now: NOW });
+        await tx.visit.update({ where: { id: s.today }, data: { teamId: s.teamB } });
+        const again = await recheckVisitAccess(tx, who, approved, { now: NOW });
+        expect(again.teamId).toBe(s.teamB);
+        // A later day stays closed to changes for them too.
+        await tx.visit.update({
+          where: { id: s.today },
+          data: { teamId: s.teamA, date: new Date(`${TOMORROW}T00:00:00.000Z`) },
+        });
+        await expect(recheckVisitAccess(tx, who, approved, { now: NOW })).rejects.toThrow(
+          JOB_MESSAGES.jobLaterDay,
+        );
+        await tx.visit.update({
+          where: { id: s.today },
+          data: { date: new Date(`${TODAY}T00:00:00.000Z`) },
+        });
+      }
     });
   });
 });

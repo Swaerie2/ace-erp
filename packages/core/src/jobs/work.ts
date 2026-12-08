@@ -5,7 +5,9 @@
 //
 // Every change checks access first (`requireVisitAccess`, mode "write"; it does not look at the visit's
 // status, so each change checks that itself), then reads without a lock (a refused or empty change takes no
-// lock and writes nothing), then locks the visit (lock order at `lockProperties`), reads again and writes.
+// lock and writes nothing), then locks the visit (lock order at `lockProperties`), checks access again under
+// the lock (`recheckVisitAccess`: the office may have moved the visit to another team or day, or ended the
+// hand-over, since the first check), reads again and writes.
 // Run each change in a transaction. Once a job is completed nothing here changes it again; `addCorrection`
 // only adds a note beside it.
 
@@ -13,7 +15,12 @@ import { z } from "zod";
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import type { Prisma } from "../generated/prisma/client";
 import { fromDateString, isValidDateString, toDateString, todaySA } from "../quotes/reference";
-import { readLiveFieldSession, requireVisitAccess, type JobActor } from "./access";
+import {
+  readLiveFieldSession,
+  recheckVisitAccess,
+  requireVisitAccess,
+  type JobActor,
+} from "./access";
 import {
   SIGN_OFF_KINDS,
   type NotDoneReasonValue,
@@ -388,7 +395,8 @@ async function readStarted(store: Pick<JobStore, "visit">, visitId: string): Pro
 
 /**
  * Records the arrival: a planned job becomes in progress with `arrivedAt`. Pressing it again keeps the first
- * time and writes nothing. A job of a later day is refused by the access check.
+ * time and writes nothing. A job of a later day is refused by the access check, and so is one moved to another
+ * team or day (for crew and a handed-over phone) while the visit lock was awaited.
  */
 export async function arrive(
   store: JobStore,
@@ -396,7 +404,7 @@ export async function arrive(
   visitId: string,
   now: Date = new Date(),
 ): Promise<void> {
-  await requireVisitAccess(store, who, visitId, { mode: "write", now });
+  const approved = await requireVisitAccess(store, who, visitId, { mode: "write", now });
   /** The visit, or null when someone already arrived. */
   const check = async () => {
     const visit = await readWork(store, visitId);
@@ -405,10 +413,13 @@ export async function arrive(
     requireNotAnonymised(visit);
     return visit;
   };
+  if (!(await check())) return;
+  // Under the visit lock, so whoever moves, cancels or refreshes the visit goes first (and is seen here) or
+  // waits and sees the arrival.
+  await lockVisits(store, [visitId]);
+  await recheckVisitAccess(store, who, approved, { now });
   const visit = await check();
   if (!visit) return;
-  // A conditional update holds the row until the end of the transaction, so whoever reads `arrivedAt` again
-  // under the visit lock (moving, cancelling, the refresh) sees the arrival or goes first.
   const { count } = await store.visit.updateMany({
     where: { id: visitId, status: "PLANNED", arrivedAt: null },
     data: { status: "IN_PROGRESS", arrivedAt: now },
@@ -434,7 +445,7 @@ export async function setItem(
   input: ItemUpdateInput,
   now: Date = new Date(),
 ): Promise<void> {
-  await requireVisitAccess(store, who, visitId, { mode: "write", now });
+  const approved = await requireVisitAccess(store, who, visitId, { mode: "write", now });
   const data = checked(itemUpdateSchema, input);
   const reason = data.done === false ? data.reason : null;
   /** True when the line must change. */
@@ -450,6 +461,7 @@ export async function setItem(
   };
   if (!(await check())) return;
   await lockVisits(store, [visitId]);
+  await recheckVisitAccess(store, who, approved, { now });
   if (!(await check())) return;
   await store.visitItem.update({
     where: { id: itemId },
@@ -472,7 +484,7 @@ export async function setUnitNote(
   reason: string,
   now: Date = new Date(),
 ): Promise<void> {
-  await requireVisitAccess(store, who, visitId, { mode: "write", now });
+  const approved = await requireVisitAccess(store, who, visitId, { mode: "write", now });
   const wanted = reason === "" ? null : checked(unitNoteSchema, { reason }).reason;
   /** The visit, or null when the note is already as wanted. */
   const check = async () => {
@@ -492,6 +504,7 @@ export async function setUnitNote(
   };
   if (!(await check())) return;
   await lockVisits(store, [visitId]);
+  await recheckVisitAccess(store, who, approved, { now });
   if (!(await check())) return;
   if (wanted === null) {
     await store.visitUnitNote.deleteMany({ where: { visitId, unitId } });
@@ -520,7 +533,7 @@ export async function addUnitOnSite(
   label: string,
   now: Date = new Date(),
 ): Promise<{ unitId: string }> {
-  await requireVisitAccess(store, who, visitId, { mode: "write", now });
+  const approved = await requireVisitAccess(store, who, visitId, { mode: "write", now });
   const check = async () => {
     const visit = await readStarted(store, visitId);
     if (!visit.property.isComplex) throw new DomainError(JOB_MESSAGES.noUnits);
@@ -532,8 +545,10 @@ export async function addUnitOnSite(
   const unitId = result.unitIds[0];
   if (!unitId) throw new DomainError(UNIT_NUMBER_MISSING);
   if (result.added + result.restored > 0) {
-    // Something was written: make sure the job was still open (if not, the transaction undoes the unit).
+    // Something was written: make sure the job was still open and still this actor's (if not, the
+    // transaction undoes the unit).
     await lockVisits(store, [visitId]);
+    await recheckVisitAccess(store, who, approved, { now });
     await check();
   }
   return { unitId };
@@ -550,7 +565,7 @@ export async function markNotDone(
   input: NotDoneInput,
   now: Date = new Date(),
 ): Promise<void> {
-  await requireVisitAccess(store, who, visitId, { mode: "write", now });
+  const approved = await requireVisitAccess(store, who, visitId, { mode: "write", now });
   const data = checked(notDoneSchema, input);
   /** The visit, or null when it is already missed. */
   const check = async () => {
@@ -564,6 +579,7 @@ export async function markNotDone(
   };
   if (!(await check())) return;
   await lockVisits(store, [visitId]);
+  await recheckVisitAccess(store, who, approved, { now });
   const visit = await check();
   if (!visit) return;
   await store.visit.update({
@@ -646,7 +662,7 @@ export async function completeVisit(
   input: CompletionInput,
   now: Date = new Date(),
 ): Promise<void> {
-  await requireVisitAccess(store, who, visitId, { mode: "write", now });
+  const approved = await requireVisitAccess(store, who, visitId, { mode: "write", now });
   const data = checked(completionSchema, input);
   const check = async () => {
     const visit = await readStarted(store, visitId);
@@ -656,6 +672,7 @@ export async function completeVisit(
   };
   await check();
   await lockVisits(store, [visitId]);
+  await recheckVisitAccess(store, who, approved, { now });
   const { visit, itemsDone, itemsNotDone, photos } = await check();
 
   const teamName = who.kind === "field" ? who.memberName : who.name;

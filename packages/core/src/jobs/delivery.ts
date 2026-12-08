@@ -5,7 +5,9 @@
 // The send is claimed first: the report state goes to FAILED by a conditional update before anything is
 // sent, so only one send runs at a time and a crash part way shows "Report not sent". Pass the normal
 // connection as the store, never a transaction (each step must be saved as it happens, and no transaction
-// may stay open while emails go out). Audit lines hold counts and fixed words only: never an address, a
+// may stay open while emails go out). Just before the emails go, one short transaction takes the visit lock,
+// reads the customer again and makes the private link: a customer anonymised or archived meanwhile gets no
+// email and no link (anonymising takes the same lock and deletes the links). Audit lines hold counts and fixed words only: never an address, a
 // name, a property or a link token.
 //
 // Everything the email carries (the report, the logo, the photos) is read here, after the one access check,
@@ -16,6 +18,7 @@ import { loadLogoForPdf, type PdfLogo } from "../company/profile";
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import type { Db } from "../db";
 import { isOneWebAddress } from "../invoices/whatsapp";
+import type { TxRunner } from "../portal/access";
 import { checkAttachments, type EmailAttachment, type EmailMessage } from "../portal/email/send";
 import { JOB_REPORT_PDF_NAME, jobReportEmail } from "../portal/email/templates";
 import { toDateString } from "../quotes/reference";
@@ -31,7 +34,7 @@ import {
   type JobReportDocument,
 } from "./report";
 import type { PhotoStorage } from "./storage";
-import { JOB_MESSAGES, logJobEvent, type JobAuditActor, type JobStore } from "./store";
+import { JOB_MESSAGES, lockVisits, logJobEvent, type JobAuditActor, type JobStore } from "./store";
 
 /** What sending a report needs. Works with the normal connection (see the note at the top). */
 export type JobReportStore = JobStore & Pick<Db, "contact" | "reportLink" | "companyLogo">;
@@ -50,6 +53,8 @@ export type JobReportRender = (
 export type JobReportDeps = {
   /** The normal connection, never a transaction. */
   store: JobReportStore;
+  /** Runs the one short transaction of a send (the visit lock, the customer read again, the link). */
+  runTx: TxRunner;
   send: (message: EmailMessage) => Promise<void>;
   /** Where the photo files are; only the small files of the photos chosen for the PDF are read. */
   storage: PhotoStorage;
@@ -58,8 +63,11 @@ export type JobReportDeps = {
   linkBase: string | null;
 };
 
-/** Fixed words stored in the audit line of a report that was not sent. */
-export type JobReportFailReason = "attachment" | "prepare" | "send";
+/**
+ * Fixed words stored in the audit line of a report that was not sent. "customer": the customer was archived
+ * or anonymised while the report was being prepared, so nothing was sent.
+ */
+export type JobReportFailReason = "attachment" | "prepare" | "send" | "customer";
 
 export type JobReportOutcome =
   | { kind: "sent"; recipients: number; failedRecipients: number }
@@ -207,11 +215,12 @@ async function sendClaimed(
 
     let linkUrl: string | null = null;
     const base = deps.linkBase?.replace(/\/+$/, "") ?? null;
-    if (base !== null) {
-      if (!isOneWebAddress(base)) return await failed("prepare");
-      const link = await mintReportLink(store, who, visitId, now);
-      linkId = link.id;
-      linkUrl = `${base}/r/${link.token}`;
+    if (base !== null && !isOneWebAddress(base)) return await failed("prepare");
+    const locked = await deps.runTx((tx) => lockAndLink(tx, who, visitId, now, base !== null));
+    if (locked === null) return await failed("customer");
+    if (locked.link !== null && base !== null) {
+      linkId = locked.link.id;
+      linkUrl = `${base}/r/${locked.link.token}`;
     }
 
     const content = { propertyLabel: doc.propertyLabel, dateLabel: doc.dateLabel };
@@ -251,6 +260,35 @@ async function sendClaimed(
   }
 }
 
+/**
+ * Inside the send's one short transaction: takes the visit lock (after anonymising, or waited for by it), reads
+ * the customer again and, when `withLink`, makes the private link. Null when the customer is now archived or
+ * anonymised (or the visit is gone): nothing may be sent. Lock order: the visit only.
+ */
+async function lockAndLink(
+  tx: Pick<Db, "visit" | "reportLink" | "auditLog">,
+  who: JobAuditActor,
+  visitId: string,
+  now: Date,
+  withLink: boolean,
+): Promise<{ link: { id: string; token: string } | null } | null> {
+  await lockVisits(tx, [visitId]);
+  const visit = await tx.visit.findUnique({
+    where: { id: visitId },
+    select: {
+      property: {
+        select: { customer: { select: { status: true, archivedAt: true, anonymisedAt: true } } },
+      },
+    },
+  });
+  if (!visit) return null;
+  const { customer } = visit.property;
+  if (customer.anonymisedAt || customer.archivedAt || customer.status === "ARCHIVED") return null;
+  if (!withLink) return { link: null };
+  const link = await mintReportLink(tx, who, visitId, now);
+  return { link: { id: link.id, token: link.token } };
+}
+
 /** Cancels a link nobody was sent. A failure is logged with fixed words and never thrown. */
 async function revokeUnused(store: JobReportStore, linkId: string | null, now: Date) {
   if (linkId === null) return;
@@ -269,7 +307,8 @@ async function revokeUnused(store: JobReportStore, linkId: string | null, now: D
  * throws as usual); after that it never throws for an email problem. Only a completed visit whose report
  * was never sent is claimed; anything else is "skipped". No ticked address: NO_RECIPIENTS. Otherwise one
  * private link (when `linkBase` is given) and one email per address with the PDF: SENT with `reportSentAt`
- * when any address took it, else FAILED. `now` is for tests.
+ * when any address took it, else FAILED. A customer archived or anonymised while the report was being
+ * prepared gets nothing (FAILED, reason "customer", no link). `now` is for tests.
  */
 export async function deliverJobReport(
   deps: JobReportDeps,

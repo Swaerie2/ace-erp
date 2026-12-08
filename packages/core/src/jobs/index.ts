@@ -1,6 +1,7 @@
 // Functions without an access check that touch data are deliberately NOT exported here: core code
 // imports them directly.
-// requireVisitAccess and readLiveFieldSession (sibling modules only) are deliberately not exported.
+// requireVisitAccess, recheckVisitAccess and readLiveFieldSession (sibling modules only) are deliberately
+// not exported.
 export type { AccessibleVisit, JobActor, VisitAccessMode } from "./access";
 // processStorageDeletions and applyRetention (no access check) are deliberately not exported.
 export { runCleanupNow, runDailyCleanup, type CleanupDeps, type CleanupSummary } from "./cleanup";

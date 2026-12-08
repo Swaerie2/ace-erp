@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   REPORT_MEDIA_TIMEOUT_MS,
+  REPORT_PDF_DEADLINE_MS,
   REPORT_PDF_FETCHES,
   fetchPhotosInBatches,
   fetchReportMedia,
@@ -116,6 +117,63 @@ describe("fetchReportMedia", () => {
     const started = Date.now();
     expect(await fetchReportMedia(request(hang, 50))).toEqual({ ok: false, status: 502 });
     expect(Date.now() - started).toBeLessThan(5_000);
+  });
+});
+
+describe("the report PDF's shared deadline", () => {
+  /** A fetch that only ends when its signal aborts, like the real one. */
+  const hang: ReportMediaFetch = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    });
+
+  it("is 25 seconds", () => {
+    expect(REPORT_PDF_DEADLINE_MS).toBe(25_000);
+  });
+
+  it("ends a single fetch when the shared deadline fires before its own time limit", async () => {
+    const deadline = new AbortController();
+    const pending = fetchReportMediaBytes({ ...request(hang), signal: deadline.signal });
+    deadline.abort();
+    expect(await pending).toBeNull();
+  });
+
+  it("counts every photo not fetched by then as missing and still returns, even when a load ignores the signal", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `photo-${i}`);
+    const deadline = new AbortController();
+    const asked: string[] = [];
+    const load = (id: string): Promise<Uint8Array | null> => {
+      asked.push(id);
+      // The first batch: two answer at once, the rest never answer at all.
+      if (id === "photo-0" || id === "photo-1") return Promise.resolve(JPEG);
+      return new Promise<Uint8Array | null>(() => {});
+    };
+    const pending = fetchPhotosInBatches(ids, load, 8, deadline.signal);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    deadline.abort();
+    const { photos, missing } = await pending;
+    expect([...photos.keys()]).toEqual(["photo-0", "photo-1"]);
+    expect(missing).toBe(18);
+    // Nothing after the deadline was asked for.
+    expect(asked).toHaveLength(8);
+  });
+
+  it("passes the shared signal to each load, and asks for nothing once it has fired", async () => {
+    const deadline = new AbortController();
+    const seen: (AbortSignal | undefined)[] = [];
+    const load = vi.fn(async (_id: string, signal?: AbortSignal) => {
+      seen.push(signal);
+      return JPEG;
+    });
+    await fetchPhotosInBatches(["a", "b"], load, 8, deadline.signal);
+    expect(seen).toEqual([deadline.signal, deadline.signal]);
+    deadline.abort();
+    load.mockClear();
+    expect(await fetchPhotosInBatches(["a", "b", "c"], load, 8, deadline.signal)).toEqual({
+      photos: new Map(),
+      missing: 3,
+    });
+    expect(load).not.toHaveBeenCalled();
   });
 });
 

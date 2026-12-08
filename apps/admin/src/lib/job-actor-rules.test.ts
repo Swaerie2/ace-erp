@@ -32,10 +32,18 @@ describe("pageActorChoice", () => {
 
 describe("routeActorChoice", () => {
   it("prefers the field session, then staff, else nobody", () => {
-    expect(routeActorChoice(FIELD, STAFF)).toBe(FIELD);
-    expect(routeActorChoice(FIELD, null)).toBe(FIELD);
-    expect(routeActorChoice(null, STAFF)).toBe(STAFF);
+    expect(routeActorChoice(FIELD, STAFF)).toEqual({ as: "field", field: FIELD });
+    expect(routeActorChoice(FIELD, null)).toEqual({ as: "field", field: FIELD });
+    expect(routeActorChoice(null, STAFF)).toEqual({ as: "staff", staff: STAFF });
     expect(routeActorChoice(null, null)).toBeNull();
+  });
+
+  it("tags the choice by where it came from, not by the shape of the value", () => {
+    // A staff session with a "kind" field of its own is still staff, and a bare field value still field.
+    const staffWithKind = { kind: "field", name: "ZZ E2E Odd Staff" };
+    expect(routeActorChoice(null, staffWithKind)).toEqual({ as: "staff", staff: staffWithKind });
+    const bareField = { sessionId: "s-2" };
+    expect(routeActorChoice(bareField, STAFF)).toEqual({ as: "field", field: bareField });
   });
 });
 

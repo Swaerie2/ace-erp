@@ -168,3 +168,26 @@ export async function requireVisitAccess(
   }
   return visit;
 }
+
+/**
+ * Checks access again once the visit lock is taken, for a change that `requireVisitAccess` (mode "write")
+ * approved before the lock. Meanwhile the office may have moved the visit to another team or day, or ended
+ * the hand-over: the visit, the session and the crew link are read again by the same rules, and for crew and
+ * a handed-over phone the visit must still be on the team and the day the first check approved. Owner and
+ * manager may still change a visit moved to another team or to another day up to today. Every refusal for
+ * crew and a phone is the same `JOB_MESSAGES.jobNotFound`. Takes no lock (call it right after `lockVisits`,
+ * with the same `now` as the first check). No access check of its own beyond this, so not in a barrel.
+ */
+export async function recheckVisitAccess(
+  store: Pick<JobStore, "visit" | "teamMember" | "fieldSession">,
+  who: JobActor,
+  approved: AccessibleVisit,
+  opts: { now: Date },
+): Promise<AccessibleVisit> {
+  const visit = await requireVisitAccess(store, who, approved.id, { mode: "write", now: opts.now });
+  const management = who.kind === "staff" && MANAGEMENT.includes(who.actor.role);
+  if (!management && (visit.teamId !== approved.teamId || visit.date !== approved.date)) {
+    throw notFound();
+  }
+  return visit;
+}

@@ -1,5 +1,5 @@
 import { checkRateLimit, getPortalDb, selectPdfPhotos } from "@ace/core";
-import { getReportViaLink } from "@ace/core/portal";
+import { getReportViaLink, REPORT_PDF_DEADLINE_MS } from "@ace/core/portal";
 import { renderJobReportPdf } from "@/lib/invoice-pdf";
 import { reportPdfPhotos } from "@/lib/report-media";
 import { getVisitor } from "@/lib/visitor";
@@ -28,11 +28,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   const report = await getReportViaLink(db, token);
   if (!report) return notFound();
   // The same small photos the emailed PDF carries. A photo the staff app cannot give is left out and
-  // counted, so the PDF says more photos are in the online report; it never fails the whole PDF.
+  // counted, so the PDF says more photos are in the online report; it never fails the whole PDF. All the
+  // fetches share one deadline: when it is up, the photos still missing are left out the same way.
   const chosen = report.doc.mediaRemoved
     ? { include: new Set<string>(), omitted: 0 }
     : selectPdfPhotos(report.doc.groups, report.photoSizes);
-  const { photos, missing } = await reportPdfPhotos(chosen.include);
+  const { photos, missing } = await reportPdfPhotos(
+    chosen.include,
+    AbortSignal.timeout(REPORT_PDF_DEADLINE_MS),
+  );
   const bytes = await renderJobReportPdf(report.doc, photos, chosen.omitted + missing);
   return new Response(bytes, {
     headers: {

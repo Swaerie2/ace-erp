@@ -73,7 +73,7 @@ export async function findJobActor(): Promise<JobActor | null> {
   const staff = field.who === null ? await findStaff() : null;
   const chosen = routeActorChoice(field.who, staff);
   if (chosen === null) return null;
-  return "kind" in chosen ? chosen : staffJobActor(chosen);
+  return chosen.as === "field" ? chosen.field : staffJobActor(chosen.staff);
 }
 
 /** Only the field actor, or null: for pages that must not be used in field mode (the hand-over page). */

@@ -67,6 +67,34 @@ describe("staff app address", () => {
   it("refuses to guess in production", () => {
     expect(() => getAdminBaseUrl(env({ NODE_ENV: "production" }))).toThrow("ADMIN_URL is not set.");
   });
+  it("needs a public https address in production, without repeating the value", () => {
+    for (const ADMIN_URL of [
+      "http://staff.example.com",
+      "https://localhost:3100",
+      "https://LOCALHOST",
+      "https://staff.localhost",
+      "https://127.0.0.1",
+      "https://10.0.0.5:8443",
+      "https://[::1]:3100",
+      "https://zz-user:zz-pass@staff.example.com",
+      "https://staff.example.com/?zz=1",
+      "https://staff.example.com/#zz",
+      "staff.example.com",
+      "not an address",
+    ]) {
+      const said = message(() => getAdminBaseUrl(env({ NODE_ENV: "production", ADMIN_URL })));
+      expect(said).toBe("ADMIN_URL must be a public https address.");
+      expect(said).not.toContain("example");
+    }
+    expect(
+      getAdminBaseUrl(env({ NODE_ENV: "production", ADMIN_URL: "https://staff.example.com/" })),
+    ).toBe("https://staff.example.com");
+  });
+  it("still allows the local http address in development", () => {
+    expect(
+      getAdminBaseUrl(env({ NODE_ENV: "development", ADMIN_URL: "http://127.0.0.1:3100/" })),
+    ).toBe("http://127.0.0.1:3100");
+  });
 });
 
 describe("photo bucket", () => {

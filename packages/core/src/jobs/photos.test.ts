@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readPhotoForReport } from "./photos";
-import { memoryPhotoStorage } from "./storage";
+import { memoryPhotoStorage, photoKey } from "./storage";
 
 const SECRET = "zz-e2e-made-up-report-media-secret-0123456789";
 const PHOTO = "0e9d8c7b-6a5f-4e3d-8c1b-0a9f8e7d6c5b";
+const VISIT = "1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9";
 
 /** A store that fails the test if anything reads it: the secret is checked before the database. */
 const untouchable = {
@@ -58,5 +59,37 @@ describe("readPhotoForReport's secret", () => {
         env,
       ),
     ).toBeNull();
+  });
+});
+
+describe("readPhotoForReport's photo check", () => {
+  /** A store holding one stored photo of a completed job, of the given phase. */
+  const storeWith = (phase: string) =>
+    ({
+      visitPhoto: {
+        findUnique: async () => ({
+          id: PHOTO,
+          visitId: VISIT,
+          state: "STORED",
+          phase,
+          visit: { status: "COMPLETED", mediaRemovedAt: null },
+        }),
+      },
+    }) as unknown as Parameters<typeof readPhotoForReport>[0];
+
+  it("serves a before or after photo, never a not-done one", async () => {
+    const storage = memoryPhotoStorage();
+    await storage.put(photoKey(VISIT, PHOTO, "small"), new Uint8Array([7, 7]), "image/jpeg");
+    const read = (phase: string) =>
+      readPhotoForReport(
+        storeWith(phase),
+        storage,
+        { secret: SECRET, photoId: PHOTO, size: "small" },
+        production(SECRET),
+      );
+    expect(await read("BEFORE")).toEqual(new Uint8Array([7, 7]));
+    expect(await read("AFTER")).toEqual(new Uint8Array([7, 7]));
+    expect(await read("NOT_DONE")).toBeNull();
+    expect(await read("SOMETHING_ELSE")).toBeNull();
   });
 });

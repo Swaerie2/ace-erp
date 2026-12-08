@@ -6,11 +6,12 @@ import { auditFor } from "../invoices/test-helpers";
 import { fromDateString } from "../quotes/reference";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import type { JobActor } from "./access";
-import { resolveFieldSession, startFieldSession } from "./field-sessions";
+import { endFieldSession, resolveFieldSession, startFieldSession } from "./field-sessions";
 import type { PhotoPhaseValue } from "./labels";
 import type { CompletionInput } from "./schemas";
 import { JOB_MESSAGES } from "./store";
 import {
+  changedWhileLocking,
   crew,
   makeJobProperty,
   makeMember,
@@ -668,6 +669,109 @@ describe.skipIf(!dbTestsEnabled)("a job that was not done", () => {
     });
   });
 });
+
+describe.skipIf(!dbTestsEnabled)(
+  "a job changed by the office while the phone waits for the lock",
+  () => {
+    const toTeamB = (tx: Tx, s: SetUp) => () =>
+      tx.visit.update({ where: { id: s.today }, data: { teamId: s.teamB } });
+    const toTomorrow = (tx: Tx, s: SetUp) => () =>
+      tx.visit.update({ where: { id: s.today }, data: { date: fromDateString(TOMORROW) } });
+
+    it("refuses Arrived once the job was moved to another team or day, and writes nothing", async () => {
+      await withRollback(async (tx) => {
+        const s = await setUp(tx);
+        const field = await handOver(tx, s);
+        for (const [who, move] of [
+          [field, toTeamB],
+          [field, toTomorrow],
+          [s.crewJob, toTeamB],
+          [s.crewJob, toTomorrow],
+        ] as const) {
+          await expectNotFound(
+            arrive(changedWhileLocking(tx, s.today, move(tx, s)), who, s.today, NOW),
+          );
+          const row = await tx.visit.findUniqueOrThrow({
+            where: { id: s.today },
+            select: { status: true, arrivedAt: true },
+          });
+          expect(row).toEqual({ status: "PLANNED", arrivedAt: null });
+          await tx.visit.update({
+            where: { id: s.today },
+            data: { teamId: s.teamA, date: fromDateString(TODAY) },
+          });
+        }
+        expect(await auditFor(tx, "visit", s.today)).toEqual([]);
+      });
+    });
+
+    it("refuses Not done once the job was moved to another team or day, and writes nothing", async () => {
+      await withRollback(async (tx) => {
+        const s = await setUp(tx);
+        const field = await handOver(tx, s);
+        for (const move of [toTeamB, toTomorrow]) {
+          await expectNotFound(
+            markNotDone(
+              changedWhileLocking(tx, s.today, move(tx, s)),
+              field,
+              s.today,
+              { reason: "RAIN", note: null },
+              NOW,
+            ),
+          );
+          expect(await visitRow(tx, s.today)).toMatchObject({
+            status: "PLANNED",
+            notDoneReason: null,
+          });
+          await tx.visit.update({
+            where: { id: s.today },
+            data: { teamId: s.teamA, date: fromDateString(TODAY) },
+          });
+        }
+      });
+    });
+
+    it("refuses a tick or a unit note once the hand-over was ended", async () => {
+      await withRollback(async (tx) => {
+        const s = await setUp(tx, { isComplex: true });
+        const field = await handOver(tx, s);
+        if (field.kind !== "field") throw new Error("expected a field actor");
+        await workThrough(tx, field, s.today);
+        const [mow] = await itemsOf(tx, s.today);
+        const unit = await tx.propertyUnit.create({
+          data: { propertyId: s.propertyId, label: "ZZ1" },
+          select: { id: true },
+        });
+        const end = () => endFieldSession(tx, manager, field.sessionId, NOW);
+        await expectNotFound(
+          setItem(
+            changedWhileLocking(tx, s.today, end),
+            field,
+            s.today,
+            mow!.id,
+            { done: false, reason: UNDONE_REASON },
+            NOW,
+          ),
+        );
+        expect((await itemsOf(tx, s.today))[0]!.done).toBe(true);
+        const again = await handOver(tx, s);
+        if (again.kind !== "field") throw new Error("expected a field actor");
+        const endAgain = () => endFieldSession(tx, manager, again.sessionId, NOW);
+        await expectNotFound(
+          setUnitNote(
+            changedWhileLocking(tx, s.today, endAgain),
+            again,
+            s.today,
+            unit.id,
+            UNIT_REASON,
+            NOW,
+          ),
+        );
+        expect(await tx.visitUnitNote.count({ where: { visitId: s.today } })).toBe(0);
+      });
+    });
+  },
+);
 
 describe.skipIf(!dbTestsEnabled)("who may open and change which job", () => {
   it("keeps a handed-over phone to its own team's jobs of today", async () => {

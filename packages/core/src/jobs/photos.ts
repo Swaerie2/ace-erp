@@ -11,7 +11,7 @@ import { z } from "zod";
 import { DomainError } from "../customers/access";
 import type { Db } from "../db";
 import type { TxRunner } from "../portal/access";
-import { requireVisitAccess, type JobActor } from "./access";
+import { recheckVisitAccess, requireVisitAccess, type JobActor } from "./access";
 import { getReportMediaSecret } from "./config";
 import { cleanJpeg } from "./jpeg";
 import { PHOTO_PHASES, type PhotoPhaseValue, type VisitStatusValue } from "./labels";
@@ -168,6 +168,8 @@ async function claimUpload(
   if ((await check()) === "stored") return null;
   // Completion counts the photos still uploading under this lock, so the row is written under it too.
   await lockVisits(tx, [visit.id]);
+  // The visit may have moved to another team or day (or the hand-over ended) since the first check.
+  await recheckVisitAccess(tx, who, visit, { now });
   const found = await check();
   if (found === "stored") return null;
 
@@ -345,6 +347,7 @@ export async function removePhoto(
   };
   if (!(await check())) return;
   await lockVisits(store, [visit.id]);
+  await recheckVisitAccess(store, who, visit, { now });
   if (!(await check())) return;
   await store.visitPhoto.deleteMany({ where: { id, visitId: visit.id } });
   const keys = photoKeys(visit.id, id);
@@ -396,8 +399,9 @@ function secretMatches(given: unknown, env: NodeJS.ProcessEnv): boolean {
 
 /**
  * A photo file for the client's report, asked for by the portal through the staff app's media route. The
- * shared secret is the authority and is checked here. Only a stored photo of a completed job whose photos
- * have not been removed is served; a wrong secret, an unknown photo or any other state all give null.
+ * shared secret is the authority and is checked here. Only a stored before or after photo of a completed job
+ * whose photos have not been removed is served (the portal checks this too); a wrong secret, an unknown photo,
+ * a not-done photo or any other state all give null.
  */
 export async function readPhotoForReport(
   store: Pick<Db, "visitPhoto">,
@@ -413,12 +417,14 @@ export async function readPhotoForReport(
       id: true,
       visitId: true,
       state: true,
+      phase: true,
       visit: { select: { status: true, mediaRemovedAt: true } },
     },
   });
   if (
     !photo ||
     photo.state !== "STORED" ||
+    (photo.phase !== "BEFORE" && photo.phase !== "AFTER") ||
     photo.visit.status !== "COMPLETED" ||
     photo.visit.mediaRemovedAt !== null
   ) {

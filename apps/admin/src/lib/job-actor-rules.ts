@@ -19,13 +19,20 @@ export function pageActorChoice<F>(
   return "staff";
 }
 
+/** Who a /api/day route acts as, tagged so the caller never has to tell the two apart by their shape. */
+export type RouteActorChoice<F, S> = { as: "field"; field: F } | { as: "staff"; staff: S } | null;
+
 /**
  * For the /api/day routes, which never redirect: the working field session, else the complete staff
  * sign-in, else null (401).
  */
-export function routeActorChoice<F, S>(fieldWho: F | null, staff: S | null): F | S | null {
-  if (fieldWho !== null) return fieldWho;
-  return staff;
+export function routeActorChoice<F, S>(
+  fieldWho: F | null,
+  staff: S | null,
+): RouteActorChoice<F, S> {
+  if (fieldWho !== null) return { as: "field", field: fieldWho };
+  if (staff !== null) return { as: "staff", staff };
+  return null;
 }
 
 /** What leaving field mode at a manager's sign-in needs. Each step may throw; none may stop the sign-in. */

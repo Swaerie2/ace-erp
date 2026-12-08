@@ -152,6 +152,7 @@ function deps(
 ): JobReportDeps {
   return {
     store: tx,
+    runTx: (fn) => fn(tx),
     send,
     storage: opts.storage ?? memoryPhotoStorage(),
     render: opts.render ?? fakeRender().render,
@@ -526,6 +527,51 @@ describe.skipIf(!dbTestsEnabled)("deliverJobReport", () => {
       expect(send).not.toHaveBeenCalled();
       expect(await linksOf(tx, s.visitId)).toEqual([]);
       expect((await visitState(tx, s.visitId)).reportStatus).toBe("FAILED");
+    }));
+
+  it("sends nothing and makes no link when the customer is anonymised or archived while it is prepared", () =>
+    withRollback(async (tx) => {
+      for (const change of [
+        { anonymisedAt: NOW },
+        { archivedAt: NOW },
+        { status: "ARCHIVED" as const },
+      ]) {
+        const s = await setUp(tx);
+        await addContact(tx, s.customerId, { reports: true });
+        // The PDF is drawn after the addresses were read and before the link is made: anonymising (or
+        // archiving) at that moment is the race the visit lock and the second read close.
+        const { render } = fakeRender(async () => {
+          await tx.customer.update({ where: { id: s.customerId }, data: change });
+          return PDF.content;
+        });
+        const { sent, send } = fakeSend();
+        const outcome = await deliverJobReport(
+          deps(tx, send, { render }),
+          managerJob,
+          s.visitId,
+          NOW,
+        );
+        expect(outcome).toEqual({ kind: "failed", reason: "customer" });
+        expect(sent).toEqual([]);
+        expect(await linksOf(tx, s.visitId)).toEqual([]);
+        expect(await visitState(tx, s.visitId)).toMatchObject({ reportStatus: "FAILED" });
+        expect((await reportAudit(tx, s.visitId)).map((r) => r.after)).toEqual([
+          { reason: "customer" },
+        ]);
+      }
+    }));
+
+  it("sends nothing to a customer already anonymised, and leaves no link", () =>
+    withRollback(async (tx) => {
+      const s = await setUp(tx);
+      await addContact(tx, s.customerId, { reports: true });
+      await tx.customer.update({ where: { id: s.customerId }, data: { anonymisedAt: NOW } });
+      const { sent, send } = fakeSend();
+      expect(await deliverJobReport(deps(tx, send), managerJob, s.visitId, NOW)).toEqual({
+        kind: "no_recipients",
+      });
+      expect(sent).toEqual([]);
+      expect(await linksOf(tx, s.visitId)).toEqual([]);
     }));
 
   it("sends without a link when there is no link address", () =>

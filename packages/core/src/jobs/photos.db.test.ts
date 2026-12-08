@@ -7,7 +7,7 @@ import type { TxRunner } from "../portal/access";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import type { JobActor } from "./access";
 import { runCleanupNow } from "./cleanup";
-import { resolveFieldSession, startFieldSession } from "./field-sessions";
+import { endFieldSession, resolveFieldSession, startFieldSession } from "./field-sessions";
 import type { PhotoPhaseValue, VisitStatusValue } from "./labels";
 import { PHOTO_MAX_BYTES, THUMB_MAX_BYTES } from "./photo-rules";
 import {
@@ -21,6 +21,7 @@ import {
 import { memoryPhotoStorage, photoKeys, type MemoryPhotoStorage } from "./storage";
 import { JOB_MESSAGES } from "./store";
 import {
+  changedWhileLocking,
   makeJobProperty,
   makeMember,
   makeTeam,
@@ -337,6 +338,50 @@ describe.skipIf(!dbTestsEnabled)("uploading a photo", () => {
       );
       expect(await photoRow(tx, input.photoId)).toBeNull();
       expect(s.storage.files.size).toBe(0);
+    });
+  });
+
+  it("refuses a phone whose planned job was moved to another team or day while it waited for the lock", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx, { status: "PLANNED" });
+      const field = await handOver(tx, s);
+      const moves = [
+        () => tx.visit.update({ where: { id: s.visit }, data: { teamId: s.teamB } }),
+        () =>
+          tx.visit.update({
+            where: { id: s.visit },
+            data: { date: new Date("2099-06-16T00:00:00.000Z") },
+          }),
+      ];
+      for (const move of moves) {
+        const input = upload({ phase: "NOT_DONE" });
+        const runTx: TxRunner = (fn) => fn(changedWhileLocking(tx, s.visit, move));
+        await expectMessage(
+          uploadVisitPhoto({ runTx, storage: s.storage }, field, s.visit, input, NOW),
+          JOB_MESSAGES.jobNotFound,
+        );
+        expect(await photoRow(tx, input.photoId)).toBeNull();
+        expect(s.storage.files.size).toBe(0);
+        await tx.visit.update({
+          where: { id: s.visit },
+          data: { teamId: s.teamA, date: new Date(`${TODAY}T00:00:00.000Z`) },
+        });
+      }
+    });
+  });
+
+  it("refuses removing a photo once the hand-over was ended while the phone waited for the lock", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const field = await handOver(tx, s);
+      if (field.kind !== "field") throw new Error("expected a field actor");
+      const id = await storedPhoto(tx, s.storage, s.visit);
+      const end = () => endFieldSession(tx, manager, field.sessionId, NOW);
+      await expectMessage(
+        removePhoto(changedWhileLocking(tx, s.visit, end), field, s.visit, id, NOW),
+        JOB_MESSAGES.jobNotFound,
+      );
+      expect(await photoRow(tx, id)).not.toBeNull();
     });
   });
 
@@ -752,6 +797,10 @@ describe.skipIf(!dbTestsEnabled)("reading a photo for the client's report", () =
       expect(await read(stored, `${SECRET}0`)).toBeNull();
       expect(await read(waiting)).toBeNull();
       expect(await read(randomUUID())).toBeNull();
+
+      // A not-done photo is never part of the report.
+      const notDone = await storedPhoto(tx, s.storage, s.visit, { phase: "NOT_DONE" });
+      expect(await read(notDone)).toBeNull();
 
       await tx.visit.update({ where: { id: s.visit }, data: { mediaRemovedAt: NOW } });
       expect(await read(stored)).toBeNull();

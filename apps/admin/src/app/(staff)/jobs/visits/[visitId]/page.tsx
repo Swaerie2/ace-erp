@@ -31,6 +31,7 @@ import { jobNotice } from "../../notices";
 import { backLinkClass, formatFullDay } from "../../ui";
 import { revokeReportLinksAction, sendJobReportAction } from "./actions";
 import { CorrectionForm } from "./correction-form";
+import { reportHeadline } from "./report-headline";
 import { ReportWhatsAppBlock, type ReportWhatsAppChoice } from "./whatsapp-block";
 
 type Param = string | string[] | undefined;
@@ -125,13 +126,7 @@ function ReportEmail({ visitId, state }: { visitId: string; state: JobReportStat
   const sentBefore = state.reportStatus === "SENT" || state.reportStatus === "FAILED";
   return (
     <Section title="Report email">
-      <p className="text-sm font-semibold">
-        {state.reportStatus === "SENT" && state.reportSentAt
-          ? `Sent ${formatDateTimeSA(state.reportSentAt)}.`
-          : state.reportStatus === "NO_RECIPIENTS"
-            ? "No one is ticked to receive job reports."
-            : "Report not sent."}
-      </p>
+      <p className="text-sm font-semibold">{reportHeadline(state, formatDateTimeSA)}</p>
       <p className="text-sm text-charcoal/70">
         {state.recipients > 0 ? (
           `${sentBefore ? "Resend" : "Send"} emails the report to the ${state.recipients === 1 ? "1 address" : `${state.recipients} addresses`} ticked to receive job reports, each time with a new private link.`
