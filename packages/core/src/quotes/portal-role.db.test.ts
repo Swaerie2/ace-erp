@@ -62,9 +62,11 @@ async function grantsOfPortal(tx: Tx): Promise<string[]> {
 }
 
 // Checked by eye against migrations/20261121120000_client_link, 20261123120000_client_portal,
-// 20261127150000_company_profile, 20261128120000_invoices_portal and 20261205120000_jobs: exactly what they
-// grant, no more. Sorted with the default JavaScript sort.
+// 20261127150000_company_profile, 20261128120000_invoices_portal, 20261205120000_jobs and
+// 20261208120000_portal_next_visits: exactly what they grant, no more. Sorted with the default
+// JavaScript sort.
 const EXPECTED_PORTAL_GRANTS: string[] = [
+  "function public.portal_next_visits:EXECUTE",
   "public.audit_log.id:SELECT",
   "public.audit_log:INSERT",
   "public.company_logo.byteSize:SELECT",
