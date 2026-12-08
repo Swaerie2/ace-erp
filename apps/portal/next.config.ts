@@ -9,8 +9,8 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
 ];
 
-// Pages that hold a client's quote, invoice or job report (and its photos): never cached, never indexed,
-// never leak the address in a referrer.
+// Pages that hold a client's quote, invoice or job report (and its photos), private link or signed in: never
+// cached, never indexed, never leak the address in a referrer.
 const privateLinkHeaders = [
   { key: "Cache-Control", value: "private, no-store" },
   { key: "X-Robots-Tag", value: "noindex, nofollow" },
@@ -41,6 +41,7 @@ const nextConfig: NextConfig = {
       { source: "/q/:path*", headers: privateLinkHeaders },
       { source: "/i/:path*", headers: privateLinkHeaders },
       { source: "/r/:path*", headers: privateLinkHeaders },
+      { source: "/proof/:path*", headers: privateLinkHeaders },
     ];
   },
 };
