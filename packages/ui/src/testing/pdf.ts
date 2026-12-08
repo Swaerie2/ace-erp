@@ -2,6 +2,8 @@ import { inflateSync } from "node:zlib";
 
 // Test helpers for reading back a rendered PDF. Embedded fonts write text as 4-hex-digit glyph codes that
 // the font's /ToUnicode map turns back into characters; standard fonts write latin1 bytes.
+// The PDF writer puts every stream between "stream" + LF and LF + "endstream". The closing match must
+// not also eat a CR before that LF: compressed bytes can end in 13, and dropping it loses the stream.
 
 /** A real 40 x 40 baseline JPEG (made once with an image tool; one colour). */
 export const TINY_JPEG = Uint8Array.from(
@@ -15,7 +17,7 @@ const hex = (h: string) => parseInt(h, 16);
 const utf16 = (h: string) => String.fromCharCode(...(h.match(/.{4}/g) ?? []).map(hex));
 
 function inflate(body: string): string | null {
-  const m = /stream\r?\n([\s\S]*?)\r?\nendstream/.exec(body);
+  const m = /stream\r?\n([\s\S]*?)\nendstream/.exec(body);
   if (!m) return null;
   try {
     return inflateSync(Buffer.from(m[1] ?? "", "latin1")).toString("latin1");
@@ -70,7 +72,7 @@ export function pdfText(buffer: Buffer): string {
   }
 
   let text = "";
-  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\nendstream/g)) {
     let body: string;
     try {
       body = inflateSync(Buffer.from(m[1] ?? "", "latin1")).toString("latin1");
@@ -106,7 +108,7 @@ export const hasImage = (buffer: Buffer) => /\/Subtype \/Image/.test(buffer.toSt
  * them /I1, /I2, ...). Unlike hasImage, this fails when the picture is embedded but never drawn.
  */
 export function drawsImage(buffer: Buffer): boolean {
-  for (const m of buffer.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+  for (const m of buffer.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\nendstream/g)) {
     try {
       const body = inflateSync(Buffer.from(m[1] ?? "", "latin1")).toString("latin1");
       if (/\/I\d+\s+Do\b/.test(body)) return true;

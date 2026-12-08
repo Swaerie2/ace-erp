@@ -1,9 +1,10 @@
-import { deflateSync, inflateSync } from "node:zlib";
+import { deflateSync } from "node:zlib";
 import type { InvoiceDocument, QuoteDocument, StatementDocument } from "@ace/core";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { describe, expect, it } from "vitest";
 import { InvoicePdf, StatementPdf } from "./invoice-pdf";
 import { QuotePdf } from "./quote-pdf";
+import { drawsImage, hasImage, pageCount, pdfText, squeeze, TINY_JPEG } from "./testing/pdf";
 
 // Made-up data only. These render the real PDF layouts to bytes, so a layout that throws (or a page that
 // cannot be broken) fails here and not only in the browser.
@@ -197,43 +198,15 @@ function tinyPng(): Uint8Array {
   ]);
 }
 
-/** A real 40 x 40 baseline JPEG (made once with an image tool; one colour). */
-const TINY_JPEG_BASE64 =
-  "/9j/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAoACgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAIE/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AnQEsoAAAAAAAAAAAAAAAD//Z";
-
 const LOGOS = {
   png: { data: tinyPng(), format: "png" as const },
-  jpg: { data: Uint8Array.from(Buffer.from(TINY_JPEG_BASE64, "base64")), format: "jpg" as const },
+  jpg: { data: TINY_JPEG, format: "jpg" as const },
 };
 
-/** True when the PDF embeds a picture (an image XObject). */
-const hasImage = (buffer: Buffer) => /\/Subtype \/Image/.test(buffer.toString("latin1"));
-
-/**
- * The text drawn on a PDF, roughly: every compressed content stream is inflated and the hex strings the
- * built-in fonts are written with are decoded and joined (kerning splits words, so spaces may be missing).
- */
-function pdfText(buffer: Buffer): string {
-  const raw = buffer.toString("latin1");
-  let text = "";
-  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
-    let body: string;
-    try {
-      body = inflateSync(Buffer.from(m[1] ?? "", "latin1")).toString("latin1");
-    } catch {
-      continue;
-    }
-    for (const h of body.matchAll(/<([0-9a-fA-F]+)>/g)) {
-      text += Buffer.from(h[1] ?? "", "hex").toString("latin1");
-    }
-  }
-  return text;
-}
-
-/** Counts the pages of a PDF by its page objects. */
-function pageCount(buffer: Buffer): number {
-  return buffer.toString("latin1").match(/\/Type \/Page\b(?!s)/g)?.length ?? 0;
-}
+/** The contact footer the fixtures' business gets on every page. */
+const FOOTER = squeeze(
+  "ACE Garden Services  ·  000 000 0000  ·  info@example.com  ·  www.example.com",
+);
 
 describe("InvoicePdf", () => {
   it("renders a normal invoice to a one page PDF", async () => {
@@ -263,14 +236,14 @@ describe("InvoicePdf", () => {
   });
   it("prints How to pay only when the document says so (not on a void or paid invoice)", async () => {
     const shown = pdfText(await renderToBuffer(InvoicePdf({ doc: invoice(1) })));
-    expect(shown).toContain("How to pay");
+    expect(shown).toContain(squeeze("How to pay"));
     expect(shown).toContain("1234567890");
     for (const status of ["VOID", "PAID"] as const) {
       const hidden = pdfText(
         await renderToBuffer(InvoicePdf({ doc: invoice(1, { status, showPayment: false }) })),
       );
       expect(hidden).toContain("INV-2026-0007");
-      expect(hidden).not.toContain("How to pay");
+      expect(hidden).not.toContain(squeeze("How to pay"));
       expect(hidden).not.toContain("1234567890");
     }
   });
@@ -336,7 +309,7 @@ describe("the company logo on the PDFs", () => {
       ]) {
         const buffer = await renderToBuffer(element);
         expect(buffer.subarray(0, 4).toString("latin1")).toBe("%PDF");
-        expect(hasImage(buffer)).toBe(true);
+        expect(drawsImage(buffer)).toBe(true);
       }
     });
   }
@@ -352,6 +325,7 @@ describe("the company logo on the PDFs", () => {
       const b = await renderToBuffer(withNull);
       expect(hasImage(a)).toBe(false);
       expect(hasImage(b)).toBe(false);
+      expect(drawsImage(a)).toBe(false);
       expect(pageCount(a)).toBe(pageCount(b));
     }
   });
@@ -365,6 +339,26 @@ describe("the company logo on the PDFs", () => {
     ]) {
       const buffer = await renderToBuffer(element);
       expect(buffer.subarray(0, 4).toString("latin1")).toBe("%PDF");
+      expect(pdfText(buffer)).toContain(FOOTER);
     }
   });
+});
+
+describe("brand look", () => {
+  const cases = [
+    ["quote", () => QuotePdf({ doc: quote() })],
+    ["invoice", () => InvoicePdf({ doc: invoice(2) })],
+    ["statement", () => StatementPdf({ doc: statement(4) })],
+  ] as const;
+
+  for (const [name, make] of cases) {
+    it(`draws the ${name} in Poppins and Inter with a numbered contact footer`, async () => {
+      const buffer = await renderToBuffer(make());
+      const raw = buffer.toString("latin1");
+      expect(raw).toMatch(/\+Poppins-Bold/);
+      expect(raw).toMatch(/\+Inter-Regular/);
+      expect(raw).not.toMatch(/\/BaseFont \/Helvetica/);
+      expect(pdfText(buffer)).toMatch(/Page1of\d+/);
+    });
+  }
 });

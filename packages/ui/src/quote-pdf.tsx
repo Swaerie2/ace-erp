@@ -1,71 +1,73 @@
 import type { QuoteDocument } from "@ace/core";
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { LogoImage, type PdfLogo } from "./pdf-logo";
+import {
+  BODY_FONT,
+  BRAND,
+  BrandFooter,
+  BrandHeader,
+  brandPage,
+  brandText,
+  DISPLAY_FONT,
+  SectionHeading,
+} from "./pdf-brand";
+import type { PdfLogo } from "./pdf-logo";
 
-const GREEN = "#1f4d36";
-const OCHRE = "#b5832a";
-const INK = "#2b2b2b";
-const MUTED = "#6b6b6b";
+// Hook-free, like invoice-pdf.tsx: QuotePdf returns the <Document> element as its root. The look (fonts,
+// colours, header band, contact footer, section headings) comes from the shared brand parts in pdf-brand.tsx.
 
 const s = StyleSheet.create({
-  page: {
-    paddingTop: 40,
-    paddingBottom: 56,
-    paddingHorizontal: 40,
-    fontSize: 10,
-    fontFamily: "Helvetica",
-    color: INK,
-  },
-  brand: { fontSize: 9, fontFamily: "Helvetica-Bold", color: OCHRE, letterSpacing: 1 },
-  title: { fontSize: 22, fontFamily: "Helvetica-Bold", color: GREEN, marginTop: 4 },
-  tagline: { color: MUTED, marginTop: 2 },
+  tagline: { color: BRAND.muted },
   banner: {
     marginTop: 10,
-    padding: 6,
-    backgroundColor: "#fbf3e2",
-    color: INK,
-    fontFamily: "Helvetica-Bold",
+    padding: 8,
+    backgroundColor: "#f8e7d4",
+    borderRadius: 6,
+    color: BRAND.charcoal,
+    fontFamily: BODY_FONT,
+    fontWeight: 600,
   },
   twoCol: { flexDirection: "row", marginTop: 14, gap: 16 },
   col: { flex: 1 },
-  label: { color: MUTED, fontSize: 8, marginBottom: 1 },
-  strong: { fontFamily: "Helvetica-Bold" },
+  label: brandText.label,
+  strong: brandText.strong,
   cards: { flexDirection: "row", marginTop: 14, gap: 10 },
-  card: { flex: 1, padding: 10, backgroundColor: "#eef4f0" },
-  cardValue: { fontSize: 15, fontFamily: "Helvetica-Bold", color: GREEN, marginTop: 2 },
-  h2: { fontSize: 13, fontFamily: "Helvetica-Bold", color: GREEN, marginTop: 18, marginBottom: 6 },
-  scope: { padding: 8, backgroundColor: "#eef4f0", marginBottom: 6 },
-  scopeName: { fontFamily: "Helvetica-Bold", color: GREEN },
+  card: { flex: 1, padding: 10, backgroundColor: BRAND.cream, borderRadius: 6 },
+  cardValue: {
+    fontSize: 15,
+    fontFamily: DISPLAY_FONT,
+    fontWeight: 600,
+    color: BRAND.forest,
+    marginTop: 2,
+  },
+  scope: { padding: 8, backgroundColor: BRAND.cream, borderRadius: 6, marginBottom: 6 },
+  scopeName: { fontFamily: DISPLAY_FONT, fontWeight: 600, color: BRAND.forest },
   bullet: { flexDirection: "row", marginTop: 2 },
-  bulletDot: { width: 10 },
+  dot: {
+    width: 3.5,
+    height: 3.5,
+    borderRadius: 1.75,
+    backgroundColor: BRAND.ochre,
+    marginTop: 4.5,
+    marginRight: 6.5,
+  },
   bulletText: { flex: 1 },
-  excluded: { padding: 8, backgroundColor: "#f1f1f1", marginTop: 4 },
+  excluded: { padding: 8, backgroundColor: "#efeae0", borderRadius: 6, marginTop: 4 },
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingVertical: 5,
     borderBottomWidth: 0.5,
-    borderBottomColor: "#d6d6d6",
+    borderBottomColor: BRAND.hairline,
   },
   rowText: { flex: 1, paddingRight: 8 },
-  rowMeta: { color: MUTED, fontSize: 8 },
-  rowAmount: { fontFamily: "Helvetica-Bold", color: GREEN },
+  rowMeta: { color: BRAND.muted, fontSize: 8 },
+  rowAmount: { fontFamily: BODY_FONT, fontWeight: 600, color: BRAND.forest },
   totalRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 3 },
-  small: { fontSize: 8, color: MUTED, marginTop: 6 },
+  small: { fontSize: 8, color: BRAND.muted, marginTop: 6 },
   clause: { marginBottom: 5 },
-  clauseHead: { fontFamily: "Helvetica-Bold" },
+  clauseHead: brandText.strong,
   sign: { marginTop: 14 },
-  signLine: { borderBottomWidth: 0.7, borderBottomColor: INK, height: 18, marginTop: 6 },
-  footer: {
-    position: "absolute",
-    bottom: 24,
-    left: 40,
-    right: 40,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    fontSize: 8,
-    color: MUTED,
-  },
+  signLine: { borderBottomWidth: 0.7, borderBottomColor: BRAND.charcoal, height: 18, marginTop: 6 },
 });
 
 const BANNERS: Partial<Record<QuoteDocument["status"], string>> = {
@@ -80,7 +82,7 @@ function Bullets({ items }: { items: string[] }) {
     <>
       {items.map((b) => (
         <View key={b} style={s.bullet} wrap={false}>
-          <Text style={s.bulletDot}>•</Text>
+          <View style={s.dot} />
           <Text style={s.bulletText}>{b}</Text>
         </View>
       ))}
@@ -97,10 +99,13 @@ export function QuotePdf({ doc, logo }: { doc: QuoteDocument; logo?: PdfLogo | n
       title={`${doc.reference} ${doc.business.tradingName}`}
       author={doc.business.tradingName}
     >
-      <Page size="A4" style={s.page}>
-        <LogoImage logo={logo} />
-        <Text style={s.brand}>{doc.business.tradingName.toUpperCase()}</Text>
-        <Text style={s.title}>Proposal and quotation</Text>
+      <Page size="A4" style={brandPage}>
+        <BrandHeader
+          title="Proposal and quotation"
+          keyLine={doc.reference}
+          logo={logo}
+          businessName={doc.business.tradingName}
+        />
         <Text style={s.tagline}>{doc.tagline}</Text>
         {banner ? <Text style={s.banner}>{banner}</Text> : null}
 
@@ -151,14 +156,14 @@ export function QuotePdf({ doc, logo }: { doc: QuoteDocument; logo?: PdfLogo | n
             </View>
           ) : null}
           {doc.summary.optionalNote ? (
-            <View style={[s.card, { backgroundColor: "#fbf3e2" }]}>
+            <View style={[s.card, { backgroundColor: "#f8e7d4" }]}>
               <Text style={s.label}>OPTIONAL</Text>
               <Text style={s.strong}>{doc.summary.optionalNote}</Text>
             </View>
           ) : null}
         </View>
 
-        <Text style={s.h2}>Scope of service</Text>
+        <SectionHeading>Scope of service</SectionHeading>
         {doc.scope.included.map((svc) => (
           <View key={svc.name} style={s.scope} wrap={false}>
             <Text style={s.scopeName}>{svc.name}</Text>
@@ -172,7 +177,7 @@ export function QuotePdf({ doc, logo }: { doc: QuoteDocument; logo?: PdfLogo | n
           </View>
         ) : null}
 
-        <Text style={s.h2}>Pricing</Text>
+        <SectionHeading>Pricing</SectionHeading>
         {doc.pricing.rows.map((r) => (
           <View key={r.id} style={s.row} wrap={false}>
             <View style={s.rowText}>
@@ -223,7 +228,7 @@ export function QuotePdf({ doc, logo }: { doc: QuoteDocument; logo?: PdfLogo | n
 
         {doc.termSections.map((section) => (
           <View key={section.title} wrap>
-            <Text style={s.h2}>Terms: {section.title}</Text>
+            <SectionHeading>Terms: {section.title}</SectionHeading>
             {section.clauses.map((c) => (
               <View key={c.heading} style={s.clause} wrap={false}>
                 <Text style={s.clauseHead}>{c.heading}</Text>
@@ -235,13 +240,13 @@ export function QuotePdf({ doc, logo }: { doc: QuoteDocument; logo?: PdfLogo | n
 
         {doc.everyVisitPoints.length > 0 ? (
           <View wrap={false}>
-            <Text style={s.h2}>Every visit on record</Text>
+            <SectionHeading>Every visit on record</SectionHeading>
             <Bullets items={doc.everyVisitPoints} />
           </View>
         ) : null}
 
         <View style={s.sign} wrap={false}>
-          <Text style={s.h2}>Acceptance</Text>
+          <SectionHeading>Acceptance</SectionHeading>
           <Text>
             I accept this quotation (Ref {doc.reference}) and the terms above
             {optionalRows.length > 0 ? ", with the optional add-ons ticked below" : ""}, with
@@ -274,17 +279,14 @@ export function QuotePdf({ doc, logo }: { doc: QuoteDocument; logo?: PdfLogo | n
           </View>
         </View>
 
-        <View style={s.footer} fixed>
-          <Text>
-            {doc.business.legalName} t/a {doc.business.tradingName}
-            {doc.business.website ? `, ${doc.business.website}` : ""}
-          </Text>
-          <Text
-            render={({ pageNumber, totalPages }) =>
-              `${doc.reference}  ·  ${pageNumber} / ${totalPages}`
-            }
-          />
-        </View>
+        <BrandFooter
+          parts={[
+            doc.business.tradingName,
+            doc.business.phone,
+            doc.business.email,
+            doc.business.website,
+          ]}
+        />
       </Page>
     </Document>
   );
