@@ -86,6 +86,8 @@ function fakeStore(
     visitCorrection: { deleteMany: record("visitCorrection.deleteMany") },
     reportLink: { deleteMany: record("reportLink.deleteMany") },
     storageDeletion: { createMany: record("storageDeletion.createMany") },
+    travelTime: { deleteMany: record("travelTime.deleteMany") },
+    walkOverride: { deleteMany: record("walkOverride.deleteMany") },
     $executeRaw: async (strings: TemplateStringsArray) => {
       calls.push({ op: `$executeRaw:${strings.join("?").replace(/\s+/g, " ").trim()}` });
       return 1;
@@ -109,6 +111,11 @@ describe("anonymiseCustomer write order", () => {
     expect(ops.indexOf("contact.updateMany")).toBeLessThan(scrubIndex);
     expect(ops.indexOf("property.updateMany")).toBeLessThan(scrubIndex);
     expect(ops.indexOf("quote.updateMany")).toBeLessThan(scrubIndex);
+    // Saved travel times and walk overrides go too, before the customer row is marked.
+    expect(ops).toContain("travelTime.deleteMany");
+    expect(ops).toContain("walkOverride.deleteMany");
+    expect(ops.indexOf("travelTime.deleteMany")).toBeLessThan(scrubIndex);
+    expect(ops.indexOf("walkOverride.deleteMany")).toBeLessThan(scrubIndex);
     // Nothing writes to the customer after the scrub except the audit line.
     expect(ops.slice(scrubIndex + 1)).toEqual(["auditLog.create"]);
     // The final update is conditional, so a second run cannot slip through.

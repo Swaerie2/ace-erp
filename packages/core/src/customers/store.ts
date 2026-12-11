@@ -30,6 +30,8 @@ export type Store = Pick<
   | "visitCorrection"
   | "reportLink"
   | "storageDeletion"
+  | "travelTime"
+  | "walkOverride"
   | "$executeRaw"
 >;
 

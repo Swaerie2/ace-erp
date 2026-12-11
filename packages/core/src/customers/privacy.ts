@@ -105,7 +105,21 @@ export async function anonymiseCustomer(
       accessNotes: null,
       grassType: null,
       terrainNotes: null,
+      latitude: null,
+      longitude: null,
+      locationStatus: "NONE",
+      locatedAt: null,
     },
+  });
+  const propertyIds = (
+    await store.property.findMany({ where: { customerId: id }, select: { id: true } })
+  ).map((p) => p.id);
+  // Saved travel times and walk overrides say where the property is, so they go too.
+  await store.travelTime.deleteMany({
+    where: { OR: [{ fromNode: { in: propertyIds } }, { toNode: { in: propertyIds } }] },
+  });
+  await store.walkOverride.deleteMany({
+    where: { OR: [{ propertyAId: { in: propertyIds } }, { propertyBId: { in: propertyIds } }] },
   });
 
   // Quotes carry a frozen copy of the recipient and site, plus typed names, notes and reasons, and the private link code.
