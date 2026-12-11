@@ -165,6 +165,8 @@ describe("JobReportPdf", () => {
         await renderToBuffer(JobReportPdf({ doc, photos: photosFor(["b1", "a1"]), omitted: 0 })),
       );
       const pageBreak = text.indexOf("Page1of");
+      expect(pageBreak, `${n} done items: footer found`).toBeGreaterThan(0);
+      expect(text, `${n} done items`).toContain("Before");
       const onPage1 = (words: string) => text.indexOf(words) < pageBreak;
       expect(onPage1("Photos"), `${n} done items`).toBe(onPage1("Before"));
       if (!onPage1("Photos")) movedToPage2 += 1;
