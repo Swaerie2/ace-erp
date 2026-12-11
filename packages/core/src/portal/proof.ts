@@ -41,7 +41,11 @@ const inScope = (scope: PortalScope) =>
   }) satisfies Prisma.PropertyWhereInput;
 
 const proofVisit = (scope: PortalScope, visitId: string) =>
-  ({ id: visitId.toLowerCase(), ...finished, property: inScope(scope) }) satisfies Prisma.VisitWhereInput;
+  ({
+    id: visitId.toLowerCase(),
+    ...finished,
+    property: inScope(scope),
+  }) satisfies Prisma.VisitWhereInput;
 
 /**
  * The next PLANNED or IN_PROGRESS visit date of each property, from `today` up to 28 days ahead, through the
@@ -178,7 +182,10 @@ export async function checkPortalReportPhoto(
 }
 
 /** Whether the person has any property to show proof of service for (the home page link). */
-export async function hasPortalProperties(store: PortalStore, scope: PortalScope): Promise<boolean> {
+export async function hasPortalProperties(
+  store: PortalStore,
+  scope: PortalScope,
+): Promise<boolean> {
   if (scope.customerIds.length === 0) return false;
   const property = await store.property.findFirst({ where: inScope(scope), select: { id: true } });
   return property !== null;
