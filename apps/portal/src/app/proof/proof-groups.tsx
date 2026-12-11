@@ -7,7 +7,8 @@ import {
 import Link from "next/link";
 import { dayLabel } from "@/lib/invoice-display";
 
-export const linkClass = "inline-flex min-h-10 items-center text-sm font-semibold text-forest underline";
+export const linkClass =
+  "inline-flex min-h-10 items-center text-sm font-semibold text-forest underline";
 
 export function JobRow({ job }: { job: ProofJob }) {
   return (

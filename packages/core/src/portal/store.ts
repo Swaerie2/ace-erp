@@ -13,6 +13,7 @@ export type PortalStore = Pick<
   | "quote"
   | "quoteLine"
   | "quoteScopeItem"
+  | "quoteWording"
   | "invoice"
   | "invoiceLine"
   | "payment"

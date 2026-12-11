@@ -40,7 +40,9 @@ async function hasProof(scope: PortalScope): Promise<boolean> {
   try {
     return await hasPortalProperties(getPortalDb(), scope);
   } catch {
-    console.error("The properties could not be checked, so the proof of service link was left out.");
+    console.error(
+      "The properties could not be checked, so the proof of service link was left out.",
+    );
     return false;
   }
 }

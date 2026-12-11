@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client";
 import {
   buildJobReport,
+  readBusinessContact,
   reportPhotoSizes,
   type JobReportDocument,
   type JobReportRows,
@@ -85,7 +86,7 @@ export async function readPortalReportRows(
           where: { propertyId: row.propertyId, id: { in: [...new Set(used)] } },
           select: { id: true, label: true },
         });
-  return { ...row, units };
+  return { ...row, units, contact: await readBusinessContact(store) };
 }
 
 /** The report document as the portal shows it: `unitCount` is null (the page leaves the count out). */

@@ -26,6 +26,7 @@ export type JobStore = Pick<
   | "customer"
   | "staffUser"
   | "quote"
+  | "quoteWording"
   | "auditLog"
   | "$executeRaw"
 >;

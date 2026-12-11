@@ -1,4 +1,3 @@
-import { inflateSync } from "node:zlib";
 import type { JobReportDocument, JobReportPhotoGroup } from "@ace/core";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { isValidElement, type ReactNode } from "react";
@@ -6,20 +5,13 @@ import { describe, expect, it } from "vitest";
 import { JobReportView, PHOTOS_REMOVED } from "./job-report-document";
 import { JobReportPdf, MORE_PHOTOS_ONLINE, PHOTOS_REMOVED_PDF } from "./job-report-pdf";
 import { SignatureSvg } from "./signature-svg";
+import { drawsImage, hasImage, pageCount, pdfText, squeeze, TINY_JPEG } from "./testing/pdf";
 
 // Made-up data only. These render the real PDF layout to bytes, so a layout that throws (or a page that
 // cannot be broken) fails here and not only in the browser.
 
 const EM_DASH = String.fromCharCode(0x2014);
 const SIGNATURE = [Array.from({ length: 8 }, (_, i) => [10 + i * 10, 20 + i * 5])];
-
-/** A real 40 x 40 baseline JPEG (made once with an image tool; one colour). */
-const TINY_JPEG = Uint8Array.from(
-  Buffer.from(
-    "/9j/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAoACgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAIE/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AnQEsoAAAAAAAAAAAAAAAD//Z",
-    "base64",
-  ),
-);
 
 const group = (
   kind: JobReportPhotoGroup["kind"],
@@ -54,37 +46,12 @@ function report(overrides: Partial<JobReportDocument> = {}): JobReportDocument {
     unitCount: null,
     photoCount: 3,
     mediaRemoved: false,
+    contact: { phone: "082 000 0000", email: "zz-e2e@example.com", website: "example.com" },
     ...overrides,
   };
 }
 
 const photosFor = (ids: string[]) => new Map(ids.map((id) => [id, TINY_JPEG]));
-
-/** True when the PDF embeds a picture (an image XObject). */
-const hasImage = (buffer: Buffer) => /\/Subtype \/Image/.test(buffer.toString("latin1"));
-
-/** The text drawn on a PDF, roughly, with spaces dropped (kerning splits words). See invoice-pdf.test.tsx. */
-function pdfText(buffer: Buffer): string {
-  const raw = buffer.toString("latin1");
-  let text = "";
-  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
-    let body: string;
-    try {
-      body = inflateSync(Buffer.from(m[1] ?? "", "latin1")).toString("latin1");
-    } catch {
-      continue;
-    }
-    for (const h of body.matchAll(/<([0-9a-fA-F]+)>/g)) {
-      text += Buffer.from(h[1] ?? "", "hex").toString("latin1");
-    }
-  }
-  return text.replace(/\s+/g, "");
-}
-const squeeze = (value: string) => value.replace(/\s+/g, "");
-
-function pageCount(buffer: Buffer): number {
-  return buffer.toString("latin1").match(/\/Type \/Page\b(?!s)/g)?.length ?? 0;
-}
 
 describe("JobReportPdf", () => {
   it("renders a house report with its photos, signature and every section", async () => {
@@ -92,10 +59,10 @@ describe("JobReportPdf", () => {
       JobReportPdf({ doc: report(), photos: photosFor(["b1", "b2", "a1"]), omitted: 0 }),
     );
     expect(buffer.subarray(0, 4).toString("latin1")).toBe("%PDF");
-    expect(hasImage(buffer)).toBe(true);
+    expect(drawsImage(buffer)).toBe(true);
     const text = pdfText(buffer);
     for (const words of [
-      "ACE GARDEN SERVICES",
+      "ACE Garden Services",
       "Job report",
       "ZZ E2E Main house",
       "Time on site: 1 h 25 min",
@@ -121,7 +88,7 @@ describe("JobReportPdf", () => {
         omitted: 0,
       }),
     );
-    expect(hasImage(buffer)).toBe(true);
+    expect(drawsImage(buffer)).toBe(true);
   });
 
   it("says more photos are online when some were left out", async () => {
@@ -149,6 +116,7 @@ describe("JobReportPdf", () => {
     expect(text).toContain(squeeze(PHOTOS_REMOVED_PDF));
     expect(text).not.toMatch(/months/);
     expect(hasImage(buffer)).toBe(false);
+    expect(drawsImage(buffer)).toBe(false);
   });
 
   it("flows a 40 unit complex across pages without throwing", async () => {
@@ -175,6 +143,60 @@ describe("JobReportPdf", () => {
     const text = pdfText(buffer);
     expect(text).toContain("Unit40");
     expect(text).toContain("40units");
+  });
+
+  it("keeps the Photos heading on the same page as the first photo row", async () => {
+    // Page content streams come out in page order and each ends with its footer, so text before
+    // "Page1of" is on page 1. From 17 to 32 done items the Photos heading walks down to the bottom of
+    // page 1 and over to page 2 (19 is the case where the row's own bottom margin pushes it over).
+    let movedToPage2 = 0;
+    for (let n = 17; n <= 32; n += 1) {
+      const doc = report({
+        done: Array.from({ length: n }, (_, i) => `ZZ E2E task ${i + 1}`),
+        notDone: [],
+        note: null,
+        corrections: [],
+        teamSigner: null,
+        siteSigner: null,
+        groups: [group("house", "Photos", ["b1"], ["a1"])],
+        photoCount: 2,
+      });
+      const text = pdfText(
+        await renderToBuffer(JobReportPdf({ doc, photos: photosFor(["b1", "a1"]), omitted: 0 })),
+      );
+      const pageBreak = text.indexOf("Page1of");
+      expect(pageBreak, `${n} done items: footer found`).toBeGreaterThan(0);
+      expect(text, `${n} done items`).toContain("Before");
+      const onPage1 = (words: string) => text.indexOf(words) < pageBreak;
+      expect(onPage1("Photos"), `${n} done items`).toBe(onPage1("Before"));
+      if (!onPage1("Photos")) movedToPage2 += 1;
+    }
+    expect(movedToPage2).toBeGreaterThan(0);
+  });
+
+  it("uses the brand fonts, header and contact footer", async () => {
+    const buffer = await renderToBuffer(
+      JobReportPdf({ doc: report(), photos: photosFor(["b1", "a1"]), omitted: 0 }),
+    );
+    const raw = buffer.toString("latin1");
+    expect(raw).toMatch(/\+Poppins-Bold/);
+    expect(raw).toMatch(/\+Inter-Regular/);
+    expect(raw).not.toMatch(/\/BaseFont \/Helvetica/);
+    const text = pdfText(buffer);
+    expect(text).toContain(squeeze("Job report"));
+    expect(text).toContain(
+      squeeze("ACE Garden Services  ·  082 000 0000  ·  zz-e2e@example.com  ·  example.com"),
+    );
+    expect(text).toMatch(/Page1of\d+/);
+  });
+
+  it("leaves empty contact details out of the footer", async () => {
+    const doc = report({ contact: { phone: "", email: "zz-e2e@example.com", website: "" } });
+    const text = pdfText(
+      await renderToBuffer(JobReportPdf({ doc, photos: new Map(), omitted: 0 })),
+    );
+    expect(text).toContain(squeeze("ACE Garden Services  ·  zz-e2e@example.com"));
+    expect(text).not.toContain("··");
   });
 });
 

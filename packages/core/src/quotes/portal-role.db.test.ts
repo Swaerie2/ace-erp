@@ -62,8 +62,8 @@ async function grantsOfPortal(tx: Tx): Promise<string[]> {
 }
 
 // Checked by eye against migrations/20261121120000_client_link, 20261123120000_client_portal,
-// 20261127150000_company_profile, 20261128120000_invoices_portal, 20261205120000_jobs and
-// 20261208120000_portal_next_visits: exactly what they grant, no more. Sorted with the default
+// 20261127150000_company_profile, 20261128120000_invoices_portal, 20261205120000_jobs,
+// 20261208120000_portal_next_visits and 20261208150000_portal_business_contact: exactly what they grant, no more. Sorted with the default
 // JavaScript sort.
 const EXPECTED_PORTAL_GRANTS: string[] = [
   "function public.portal_next_visits:EXECUTE",
@@ -201,6 +201,10 @@ const EXPECTED_PORTAL_GRANTS: string[] = [
   "public.quote_lines.chosen:UPDATE",
   "public.quote_lines:SELECT",
   "public.quote_scope_items:SELECT",
+  "public.quote_wording.email:SELECT",
+  "public.quote_wording.id:SELECT",
+  "public.quote_wording.phone:SELECT",
+  "public.quote_wording.website:SELECT",
   "public.quotes.acceptanceNote:UPDATE",
   "public.quotes.acceptedAt:SELECT",
   "public.quotes.acceptedAt:UPDATE",
@@ -747,6 +751,7 @@ describe.skipIf(!dbTestsEnabled)("the ace_portal role: refused statements", () =
     ["deleting quotes", `delete from quotes`],
     ["deleting audit lines", `delete from audit_log`],
     ["reading the wording table", `select * from quote_wording limit 1`],
+    ["reading the quote wording's terms", `select "monthlyTerms" from quote_wording limit 1`],
     ["reading every invoice column", `select * from invoices limit 1`],
     ["reading an invoice's content hash", `select "contentHash" from invoices limit 1`],
     ["reading an invoice's void reason", `select "voidReason" from invoices limit 1`],

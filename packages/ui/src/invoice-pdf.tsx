@@ -1,70 +1,75 @@
 import type { InvoiceDocument, StatementDocument } from "@ace/core";
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { LogoImage, type PdfLogo } from "./pdf-logo";
+import {
+  BODY_FONT,
+  BRAND,
+  BrandFooter,
+  BrandHeader,
+  brandPage,
+  brandText,
+  DISPLAY_FONT,
+  SectionHeading,
+} from "./pdf-brand";
+import type { PdfLogo } from "./pdf-logo";
 
 // Hook-free on purpose: the staff app calls InvoicePdf and StatementPdf as plain functions (outside a React
-// render), so each must return the <Document> element as its root. Built-in Helvetica only (no font files).
+// render), so each must return the <Document> element as its root. The look (fonts, colours, header band,
+// contact footer, section headings) comes from the shared brand parts in pdf-brand.tsx.
 // Long tables flow across pages: every row stays whole (wrap={false}) and the section headings keep some
 // content with them (minPresenceAhead), so a table can run to any length.
 // The logo bytes come in their own `logo` prop, never inside the document object, so the picture never
-// travels through React server component props or JSON. Without a logo the layout is exactly as before.
-
-const GREEN = "#1f4d36";
-const OCHRE = "#b5832a";
-const INK = "#2b2b2b";
-const MUTED = "#6b6b6b";
+// travels through React server component props or JSON. Without a logo the header shows the business name.
 
 const s = StyleSheet.create({
-  page: {
-    paddingTop: 40,
-    paddingBottom: 56,
-    paddingHorizontal: 40,
-    fontSize: 10,
-    fontFamily: "Helvetica",
-    color: INK,
+  banner: {
+    marginTop: 10,
+    padding: 8,
+    backgroundColor: BRAND.ochreTint,
+    borderRadius: 6,
+    color: BRAND.charcoal,
+    fontFamily: BODY_FONT,
+    fontWeight: 600,
   },
-  brand: { fontSize: 9, fontFamily: "Helvetica-Bold", color: OCHRE, letterSpacing: 1 },
-  title: { fontSize: 22, fontFamily: "Helvetica-Bold", color: GREEN, marginTop: 4 },
-  banner: { marginTop: 10, padding: 6, backgroundColor: "#fbf3e2", fontFamily: "Helvetica-Bold" },
   threeCol: { flexDirection: "row", marginTop: 14, gap: 16 },
   col: { flex: 1 },
-  label: { color: MUTED, fontSize: 8, marginBottom: 1 },
-  strong: { fontFamily: "Helvetica-Bold" },
-  h2: { fontSize: 13, fontFamily: "Helvetica-Bold", color: GREEN, marginTop: 18, marginBottom: 6 },
+  label: brandText.label,
+  strong: brandText.strong,
   headRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingBottom: 3,
     borderBottomWidth: 0.7,
-    borderBottomColor: MUTED,
+    borderBottomColor: BRAND.muted,
   },
-  headText: { color: MUTED, fontSize: 8 },
+  headText: brandText.label,
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingVertical: 5,
     borderBottomWidth: 0.5,
-    borderBottomColor: "#d6d6d6",
+    borderBottomColor: BRAND.hairline,
   },
   rowText: { flex: 1, paddingRight: 8 },
-  rowMeta: { color: MUTED, fontSize: 8 },
-  amount: { fontFamily: "Helvetica-Bold", color: GREEN, width: 78, textAlign: "right" },
+  rowMeta: { color: BRAND.muted, fontSize: 8 },
+  amount: {
+    fontFamily: BODY_FONT,
+    fontWeight: 600,
+    color: BRAND.forest,
+    width: 78,
+    textAlign: "right",
+  },
   plain: { width: 78, textAlign: "right" },
   totalRow: { flexDirection: "row", justifyContent: "flex-end", marginTop: 3, gap: 12 },
-  small: { fontSize: 8, color: MUTED, marginTop: 6 },
-  bank: { marginTop: 16, padding: 10, backgroundColor: "#eef4f0" },
+  small: { fontSize: 8, color: BRAND.muted, marginTop: 6 },
+  bank: { marginTop: 16, padding: 10, backgroundColor: BRAND.cream, borderRadius: 6 },
   cards: { flexDirection: "row", marginTop: 14, gap: 8 },
-  card: { flex: 1, padding: 8, backgroundColor: "#eef4f0" },
-  cardValue: { fontSize: 12, fontFamily: "Helvetica-Bold", color: GREEN, marginTop: 2 },
-  footer: {
-    position: "absolute",
-    bottom: 24,
-    left: 40,
-    right: 40,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    fontSize: 8,
-    color: MUTED,
+  card: { flex: 1, padding: 8, backgroundColor: BRAND.cream, borderRadius: 6 },
+  cardValue: {
+    fontFamily: DISPLAY_FONT,
+    fontWeight: 600,
+    color: BRAND.forest,
+    fontSize: 12,
+    marginTop: 2,
   },
 });
 
@@ -107,25 +112,19 @@ function BankBox({ bank, bankReady, paymentReference }: Bank) {
   );
 }
 
-function Footer({ left, right }: { left: string; right: string }) {
-  return (
-    <View style={s.footer} fixed>
-      <Text>{left}</Text>
-      <Text render={({ pageNumber, totalPages }) => `${right}  ·  ${pageNumber} / ${totalPages}`} />
-    </View>
-  );
-}
-
 export function InvoicePdf({ doc, logo }: { doc: InvoiceDocument; logo?: PdfLogo | null }) {
   return (
     <Document
       title={`${doc.reference} ${doc.business.tradingName}`}
       author={doc.business.tradingName}
     >
-      <Page size="A4" style={s.page}>
-        <LogoImage logo={logo} />
-        <Text style={s.brand}>{doc.business.tradingName.toUpperCase()}</Text>
-        <Text style={s.title}>{doc.title}</Text>
+      <Page size="A4" style={brandPage}>
+        <BrandHeader
+          title={doc.title}
+          keyLine={doc.reference}
+          logo={logo}
+          businessName={doc.business.tradingName}
+        />
         {doc.banner ? <Text style={s.banner}>{doc.banner}</Text> : null}
         <View style={s.threeCol} wrap={false}>
           <View style={s.col}>
@@ -143,9 +142,7 @@ export function InvoicePdf({ doc, logo }: { doc: InvoiceDocument; logo?: PdfLogo
           </View>
           <From business={doc.business} />
         </View>
-        <Text style={s.h2} minPresenceAhead={60}>
-          Details
-        </Text>
+        <SectionHeading minPresenceAhead={60}>Details</SectionHeading>
         <View style={s.headRow}>
           <Text style={s.headText}>DESCRIPTION</Text>
           <Text style={[s.headText, { width: 78, textAlign: "right" }]}>AMOUNT</Text>
@@ -186,9 +183,13 @@ export function InvoicePdf({ doc, logo }: { doc: InvoiceDocument; logo?: PdfLogo
             paymentReference={doc.paymentReference}
           />
         ) : null}
-        <Footer
-          left={`${doc.business.legalName} t/a ${doc.business.tradingName}${doc.business.website ? `, ${doc.business.website}` : ""}`}
-          right={doc.reference}
+        <BrandFooter
+          parts={[
+            doc.business.tradingName,
+            doc.business.phone,
+            doc.business.email,
+            doc.business.website,
+          ]}
         />
       </Page>
     </Document>
@@ -198,10 +199,13 @@ export function InvoicePdf({ doc, logo }: { doc: InvoiceDocument; logo?: PdfLogo
 export function StatementPdf({ doc, logo }: { doc: StatementDocument; logo?: PdfLogo | null }) {
   return (
     <Document title={`Statement ${doc.customer.number}`} author={doc.business.tradingName}>
-      <Page size="A4" style={s.page}>
-        <LogoImage logo={logo} />
-        <Text style={s.brand}>{doc.business.tradingName.toUpperCase()}</Text>
-        <Text style={s.title}>Statement</Text>
+      <Page size="A4" style={brandPage}>
+        <BrandHeader
+          title="Statement"
+          keyLine={doc.periodLabel}
+          logo={logo}
+          businessName={doc.business.tradingName}
+        />
         <Text>
           {doc.periodLabel}, made {doc.generatedDate}
         </Text>
@@ -238,9 +242,7 @@ export function StatementPdf({ doc, logo }: { doc: StatementDocument; logo?: Pdf
             account).
           </Text>
         ) : null}
-        <Text style={s.h2} minPresenceAhead={60}>
-          In this period
-        </Text>
+        <SectionHeading minPresenceAhead={60}>In this period</SectionHeading>
         {doc.rows.length === 0 ? <Text>Nothing invoiced or paid in this period.</Text> : null}
         {doc.rows.length > 0 ? (
           <View style={s.headRow}>
@@ -265,9 +267,7 @@ export function StatementPdf({ doc, logo }: { doc: StatementDocument; logo?: Pdf
         ))}
         {doc.byComplex.length > 0 ? (
           <>
-            <Text style={s.h2} minPresenceAhead={60}>
-              Per complex
-            </Text>
+            <SectionHeading minPresenceAhead={60}>Per complex</SectionHeading>
             <View style={s.headRow}>
               <Text style={[s.headText, { flex: 1 }]}>COMPLEX</Text>
               <Text style={[s.headText, s.plain]}>INVOICED</Text>
@@ -282,9 +282,7 @@ export function StatementPdf({ doc, logo }: { doc: StatementDocument; logo?: Pdf
             ))}
           </>
         ) : null}
-        <Text style={s.h2} minPresenceAhead={60}>
-          Still owed
-        </Text>
+        <SectionHeading minPresenceAhead={60}>Still owed</SectionHeading>
         {doc.outstanding.length === 0 ? <Text>No invoice is waiting for payment.</Text> : null}
         {doc.outstanding.map((o) => (
           <View key={o.id} style={s.row} wrap={false}>
@@ -302,9 +300,13 @@ export function StatementPdf({ doc, logo }: { doc: StatementDocument; logo?: Pdf
           bankReady={doc.bankReady}
           paymentReference={doc.paymentReference}
         />
-        <Footer
-          left={`${doc.business.legalName} t/a ${doc.business.tradingName}`}
-          right={`Statement ${doc.customer.number}`}
+        <BrandFooter
+          parts={[
+            doc.business.tradingName,
+            doc.business.phone,
+            doc.business.email,
+            doc.business.website,
+          ]}
         />
       </Page>
     </Document>

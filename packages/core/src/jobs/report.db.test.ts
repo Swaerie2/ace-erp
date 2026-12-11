@@ -12,6 +12,7 @@ import { crew, makeJobProperty, makeTeam, makeVisit, manager, owner } from "./te
 type Tx = Prisma.TransactionClient;
 
 const SIGNATURE = [Array.from({ length: 8 }, (_, i) => [10 + i * 10, 20 + i * 5])];
+const CONTACT = { phone: "082 000 0000", email: "zz-e2e@example.com", website: "example.com" };
 
 async function addPhoto(
   tx: Tx,
@@ -177,6 +178,14 @@ describe.skipIf(!dbTestsEnabled)("loadJobReport", () => {
       expect(loaded?.doc.mediaRemoved).toBe(true);
       expect(loaded?.doc.photoCount).toBe(0);
       expect(loaded?.doc.groups.map((g) => g.title)).toEqual(["Unit 2"]);
+    }));
+
+  it("carries the business phone, email and website from the quote wording settings", () =>
+    withRollback(async (tx) => {
+      await tx.quoteWording.update({ where: { id: "singleton" }, data: CONTACT });
+      const { visitId } = await setUp(tx);
+      const loaded = await loadJobReport(tx, manager, visitId);
+      expect(loaded?.doc.contact).toEqual(CONTACT);
     }));
 
   it("is null for an unknown or malformed id, and refused for crew", () =>

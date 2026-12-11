@@ -1,6 +1,7 @@
 node_modules
 .next
 packages/core/src/generated
+packages/ui/src/generated/
 package-lock.json
 coverage
 .superpowers/

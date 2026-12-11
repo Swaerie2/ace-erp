@@ -39,16 +39,16 @@ There is deliberately **no separate API server**: each app runs its own server-s
 
 Each module is built, tested and approved before the next begins.
 
-| #   | Module                       | Delivers                                                                                                                                                                                               |
-| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0   | Foundation                   | Project, checks, staff sign-in and roles, audit log, backups, email, error alerts                                                                                                                      |
-| 1   | Customers                    | Client profiles, properties, contacts, notes, import from a spreadsheet                                                                                                                                |
-| 2   | Services catalogue           | The list of services quotes are built from (no prices: each client is quoted)                                                                                                                          |
-| 3   | Quotes                       | 3a built (builder, PDF, accept by staff); 3b (client link) built                                                                                                                                       |
-| 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                                    |
-| 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b)          |
+| #   | Module                       | Delivers                                                                                                                                                                                                                                       |
+| --- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | Foundation                   | Project, checks, staff sign-in and roles, audit log, backups, email, error alerts                                                                                                                                                              |
+| 1   | Customers                    | Client profiles, properties, contacts, notes, import from a spreadsheet                                                                                                                                                                        |
+| 2   | Services catalogue           | The list of services quotes are built from (no prices: each client is quoted)                                                                                                                                                                  |
+| 3   | Quotes                       | 3a built (builder, PDF, accept by staff); 3b (client link) built                                                                                                                                                                               |
+| 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                                                                            |
+| 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b)                                                  |
 | 6   | Jobs and scheduling          | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b built: proof of service in the portal (finished job reports and the next visit) |
-| 7+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                         |
+| 7+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                                                                 |
 
 Requirements carried forward to later modules:
 
@@ -241,9 +241,10 @@ These apply to every module. A module is not finished until it follows all of th
   wording and the content hash stay. Anonymised customers' quotes cannot be accepted, declined or
   reversed. The privacy guard test covers every quote column, and the customer export includes the
   customer's quotes.
-- **PDF:** generated on the server with the built-in PDF fonts (Helvetica), so no font files are
-  bundled. The staff route is staff only; clients get the same PDF (without their email or phone)
-  from the portal at `/q/<token>/pdf`, which is refused for bots and rate limited.
+- **PDF:** generated on the server in the brand look with embedded fonts (see "Branded client PDFs"
+  near the end; it first used the built-in Helvetica). The staff route is staff only; clients get
+  the same PDF (without their email or phone) from the portal at `/q/<token>/pdf`, which is refused
+  for bots and rate limited.
 - **Hand-written SQL:** the check constraints, the RLS and REVOKE statements, the unique index on
   the quote number and the seeded `quote_wording` row in the quotes migration are hand-written SQL
   that Prisma does not know about (same note as services). Any generated migration must be read for
@@ -934,6 +935,17 @@ These apply to every module. A module is not finished until it follows all of th
 ### Before real customer data goes in
 
 - Apply `20261208120000_portal_next_visits` on the live project (with the other migrations).
+
+## Branded client PDFs
+
+- **One look.** The job report, quote, invoice and statement PDFs share `packages/ui/src/pdf-brand.tsx`: the website's colours, the embedded Poppins (headings) and Inter (text) fonts, the green header band on page 1 with a slim strip on later pages, and a footer with the business contact details and page numbers.
+- **Fonts.** The font files and their licences live in `packages/ui/fonts`. They are embedded through `src/generated/pdf-fonts.ts`, so nothing is read from disk at run time; after changing a font, run `node packages/ui/scripts/embed-fonts.mjs` and commit the new module. Use TTF files: WOFF2 does not work with the PDF library.
+- **Job report contact.** The job report reads the business phone, email and website live from the quote wording settings for its footer. The portal login may read only those three columns (migration `20261208150000_portal_business_contact`).
+- **Samples.** To see every PDF with made-up data, run `PDF_SAMPLES_DIR=<folder> npm run test -w @ace/ui -- pdf-samples` (Git Bash). `<folder>` must be an absolute path outside the repository: the command runs inside packages/ui, so a relative path lands in the repo. It writes 14 files with `PDF_SAMPLES_LOGO` set (each document with and without the logo) and 7 without it. `PDF_SAMPLES_LOGO` (a PNG or JPEG) and `PDF_SAMPLES_PHOTO` (a JPEG) are optional and make them look real; keep those pictures out of the repository. The normal test run skips this.
+
+### Before real customer data goes in
+
+- Apply `20261208150000_portal_business_contact` on the live project (with the other migrations).
 
 ## Working agreement
 

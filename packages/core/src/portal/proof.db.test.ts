@@ -28,7 +28,12 @@ async function finishedJob(
   date: string,
   opts: { undone?: boolean } = {},
 ): Promise<string> {
-  const id = await makeVisit(tx, { propertyId, teamId, date, items: ["ZZ E2E Mow", "ZZ E2E Edge"] });
+  const id = await makeVisit(tx, {
+    propertyId,
+    teamId,
+    date,
+    items: ["ZZ E2E Mow", "ZZ E2E Edge"],
+  });
   await tx.visitItem.updateMany({ where: { visitId: id }, data: { done: true } });
   if (opts.undone) {
     await tx.visitItem.updateMany({
@@ -81,7 +86,12 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       // One date each: a property has at most one visit per team and day.
       const unfinished = ["PLANNED", "IN_PROGRESS", "MISSED", "SKIPPED", "CANCELLED"] as const;
       for (const [i, status] of unfinished.entries()) {
-        await makeVisit(tx, { propertyId: mine.propertyId, teamId: team, date: `2099-06-0${i + 2}`, status });
+        await makeVisit(tx, {
+          propertyId: mine.propertyId,
+          teamId: team,
+          date: `2099-06-0${i + 2}`,
+          status,
+        });
       }
       await finishedJob(tx, other.propertyId, team, "2099-06-05");
 
@@ -147,7 +157,9 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       const jobIds = async (email: string) => {
         const scope = await scopeOf(tx, email);
         const proof = await asPortal(tx, () => listPortalProof(tx, scope, NOW));
-        return proof.groups.flatMap((g) => g.properties.flatMap((p) => p.jobs.map((j) => j.visitId)));
+        return proof.groups.flatMap((g) =>
+          g.properties.flatMap((p) => p.jobs.map((j) => j.visitId)),
+        );
       };
       expect(await jobIds(complex.email)).toEqual([job]);
       expect(await jobIds(oldAgency.email)).toEqual([job]);
@@ -212,21 +224,48 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       // 28 days ahead is outside the window; yesterday is in the past; missed and skipped do not count.
       await makeVisit(tx, { propertyId: mine.propertyId, teamId: team, date: "2099-07-13" });
       await makeVisit(tx, { propertyId: mine.propertyId, teamId: team, date: "2099-06-14" });
-      await makeVisit(tx, { propertyId: mine.propertyId, teamId: team, date: "2099-06-16", status: "MISSED" });
-      await makeVisit(tx, { propertyId: mine.propertyId, teamId: team, date: "2099-06-17", status: "SKIPPED" });
+      await makeVisit(tx, {
+        propertyId: mine.propertyId,
+        teamId: team,
+        date: "2099-06-16",
+        status: "MISSED",
+      });
+      await makeVisit(tx, {
+        propertyId: mine.propertyId,
+        teamId: team,
+        date: "2099-06-17",
+        status: "SKIPPED",
+      });
       expect(await nextOf()).toBeNull();
 
-      const planned = await makeVisit(tx, { propertyId: mine.propertyId, teamId: team, date: "2099-07-12" });
+      const planned = await makeVisit(tx, {
+        propertyId: mine.propertyId,
+        teamId: team,
+        date: "2099-07-12",
+      });
       expect(await nextOf()).toBe("2099-07-12");
-      await makeVisit(tx, { propertyId: mine.propertyId, teamId: team, date: "2099-06-15", status: "IN_PROGRESS" });
+      await makeVisit(tx, {
+        propertyId: mine.propertyId,
+        teamId: team,
+        date: "2099-06-15",
+        status: "IN_PROGRESS",
+      });
       expect(await nextOf()).toBe("2099-06-15");
 
       // A visit moved on the week board is followed.
-      await tx.visit.update({ where: { id: planned }, data: { date: new Date("2099-06-10T00:00:00.000Z") }, select: { id: true } });
+      await tx.visit.update({
+        where: { id: planned },
+        data: { date: new Date("2099-06-10T00:00:00.000Z") },
+        select: { id: true },
+      });
       expect(await nextOf()).toBe("2099-06-15");
 
       // An archived property never has a next visit.
-      await tx.property.update({ where: { id: mine.propertyId }, data: { archivedAt: new Date() }, select: { id: true } });
+      await tx.property.update({
+        where: { id: mine.propertyId },
+        data: { archivedAt: new Date() },
+        select: { id: true },
+      });
       expect(await nextOf()).toBeNull();
     });
   });
@@ -237,7 +276,11 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       const mine = await makeClient(tx);
       const other = await makeClient(tx);
       const job = await finishedJob(tx, mine.propertyId, team, "2099-06-10");
-      const planned = await makeVisit(tx, { propertyId: mine.propertyId, teamId: team, date: "2099-06-20" });
+      const planned = await makeVisit(tx, {
+        propertyId: mine.propertyId,
+        teamId: team,
+        date: "2099-06-20",
+      });
       const theirs = await finishedJob(tx, other.propertyId, team, "2099-06-10");
       const scope = await scopeOf(tx, mine.email);
 
@@ -248,7 +291,11 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
         expect(await asPortal(tx, () => getPortalReport(tx, scope, id))).toBeNull();
       }
 
-      await tx.customer.update({ where: { id: mine.customerId }, data: { anonymisedAt: new Date() }, select: { id: true } });
+      await tx.customer.update({
+        where: { id: mine.customerId },
+        data: { anonymisedAt: new Date() },
+        select: { id: true },
+      });
       expect(await asPortal(tx, () => getPortalReport(tx, scope, job))).toBeNull();
       expect(await asPortal(tx, () => hasPortalProperties(tx, scope))).toBe(false);
       expect((await asPortal(tx, () => listPortalProof(tx, scope, NOW))).groups).toEqual([]);
@@ -304,7 +351,11 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       expect(await check(job, "not-a-uuid")).toBe(false);
       expect(await check("not-a-uuid", before)).toBe(false);
 
-      await tx.visit.update({ where: { id: job }, data: { mediaRemovedAt: new Date() }, select: { id: true } });
+      await tx.visit.update({
+        where: { id: job },
+        data: { mediaRemovedAt: new Date() },
+        select: { id: true },
+      });
       expect(await check(job, before)).toBe(false);
     });
   });
@@ -338,7 +389,12 @@ describe.skipIf(!dbTestsEnabled)("portal proof of service", () => {
       const cols = await tx.$queryRaw<{ name: string }[]>`
         select unnest(p.proargnames) as name
           from pg_proc p where p.proname = 'portal_next_visits'`;
-      expect(cols.map((c) => c.name)).toEqual(["property_ids", "from_date", "property_id", "next_date"]);
+      expect(cols.map((c) => c.name)).toEqual([
+        "property_ids",
+        "from_date",
+        "property_id",
+        "next_date",
+      ]);
       const roles = await tx.$queryRaw<{ rolname: string }[]>`
         select rolname from pg_roles where rolname in ('anon', 'authenticated')`;
       for (const { rolname } of roles) {

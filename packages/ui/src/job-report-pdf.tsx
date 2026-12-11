@@ -6,10 +6,20 @@ import {
   type SignatureStrokes,
 } from "@ace/core/jobs-client";
 import { Document, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
-import { LogoImage, type PdfLogo } from "./pdf-logo";
+import {
+  BRAND,
+  BrandFooter,
+  BrandHeader,
+  brandPage,
+  brandText,
+  DISPLAY_FONT,
+  SectionHeading,
+} from "./pdf-brand";
+import type { PdfLogo } from "./pdf-logo";
 
 // Hook-free on purpose, like invoice-pdf.tsx: the apps call JobReportPdf as a plain function, so it returns
-// the <Document> element as its root. Built-in Helvetica only. The photo groups flow across pages: each
+// the <Document> element as its root. The look (fonts, colours, header band, contact footer, section
+// headings) comes from the shared brand parts in pdf-brand.tsx. The photo groups flow across pages: each
 // before-and-after row stays whole and each group's title keeps a row with it. The logo and the photo bytes
 // come in their own props, never inside the document object. Only the photos in `photos` are drawn (the
 // caller picks them with selectPdfPhotos); `omitted` says how many were left out.
@@ -19,55 +29,51 @@ export const MORE_PHOTOS_ONLINE = "More photos are in the online report.";
 /** Shown instead of the photos once retention removed them. */
 export const PHOTOS_REMOVED_PDF = "Photos have been removed.";
 
-const GREEN = "#1f4d36";
-const OCHRE = "#b5832a";
-const INK = "#2b2b2b";
-const MUTED = "#6b6b6b";
-
 /** A4 is 595pt wide; with 40pt margins and a 12pt gap, each photo column is 245.5pt. */
 const PHOTO_WIDTH = 245;
 const PHOTO_HEIGHT = 184;
 
 const s = StyleSheet.create({
-  page: {
-    paddingTop: 40,
-    paddingBottom: 56,
-    paddingHorizontal: 40,
-    fontSize: 10,
-    fontFamily: "Helvetica",
-    color: INK,
+  twoCol: {
+    flexDirection: "row",
+    gap: 16,
+    backgroundColor: BRAND.cream,
+    borderRadius: 6,
+    padding: 12,
   },
-  brand: { fontSize: 9, fontFamily: "Helvetica-Bold", color: OCHRE, letterSpacing: 1 },
-  title: { fontSize: 22, fontFamily: "Helvetica-Bold", color: GREEN, marginTop: 4 },
-  twoCol: { flexDirection: "row", marginTop: 14, gap: 16 },
+  signRow: { flexDirection: "row", marginTop: 4, gap: 16 },
   col: { flex: 1 },
-  label: { color: MUTED, fontSize: 8, marginBottom: 1 },
-  strong: { fontFamily: "Helvetica-Bold" },
-  h2: { fontSize: 13, fontFamily: "Helvetica-Bold", color: GREEN, marginTop: 16, marginBottom: 4 },
-  h3: { fontSize: 11, fontFamily: "Helvetica-Bold", color: INK, marginTop: 12, marginBottom: 4 },
+  label: brandText.label,
+  strong: brandText.strong,
+  h3: {
+    fontFamily: DISPLAY_FONT,
+    fontWeight: 600,
+    fontSize: 11,
+    color: BRAND.charcoal,
+    marginTop: 12,
+    marginBottom: 4,
+  },
   line: { flexDirection: "row", marginBottom: 2 },
-  bullet: { width: 10 },
+  dot: {
+    width: 3.5,
+    height: 3.5,
+    borderRadius: 1.75,
+    backgroundColor: BRAND.ochre,
+    marginTop: 4.5,
+    marginRight: 6.5,
+  },
   lineText: { flex: 1 },
-  muted: { color: MUTED },
+  muted: brandText.muted,
   signature: { width: 150, height: 50, marginTop: 2 },
   pairRow: { flexDirection: "row", gap: 12, marginBottom: 8 },
   photoCell: { width: PHOTO_WIDTH },
-  photoLabel: { fontSize: 8, color: MUTED, marginBottom: 2 },
+  photoLabel: { ...brandText.label, marginBottom: 2 },
   photo: {
     width: PHOTO_WIDTH,
     height: PHOTO_HEIGHT,
     objectFit: "contain",
-    backgroundColor: "#f2f2f2",
-  },
-  footer: {
-    position: "absolute",
-    bottom: 24,
-    left: 40,
-    right: 40,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    fontSize: 8,
-    color: MUTED,
+    borderRadius: 4,
+    backgroundColor: BRAND.cream,
   },
 });
 
@@ -76,7 +82,7 @@ function Bullets({ lines }: { lines: string[] }) {
     <>
       {lines.map((line, i) => (
         <View key={i} style={s.line} wrap={false}>
-          <Text style={s.bullet}>-</Text>
+          <View style={s.dot} />
           <Text style={s.lineText}>{line}</Text>
         </View>
       ))}
@@ -91,7 +97,7 @@ function Signature({ strokes }: { strokes: SignatureStrokes | null }) {
       <Path
         d={strokesToPath(strokes)}
         fill="none"
-        stroke={INK}
+        stroke={BRAND.charcoal}
         strokeWidth={4}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -141,26 +147,42 @@ function PhotoCell({ label, bytes }: { label: string; bytes: Uint8Array | undefi
   );
 }
 
+/** The photos of a group that this PDF draws, and how many before-and-after rows they make. */
+function drawn(group: JobReportPhotoGroup, photos: ReadonlyMap<string, Uint8Array>) {
+  const before = group.before.filter((p) => photos.has(p.photoId));
+  const after = group.after.filter((p) => photos.has(p.photoId));
+  return { before, after, rows: Math.max(before.length, after.length) };
+}
+
+/**
+ * A group's title, note and photo rows. `part` splits it for the Photos section: "head" is the title,
+ * the note and the first row only, "rest" is every later row.
+ */
 function Group({
   group,
   photos,
+  part = "all",
 }: {
   group: JobReportPhotoGroup;
   photos: ReadonlyMap<string, Uint8Array>;
+  part?: "all" | "head" | "rest";
 }) {
-  const before = group.before.filter((p) => photos.has(p.photoId));
-  const after = group.after.filter((p) => photos.has(p.photoId));
-  const rows = Math.max(before.length, after.length);
+  const { before, after, rows } = drawn(group, photos);
   if (rows === 0 && !group.note) return null;
+  const first = part === "rest" ? 1 : 0;
+  const last = part === "head" ? Math.min(rows, 1) : rows;
   return (
     <>
-      {group.kind === "house" ? null : (
+      {group.kind === "house" || part === "rest" ? null : (
         <Text style={s.h3} minPresenceAhead={rows > 0 ? PHOTO_HEIGHT + 16 : 24}>
           {group.title}
         </Text>
       )}
-      {group.note ? <Text style={[s.muted, { marginBottom: 4 }]}>{group.note}</Text> : null}
-      {Array.from({ length: rows }, (_, i) => {
+      {group.note && part !== "rest" ? (
+        <Text style={[s.muted, { marginBottom: 4 }]}>{group.note}</Text>
+      ) : null}
+      {Array.from({ length: Math.max(last - first, 0) }, (_, k) => {
+        const i = first + k;
         const b = before[i];
         const a = after[i];
         return (
@@ -187,12 +209,22 @@ export function JobReportPdf({
   /** How many of the report's photos were left out of this PDF. */
   omitted: number;
 }) {
+  // The first group that draws a photo row. The Photos heading, anything before that row and the row
+  // itself go in one block that never breaks, so the heading cannot sit alone at the bottom of a page.
+  const firstRowGroup = doc.mediaRemoved
+    ? -1
+    : doc.groups.findIndex((group) => drawn(group, photos).rows > 0);
+  const moreOnline =
+    omitted > 0 && !doc.mediaRemoved ? <Text style={s.muted}>{MORE_PHOTOS_ONLINE}</Text> : null;
   return (
     <Document title={`Job report ${doc.dateLabel}`} author={doc.businessName}>
-      <Page size="A4" style={s.page}>
-        <LogoImage logo={logo} />
-        <Text style={s.brand}>{doc.businessName.toUpperCase()}</Text>
-        <Text style={s.title}>Job report</Text>
+      <Page size="A4" style={brandPage}>
+        <BrandHeader
+          title="Job report"
+          keyLine={doc.dateLabel}
+          logo={logo}
+          businessName={doc.businessName}
+        />
         <View style={s.twoCol} wrap={false}>
           <View style={s.col}>
             <Text style={s.label}>PROPERTY</Text>
@@ -213,9 +245,7 @@ export function JobReportPdf({
           </View>
         </View>
 
-        <Text style={s.h2} minPresenceAhead={30}>
-          Work done
-        </Text>
+        <SectionHeading minPresenceAhead={30}>Work done</SectionHeading>
         {doc.done.length === 0 ? (
           <Text style={s.muted}>Nothing was ticked as done.</Text>
         ) : (
@@ -223,9 +253,7 @@ export function JobReportPdf({
         )}
         {doc.notDone.length > 0 ? (
           <>
-            <Text style={s.h2} minPresenceAhead={30}>
-              Not done
-            </Text>
+            <SectionHeading minPresenceAhead={30}>Not done</SectionHeading>
             <Bullets
               lines={doc.notDone.map((l) =>
                 l.reason ? `${l.description} (reason: ${l.reason})` : l.description,
@@ -235,55 +263,59 @@ export function JobReportPdf({
         ) : null}
         {doc.note ? (
           <>
-            <Text style={s.h2} minPresenceAhead={30}>
-              Note
-            </Text>
+            <SectionHeading minPresenceAhead={30}>Note</SectionHeading>
             <Text>{doc.note}</Text>
           </>
         ) : null}
         {doc.corrections.length > 0 ? (
           <>
-            <Text style={s.h2} minPresenceAhead={30}>
-              Corrections
-            </Text>
+            <SectionHeading minPresenceAhead={30}>Corrections</SectionHeading>
             <Bullets lines={doc.corrections.map((c) => `Added ${c.dateLabel}: ${c.text}`)} />
           </>
         ) : null}
 
         {doc.teamSigner || doc.siteSigner ? (
           <>
-            <Text style={s.h2} minPresenceAhead={70}>
-              Sign-off
-            </Text>
-            <View style={s.twoCol} wrap={false}>
+            <SectionHeading minPresenceAhead={70}>Sign-off</SectionHeading>
+            <View style={s.signRow} wrap={false}>
               {doc.teamSigner ? <Signer title="Team" signer={doc.teamSigner} /> : null}
               {doc.siteSigner ? <Signer title="On site" signer={doc.siteSigner} /> : null}
             </View>
           </>
         ) : null}
 
-        <Text style={s.h2} minPresenceAhead={40}>
-          Photos
-        </Text>
-        {doc.mediaRemoved ? <Text style={s.muted}>{PHOTOS_REMOVED_PDF}</Text> : null}
-        {!doc.mediaRemoved && doc.groups.length === 0 ? (
-          <Text style={s.muted}>No photos.</Text>
-        ) : null}
-        {omitted > 0 && !doc.mediaRemoved ? (
-          <Text style={s.muted}>{MORE_PHOTOS_ONLINE}</Text>
-        ) : null}
-        {doc.groups.map((group, i) => (
-          <Group key={i} group={group} photos={doc.mediaRemoved ? new Map() : photos} />
-        ))}
+        {firstRowGroup >= 0 ? (
+          <>
+            <View wrap={false}>
+              <SectionHeading>Photos</SectionHeading>
+              {moreOnline}
+              {doc.groups.slice(0, firstRowGroup).map((group, i) => (
+                <Group key={i} group={group} photos={photos} />
+              ))}
+              <Group group={doc.groups[firstRowGroup]!} photos={photos} part="head" />
+            </View>
+            <Group group={doc.groups[firstRowGroup]!} photos={photos} part="rest" />
+            {doc.groups.slice(firstRowGroup + 1).map((group, i) => (
+              <Group key={i} group={group} photos={photos} />
+            ))}
+          </>
+        ) : (
+          <>
+            <SectionHeading minPresenceAhead={40}>Photos</SectionHeading>
+            {doc.mediaRemoved ? <Text style={s.muted}>{PHOTOS_REMOVED_PDF}</Text> : null}
+            {!doc.mediaRemoved && doc.groups.length === 0 ? (
+              <Text style={s.muted}>No photos.</Text>
+            ) : null}
+            {moreOnline}
+            {doc.groups.map((group, i) => (
+              <Group key={i} group={group} photos={doc.mediaRemoved ? new Map() : photos} />
+            ))}
+          </>
+        )}
 
-        <View style={s.footer} fixed>
-          <Text>{doc.businessName}</Text>
-          <Text
-            render={({ pageNumber, totalPages }) =>
-              `Job report ${doc.dateLabel}  ·  ${pageNumber} / ${totalPages}`
-            }
-          />
-        </View>
+        <BrandFooter
+          parts={[doc.businessName, doc.contact.phone, doc.contact.email, doc.contact.website]}
+        />
       </Page>
     </Document>
   );

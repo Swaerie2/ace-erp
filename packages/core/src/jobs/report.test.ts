@@ -70,6 +70,7 @@ function rows(overrides: Partial<JobReportRows> = {}): JobReportRows {
       { text: "ZZ E2E first", createdAt: new Date("2099-06-16T08:00:00.000Z") },
     ],
     units: [],
+    contact: null,
     ...overrides,
   };
 }
@@ -215,6 +216,23 @@ describe("buildJobReport", () => {
   it("has no em dash in any fixed words", () => {
     const doc = buildJobReport(rows({ siteNoSignReason: "NOBODY", signOffs: [] }));
     expect(JSON.stringify(doc)).not.toContain(EM_DASH);
+  });
+
+  it("carries the business contact details, or empty ones without a wording row", () => {
+    const withContact = buildJobReport({
+      ...rows(),
+      contact: { phone: "082 000 0000", email: "zz-e2e@example.com", website: "example.com" },
+    });
+    expect(withContact.contact).toEqual({
+      phone: "082 000 0000",
+      email: "zz-e2e@example.com",
+      website: "example.com",
+    });
+    expect(buildJobReport({ ...rows(), contact: null }).contact).toEqual({
+      phone: "",
+      email: "",
+      website: "",
+    });
   });
 });
 

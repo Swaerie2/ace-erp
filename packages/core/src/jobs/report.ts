@@ -1,7 +1,8 @@
 // The job report: what the client gets when a job is completed (the PDF and the private page) and what the
 // office sees. `buildJobReport` and `selectPdfPhotos` are pure; `readJobReportRows` reads a visit without an
 // access check (sibling modules and the portal's link check only, never a barrel); `loadJobReport` is the
-// staff entry point. Nothing here holds a price, an amount, a contact or a customer's other details.
+// staff entry point. Nothing here holds a price, an amount, a customer's contact or their other details; the
+// only contact details are the business's own phone, email and website (`readBusinessContact`).
 
 import { z } from "zod";
 import { assertRole, MANAGEMENT, type Actor } from "../customers/access";
@@ -24,6 +25,11 @@ export const JOB_REPORT_BUSINESS_NAME = "ACE Garden Services";
 export const PDF_PHOTO_BUDGET = 11 * 1024 * 1024;
 
 export type JobReportSigner = { name: string; strokes: SignatureStrokes | null };
+
+/** The business phone, email and website, read live from the quote wording settings. */
+export type BusinessContact = { phone: string; email: string; website: string };
+
+const NO_CONTACT: BusinessContact = { phone: "", email: "", website: "" };
 
 /**
  * One block of photos: a house's photos, a complex's common area, or one unit. `note` is why a unit has no
@@ -69,6 +75,8 @@ export type JobReportDocument = {
   photoCount: number;
   /** The photos and signatures were removed (retention). */
   mediaRemoved: boolean;
+  /** For the PDF footer. Empty strings when not set. */
+  contact: BusinessContact;
 };
 
 /** What `buildJobReport` needs, as `readJobReportRows` reads it. Order does not matter. */
@@ -109,6 +117,8 @@ export type JobReportRows = {
   corrections: { text: string; createdAt: Date }[];
   /** The property's units that count: unarchived ones, plus archived ones this job used. */
   units: { id: string; label: string }[];
+  /** The quote wording row's phone, email and website; null when there is no row. */
+  contact: BusinessContact | null;
 };
 
 const timeFormat = new Intl.DateTimeFormat("en-ZA", {
@@ -224,6 +234,7 @@ export function buildJobReport(rows: JobReportRows): JobReportDocument {
     unitCount: property.isComplex ? rows.units.length : null,
     photoCount: groups.reduce((t, g) => t + g.before.length + g.after.length, 0),
     mediaRemoved: rows.mediaRemovedAt !== null,
+    contact: rows.contact ?? NO_CONTACT,
   };
 }
 
@@ -299,12 +310,22 @@ const REPORT_SELECT = {
   corrections: { select: { text: true, createdAt: true } },
 } as const satisfies Prisma.VisitSelect;
 
+/** The business contact details from the single quote wording row, or null when it does not exist. */
+export async function readBusinessContact(
+  store: Pick<JobStore, "quoteWording">,
+): Promise<BusinessContact | null> {
+  return store.quoteWording.findUnique({
+    where: { id: "singleton" },
+    select: { phone: true, email: true, website: true },
+  });
+}
+
 /**
  * A visit's report rows, or null when there is no such visit. No access check: for sibling modules and the
  * portal's link check only (never a barrel). `visitId` must be a checked uuid.
  */
 export async function readJobReportRows(
-  store: Pick<JobStore, "visit" | "propertyUnit">,
+  store: Pick<JobStore, "visit" | "propertyUnit" | "quoteWording">,
   visitId: string,
 ): Promise<JobReportRows | null> {
   const visit = await store.visit.findUnique({ where: { id: visitId }, select: REPORT_SELECT });
@@ -320,7 +341,7 @@ export async function readJobReportRows(
     },
     select: { id: true, label: true },
   });
-  return { ...visit, units };
+  return { ...visit, units, contact: await readBusinessContact(store) };
 }
 
 /** The small file's size of each photo in the report (`doc` built from `rows`), for `selectPdfPhotos`. */
@@ -378,7 +399,7 @@ export async function readPdfPhotos(
  * size of each photo in the report. Null for a malformed or unknown id.
  */
 export async function loadJobReport(
-  store: Pick<JobStore, "visit" | "propertyUnit">,
+  store: Pick<JobStore, "visit" | "propertyUnit" | "quoteWording">,
   actor: Actor,
   visitId: string,
 ): Promise<{ doc: JobReportDocument; photoSizes: Map<string, number> } | null> {
