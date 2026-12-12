@@ -47,3 +47,14 @@ export {
   type PlaceRow,
   type PlacesOverview,
 } from "./locations";
+export { learnedOnSiteMinutes, onSiteMinutes } from "./on-site";
+export { listWalkOverrides, setWalkOverride, walkKey, type WalkOverrideRow } from "./walk";
+export {
+  getTravelStatus,
+  MAX_ELEMENTS_PER_RUN,
+  refreshTravelTimes,
+  UNREACHABLE_METERS,
+  UNREACHABLE_SECONDS,
+  type RefreshResult,
+  type TravelStatus,
+} from "./travel";
