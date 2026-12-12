@@ -1,4 +1,4 @@
-import type { ContactInput, CustomerInput, PropertyInput } from "./schemas";
+import { WEEKDAYS, type ContactInput, type CustomerInput, type PropertyInput } from "./schemas";
 
 /** Validated form values -> database columns (blank becomes null). */
 export function customerData(c: CustomerInput) {
@@ -50,5 +50,19 @@ export function propertyData(p: PropertyInput) {
     terrainNotes: p.terrainNotes ?? null,
     frequency: p.frequency ?? null,
     preferredDay: p.preferredDay ?? null,
+    allowedWeekdays: WEEKDAYS.filter(
+      (day) =>
+        ({
+          Monday: p.allowDayMonday,
+          Tuesday: p.allowDayTuesday,
+          Wednesday: p.allowDayWednesday,
+          Thursday: p.allowDayThursday,
+          Friday: p.allowDayFriday,
+          Saturday: p.allowDaySaturday,
+          Sunday: p.allowDaySunday,
+        })[day],
+    ),
+    windowStartMinute: p.windowStart ?? null,
+    windowEndMinute: p.windowEnd ?? null,
   };
 }

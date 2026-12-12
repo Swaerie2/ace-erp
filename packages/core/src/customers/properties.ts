@@ -28,6 +28,9 @@ export async function addProperty(
   return created;
 }
 
+/** The fields a map position is looked up from. */
+const ADDRESS_FIELDS = ["addressLine1", "addressLine2", "suburb", "city", "postalCode"];
+
 export async function updateProperty(
   store: Store,
   actor: Actor,
@@ -44,7 +47,13 @@ export async function updateProperty(
   // A save that changes nothing writes nothing: no lock, no update, no audit line.
   if (changed.length === 0) return;
   await lockCustomer(store, existing.customerId);
-  await store.property.update({ where: { id: propertyId }, data });
+  const moved = ADDRESS_FIELDS.some((field) => changed.includes(field));
+  await store.property.update({
+    where: { id: propertyId },
+    data: moved
+      ? { ...data, latitude: null, longitude: null, locationStatus: "NONE", locatedAt: null }
+      : data,
+  });
   await logCustomerEvent(store, actor, "customer.property_updated", existing.customerId, {
     propertyId,
     changed,

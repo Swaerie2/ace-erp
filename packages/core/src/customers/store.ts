@@ -30,6 +30,8 @@ export type Store = Pick<
   | "visitCorrection"
   | "reportLink"
   | "storageDeletion"
+  | "travelTime"
+  | "walkOverride"
   | "$executeRaw"
 >;
 
@@ -81,7 +83,11 @@ export function changedFields(
   after: Record<string, unknown>,
 ): string[] {
   const norm = (v: unknown) => (v === undefined ? null : v);
-  return Object.keys(after).filter((key) => !Object.is(norm(before[key]), norm(after[key])));
+  const same = (a: unknown, b: unknown) =>
+    Array.isArray(a) && Array.isArray(b)
+      ? a.length === b.length && a.every((item, i) => Object.is(item, b[i]))
+      : Object.is(norm(a), norm(b));
+  return Object.keys(after).filter((key) => !same(before[key], after[key]));
 }
 
 /**

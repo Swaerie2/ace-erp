@@ -117,6 +117,39 @@ export function PropertyFields({ values: v, errors: e, prefix = "" }: Props) {
           error={e[n("preferredDay")]}
         />
       </div>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-semibold text-charcoal">Days we can visit</legend>
+        <p className="text-xs text-charcoal/70">
+          Tick the days this client can have a visit. Leave them all empty if any day is fine.
+        </p>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {WEEKDAYS.map((day) => (
+            <CheckboxField
+              key={day}
+              label={day}
+              name={n(`allowDay${day}`)}
+              defaultChecked={v[n(`allowDay${day}`)] === "on"}
+            />
+          ))}
+        </div>
+      </fieldset>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          label="Visit no earlier than"
+          name={n("windowStart")}
+          type="time"
+          defaultValue={v[n("windowStart")]}
+          error={e[n("windowStart")]}
+          hint="Only for clients who set times, like a school"
+        />
+        <TextField
+          label="Visit finished by"
+          name={n("windowEnd")}
+          type="time"
+          defaultValue={v[n("windowEnd")]}
+          error={e[n("windowEnd")]}
+        />
+      </div>
     </div>
   );
 }

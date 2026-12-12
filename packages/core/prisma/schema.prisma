@@ -238,6 +238,16 @@ model Property {
   preferredDay  String?
   /// Module 6: a complex with numbered units, so job photos are tagged with a unit or "Common area".
   isComplex     Boolean           @default(false)
+  /// Module 7: the map position, found from the address or placed by hand. Staff only. Cleared on anonymise.
+  latitude          Float?
+  longitude         Float?
+  locationStatus    LocationStatus @default(NONE)
+  locatedAt         DateTime?
+  /// Module 7: weekdays visits may happen on (same names as preferredDay). Empty means any day.
+  allowedWeekdays   String[]       @default([])
+  /// Module 7: no earlier than / finished by, minutes after midnight. Both or neither.
+  windowStartMinute Int?
+  windowEndMinute   Int?
   archivedAt    DateTime?
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
@@ -249,6 +259,9 @@ model Property {
   units        PropertyUnit[]
   rounds       Round[]
   visits       Visit[]
+
+  walkOverridesA WalkOverride[] @relation("WalkOverrideA")
+  walkOverridesB WalkOverride[] @relation("WalkOverrideB")
 
   @@index([customerId])
   @@map("properties")
@@ -1155,4 +1168,87 @@ model JobSettings {
   updatedById          String?
 
   @@map("job_settings")
+}
+
+/// Module 7: where a property's map position came from.
+enum LocationStatus {
+  NONE
+  FOUND
+  NOT_FOUND
+  MANUAL
+}
+
+enum TravelMode {
+  DRIVE
+  WALK
+}
+
+enum MapsUsageKind {
+  GEOCODE
+  ROUTE_PAIRS
+}
+
+/// Module 7: the owner's route settings. One row (id "singleton"); no row means the defaults.
+model RouteSettings {
+  id                   String    @id @default("singleton")
+  /// Where every team's day starts and ends. Typed by the owner; its position is looked up on request.
+  baseAddress          String?
+  baseLatitude         Float?
+  baseLongitude        Float?
+  baseLocatedAt        DateTime?
+  /// Minutes after midnight (450 is 07:30).
+  dayStartMinute       Int       @default(450)
+  /// Working day including driving, in minutes.
+  dayLengthMinutes     Int       @default(480)
+  defaultOnSiteMinutes Int       @default(60)
+  walkLimitMeters      Int       @default(1000)
+  maxMoveSuggestions   Int       @default(10)
+  /// Monthly caps on Google lookups: address lookups, and drive or walk time pairs.
+  geocodeCapPerMonth   Int       @default(500)
+  pairCapPerMonth      Int       @default(20000)
+  updatedAt            DateTime  @updatedAt
+  updatedById          String?
+
+  @@map("route_settings")
+}
+
+/// Module 7: a saved travel time between two places. A place is a property id or the word "base".
+/// A row is stale when either end's position changed after `fetchedAt`.
+model TravelTime {
+  fromNode  String
+  toNode    String
+  mode      TravelMode
+  seconds   Int
+  meters    Int
+  fetchedAt DateTime
+
+  @@id([fromNode, toNode, mode])
+  @@index([toNode])
+  @@map("travel_times")
+}
+
+/// Module 7: staff say two properties are (or are never) walkable from one to the other. The smaller id is A.
+model WalkOverride {
+  propertyAId String   @db.Uuid
+  propertyBId String   @db.Uuid
+  walkable    Boolean
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  propertyA Property @relation("WalkOverrideA", fields: [propertyAId], references: [id], onDelete: Restrict)
+  propertyB Property @relation("WalkOverrideB", fields: [propertyBId], references: [id], onDelete: Restrict)
+
+  @@id([propertyAId, propertyBId])
+  @@index([propertyBId])
+  @@map("walk_overrides")
+}
+
+/// Module 7: how many Google lookups were asked for in a month (South African calendar month, "2099-06").
+model MapsUsage {
+  month String
+  kind  MapsUsageKind
+  count Int           @default(0)
+
+  @@id([month, kind])
+  @@map("maps_usage")
 }

@@ -130,6 +130,11 @@ export default async function StaffLayout({ children }: { children: React.ReactN
                 Job settings
               </Link>
             ) : null}
+            {staff.role === "OWNER" ? (
+              <Link href="/settings/routes" className="text-charcoal/80 hover:text-forest">
+                Route settings
+              </Link>
+            ) : null}
           </nav>
           <div className="flex items-center gap-3 text-sm">
             <span className="hidden text-charcoal/60 sm:inline">

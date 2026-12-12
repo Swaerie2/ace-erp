@@ -443,4 +443,57 @@ describe.skipIf(!dbTestsEnabled)("customer privacy tools", () => {
       ).toBe(1);
     });
   });
+
+  it("clears map positions, saved travel times and walk overrides, and keeps the days and time window", async () => {
+    await withRollback(async (tx) => {
+      const { id, number } = await makeFull(tx);
+      const props = await tx.property.findMany({ where: { customerId: id }, select: { id: true } });
+      expect(props).toHaveLength(2);
+      const ids = props.map((p) => p.id).sort();
+      const [low, high] = [ids[0]!, ids[1]!];
+      await tx.property.update({
+        where: { id: low },
+        data: {
+          latitude: -26.2,
+          longitude: 28.1,
+          locationStatus: "FOUND",
+          locatedAt: new Date(),
+          allowedWeekdays: ["Tuesday"],
+          windowStartMinute: 840,
+          windowEndMinute: 1020,
+        },
+      });
+      const base = { mode: "DRIVE", seconds: 600, meters: 5000, fetchedAt: new Date() } as const;
+      await tx.travelTime.create({ data: { fromNode: "base", toNode: low, ...base } });
+      await tx.travelTime.create({ data: { fromNode: low, toNode: high, ...base } });
+      await tx.walkOverride.create({
+        data: { propertyAId: low, propertyBId: high, walkable: true },
+      });
+
+      await anonymiseCustomer(tx, owner, id, formatCustomerNumber(number));
+
+      const after = await tx.property.findMany({ where: { customerId: id } });
+      expect(after).toHaveLength(2);
+      for (const p of after) {
+        expect(p.latitude).toBeNull();
+        expect(p.longitude).toBeNull();
+        expect(p.locatedAt).toBeNull();
+        expect(p.locationStatus).toBe("NONE");
+      }
+      const kept = after.find((p) => p.id === low);
+      expect(kept?.allowedWeekdays).toEqual(["Tuesday"]);
+      expect(kept?.windowStartMinute).toBe(840);
+      expect(kept?.windowEndMinute).toBe(1020);
+      expect(
+        await tx.travelTime.count({
+          where: { OR: [{ fromNode: { in: ids } }, { toNode: { in: ids } }] },
+        }),
+      ).toBe(0);
+      expect(
+        await tx.walkOverride.count({
+          where: { OR: [{ propertyAId: { in: ids } }, { propertyBId: { in: ids } }] },
+        }),
+      ).toBe(0);
+    });
+  });
 });
