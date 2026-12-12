@@ -221,21 +221,10 @@ export async function findLocations(
     }
   }
 
+  // Only properties with no position yet. Retrying not-found places is a separate press that rotates through
+  // them, oldest attempt first; it has no "left to do" count, so a sweep can finish.
   const remaining = await store.property.count({
-    where: {
-      ...ACTIVE_PLACE,
-      OR: [
-        { locationStatus: "NONE" },
-        ...(opts.retryNotFound
-          ? [
-              {
-                locationStatus: "NOT_FOUND" as const,
-                OR: [{ locatedAt: null }, { locatedAt: { lt: now } }],
-              },
-            ]
-          : []),
-      ],
-    },
+    where: { ...ACTIVE_PLACE, locationStatus: "NONE" },
   });
   if (found + notFound > 0) {
     await logJobEvent(store, actor, "route.locations_found", "property", opts.propertyId ?? "all", {

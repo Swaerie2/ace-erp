@@ -242,7 +242,7 @@ describe.skipIf(!dbTestsEnabled)("places and finding locations", () => {
         { provider, now },
         { retryNotFound: true, limit: 2 },
       );
-      expect(first).toEqual({ found: 1, notFound: 1, remaining: 3, capReached: false });
+      expect(first).toEqual({ found: 1, notFound: 1, remaining: 0, capReached: false });
       const afterFirst = await tx.property.findMany({ where: { id: { in: ids } } });
       const byId = new Map(afterFirst.map((r) => [r.id, r]));
       expect(byId.get(fresh)!.locationStatus).toBe("FOUND");
@@ -255,7 +255,7 @@ describe.skipIf(!dbTestsEnabled)("places and finding locations", () => {
         { provider, now: later },
         { retryNotFound: true, limit: 2 },
       );
-      expect(second2).toMatchObject({ found: 0, notFound: 2 });
+      expect(second2).toEqual({ found: 0, notFound: 2, remaining: 0, capReached: false });
       const afterSecond = await tx.property.findMany({ where: { id: { in: ids } } });
       const at = new Map(afterSecond.map((r) => [r.id, r.locatedAt]));
       expect(at.get(third)).toEqual(later);
