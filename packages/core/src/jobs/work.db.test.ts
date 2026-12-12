@@ -228,6 +228,11 @@ describe.skipIf(!dbTestsEnabled)("doing a house job on a handed-over phone", () 
           "https://www.google.com/maps/search/?api=1&query=" +
           encodeURIComponent("12 Made Up Street, Block B, Testville, Faketown, 0001"),
         itemCount: 2,
+        teamId: s.teamA,
+        joint: null,
+        leadTeamName: null,
+        locked: false,
+        windowText: null,
       });
 
       // Arrive, twice: the first time stays and the second press writes nothing.
@@ -917,6 +922,7 @@ describe.skipIf(!dbTestsEnabled)("who may open and change which job", () => {
           "siteNoSignReason",
           "signOffs",
           "corrections",
+          "locked",
         ].sort(),
       );
       expect(job.address).toBe("12 Made Up Street, Block B, Testville, Faketown, 0001");
@@ -927,6 +933,153 @@ describe.skipIf(!dbTestsEnabled)("who may open and change which job", () => {
       ]);
       expect(job.items.map((i) => i.description)).toEqual(ITEMS);
       expect(JSON.stringify(job)).not.toMatch(/price|amount|cents|email|phone|quote|invoice/i);
+    });
+  });
+});
+
+describe.skipIf(!dbTestsEnabled)("the order of the day", () => {
+  /** A crew team with two houses, ready for two stops today. */
+  async function crewDay(tx: Tx) {
+    const teamId = await makeTeam(tx, { name: "ZZ E2E Team Order" });
+    const staff = await makeStaff(tx);
+    const member = await makeMember(tx, teamId, { staffUserId: staff.id });
+    const a = await makeJobProperty(tx);
+    const b = await makeJobProperty(tx);
+    return {
+      teamId,
+      member,
+      crewActor: staffJob({ id: staff.id, role: "CREW" }, STAFF_NAME),
+      propertyA: a.propertyId,
+      propertyB: b.propertyId,
+    };
+  }
+  const stop = (tx: Tx, propertyId: string, teamId: string, position: number) =>
+    makeVisit(tx, { propertyId, teamId, date: TODAY, status: "PLANNED", position });
+
+  it("refuses to start a job before the one ahead of it is finished", async () => {
+    await withRollback(async (tx) => {
+      const { crewActor, teamId, propertyA, propertyB } = await crewDay(tx);
+      const first = await stop(tx, propertyA, teamId, 1);
+      const second = await stop(tx, propertyB, teamId, 2);
+      await expectMessage(arrive(tx, crewActor, second, NOW), JOB_MESSAGES.finishEarlierJob);
+      expect((await visitRow(tx, second)).status).toBe("PLANNED");
+      await markNotDone(tx, crewActor, first, { reason: "RAIN", note: null }, NOW);
+      await arrive(tx, crewActor, second, NOW);
+      expect((await visitRow(tx, second)).status).toBe("IN_PROGRESS");
+      // Pressing Arrived again stays harmless.
+      await arrive(tx, crewActor, second, LATER);
+      expect((await visitRow(tx, second)).arrivedAt).toEqual(NOW);
+    });
+  });
+
+  it("refuses Not done for a later planned job, but lets a started job be closed", async () => {
+    await withRollback(async (tx) => {
+      const { crewActor, teamId, propertyA, propertyB } = await crewDay(tx);
+      await stop(tx, propertyA, teamId, 1);
+      const second = await stop(tx, propertyB, teamId, 2);
+      await expectMessage(
+        markNotDone(tx, crewActor, second, { reason: "RAIN", note: null }, NOW),
+        JOB_MESSAGES.finishEarlierJob,
+      );
+      expect((await visitRow(tx, second)).status).toBe("PLANNED");
+      // The office is not bound by the order.
+      await markNotDone(tx, managerJob, second, { reason: "RAIN", note: null }, NOW);
+      expect((await visitRow(tx, second)).status).toBe("MISSED");
+    });
+  });
+
+  it("binds a handed-over phone too, and getJob says the job is locked", async () => {
+    await withRollback(async (tx) => {
+      const { crewActor, teamId, member, propertyA, propertyB } = await crewDay(tx);
+      const first = await stop(tx, propertyA, teamId, 1);
+      const second = await stop(tx, propertyB, teamId, 2);
+      const { token } = await startFieldSession(tx, manager, { teamId, memberId: member }, NOW);
+      const field = await resolveFieldSession(tx, token, NOW);
+      if (!field) throw new Error("the hand-over did not resolve");
+      await expectMessage(arrive(tx, field, second, NOW), JOB_MESSAGES.finishEarlierJob);
+      expect((await getJob(tx, field, second, NOW)).locked).toBe(true);
+      expect((await getJob(tx, crewActor, first, NOW)).locked).toBe(false);
+      expect((await getJob(tx, managerJob, second, NOW)).locked).toBe(false);
+      await tx.visit.update({ where: { id: first }, data: { status: "COMPLETED" } });
+      expect((await getJob(tx, field, second, NOW)).locked).toBe(false);
+    });
+  });
+
+  it("does not count skipped or cancelled visits as stops", async () => {
+    await withRollback(async (tx) => {
+      const { crewActor, teamId, propertyA, propertyB } = await crewDay(tx);
+      const first = await stop(tx, propertyA, teamId, 1);
+      const second = await stop(tx, propertyB, teamId, 2);
+      await tx.visit.update({ where: { id: first }, data: { status: "SKIPPED" } });
+      await arrive(tx, crewActor, second, NOW);
+      expect((await visitRow(tx, second)).status).toBe("IN_PROGRESS");
+    });
+  });
+
+  it("does not bind the office", async () => {
+    await withRollback(async (tx) => {
+      const { teamId, propertyA, propertyB } = await crewDay(tx);
+      await stop(tx, propertyA, teamId, 1);
+      const second = await stop(tx, propertyB, teamId, 2);
+      await arrive(tx, managerJob, second, NOW);
+      expect((await visitRow(tx, second)).status).toBe("IN_PROGRESS");
+    });
+  });
+
+  it("marks the list: the second stop is locked until the first is done", async () => {
+    await withRollback(async (tx) => {
+      const { crewActor, teamId, propertyA, propertyB } = await crewDay(tx);
+      await stop(tx, propertyA, teamId, 1);
+      await stop(tx, propertyB, teamId, 2);
+      const list = await getDayList(tx, crewActor, {}, NOW);
+      expect(list.visits.map((v) => v.locked)).toEqual([false, true]);
+      // The office sees the same day with nothing locked.
+      const office = await getDayList(tx, managerJob, { teamId }, NOW);
+      expect(office.visits.map((v) => v.locked)).toEqual([false, false]);
+    });
+  });
+
+  it("lists another team's joint visit, and an unfinished joint visit blocks the later stops", async () => {
+    await withRollback(async (tx) => {
+      const { crewActor, teamId, propertyA, propertyB } = await crewDay(tx);
+      const leadTeam = await makeTeam(tx, { name: "ZZ E2E Lead" });
+      const jointVisit = await stop(tx, propertyA, leadTeam, 1);
+      const roundId = await makeRound(tx, { propertyId: propertyA, teamId: leadTeam });
+      await tx.round.update({
+        where: { id: roundId },
+        data: { allTeams: true },
+        select: { id: true },
+      });
+      await tx.visitRound.create({
+        data: { visitId: jointVisit, roundId, roundDate: fromDateString(TODAY) },
+      });
+      const own = await stop(tx, propertyB, teamId, 2);
+      const list = await getDayList(tx, crewActor, {}, NOW);
+      expect(list.visits.map((v) => [v.id, v.joint, v.locked])).toEqual([
+        [jointVisit, "OTHER", false],
+        [own, null, true],
+      ]);
+      expect(list.visits[0]).toMatchObject({ teamId: leadTeam, leadTeamName: "ZZ E2E Lead" });
+      expect(list.visits[1]).toMatchObject({ teamId, leadTeamName: null });
+
+      // This phone cannot open another team's joint visit, and the own stop waits for it.
+      await expectNotFound(arrive(tx, crewActor, jointVisit, NOW));
+      await expectNotFound(getJob(tx, crewActor, jointVisit, NOW));
+      await expectMessage(arrive(tx, crewActor, own, NOW), JOB_MESSAGES.finishEarlierJob);
+
+      await tx.visit.update({
+        where: { id: jointVisit },
+        data: { status: "COMPLETED" },
+        select: { id: true },
+      });
+      const later = await getDayList(tx, crewActor, {}, NOW);
+      expect(later.visits.map((v) => v.locked)).toEqual([false, false]);
+      await arrive(tx, crewActor, own, NOW);
+      expect((await visitRow(tx, own)).status).toBe("IN_PROGRESS");
+
+      // The lead team sees its own joint visit as LEAD.
+      const lead = await getDayList(tx, managerJob, { teamId: leadTeam }, NOW);
+      expect(lead.visits.map((v) => [v.id, v.joint])).toEqual([[jointVisit, "LEAD"]]);
     });
   });
 });

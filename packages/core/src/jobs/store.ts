@@ -74,6 +74,7 @@ export const JOB_MESSAGES = {
   fieldSessionNotFound: "That hand-over could not be found.",
   chooseTeam: "Choose a team.",
   jobNotArrived: "Press Arrived before working on this job.",
+  finishEarlierJob: "Finish the job before this one.",
   jobCompleted: "This job has been completed and can no longer be changed.",
   jobClosed: "This job can no longer be changed.",
   itemNotFound: "That line of work could not be found.",
