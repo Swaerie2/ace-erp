@@ -93,6 +93,8 @@ type Candidate = {
   /** The moment the action completes: arrival at the stop, or the teams getting in. */
   atSec: number;
   driveSeconds: number;
+  /** The drive has no route; flagged against `stopId` only when this candidate is applied. */
+  noRoute: boolean;
   node: string;
   stopId: string;
   teams: Team[];
@@ -124,14 +126,12 @@ export function simulateDay(input: PlanInput, orders: readonly TeamOrder[]): Day
     return found;
   };
 
-  const drive = (from: string, to: string, stopId: string): number => {
-    if (from === to) return 0;
+  /** Side-effect free: a missing route is reported by the caller, and only when that drive is actually taken. */
+  const drive = (from: string, to: string): { seconds: number; noRoute: boolean } => {
+    if (from === to) return { seconds: 0, noRoute: false };
     const seconds = input.driveSeconds(from, to);
-    if (seconds === null) {
-      flag(stopId, "no-route");
-      return NO_ROUTE_SECONDS;
-    }
-    return seconds;
+    if (seconds === null) return { seconds: NO_ROUTE_SECONDS, noRoute: true };
+    return { seconds, noRoute: false };
   };
 
   const teams: Team[] = orders
@@ -265,11 +265,12 @@ export function simulateDay(input: PlanInput, orders: readonly TeamOrder[]): Day
     }
     for (const [stopId, group] of drops) {
       const stop = stopOf(stopId);
-      const seconds = drive(bakkie.node, stop.propertyId, stopId);
+      const { seconds, noRoute } = drive(bakkie.node, stop.propertyId);
       list.push({
         kind: "DROP",
         atSec: bakkie.free + seconds,
         driveSeconds: seconds,
+        noRoute,
         node: stop.propertyId,
         stopId,
         teams: group,
@@ -284,12 +285,13 @@ export function simulateDay(input: PlanInput, orders: readonly TeamOrder[]): Day
     }
     for (const [node, group] of waiting) {
       const first = group.reduce((a, b) => (b.readyAt < a.readyAt ? b : a));
-      const seconds = drive(bakkie.node, node, first.stopId!);
+      const { seconds, noRoute } = drive(bakkie.node, node);
       const pickup = Math.max(bakkie.free + seconds, first.readyAt);
       list.push({
         kind: "COLLECT",
         atSec: pickup,
         driveSeconds: seconds,
+        noRoute,
         node,
         stopId: first.stopId!,
         teams: group.filter((t) => t.readyAt <= pickup),
@@ -311,6 +313,7 @@ export function simulateDay(input: PlanInput, orders: readonly TeamOrder[]): Day
   };
 
   const apply = (pick: Candidate): void => {
+    if (pick.noRoute) flag(pick.stopId, "no-route");
     if (pick.kind === "DROP") {
       legs.push({
         kind: "DROP",
@@ -381,7 +384,8 @@ export function simulateDay(input: PlanInput, orders: readonly TeamOrder[]): Day
 
   let finish = bakkie.free;
   if (!stuck && teams.length > 0) {
-    const home = drive(bakkie.node, BASE_NODE, bakkie.stopId ?? teams[0]!.list[0]!);
+    const { seconds: home, noRoute } = drive(bakkie.node, BASE_NODE);
+    if (noRoute) flag(bakkie.stopId ?? teams[0]!.list[0]!, "no-route");
     legs.push({
       kind: "RETURN",
       teamIds: teams.map((t) => t.id),
