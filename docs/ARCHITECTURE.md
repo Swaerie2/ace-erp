@@ -48,7 +48,8 @@ Each module is built, tested and approved before the next begins.
 | 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                                                                            |
 | 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b)                                                  |
 | 6   | Jobs and scheduling          | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b built: proof of service in the portal (finished job reports and the next visit) |
-| 7+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                                                                 |
+| 7   | Route optimization           | 7a built: route places (property positions, allowed days and times, drive and walk times from Google, route settings); 7b (the day plan) and 7c (moves) planned                                                                                |
+| 8+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                                                                 |
 
 Requirements carried forward to later modules:
 
@@ -946,6 +947,95 @@ These apply to every module. A module is not finished until it follows all of th
 ### Before real customer data goes in
 
 - Apply `20261208150000_portal_business_contact` on the live project (with the other migrations).
+
+## Module 7a: Route places
+
+Stage 7a prepares the ground for route planning. It plans nothing yet: it records where properties are and how
+long it takes to get between them. 7b (the day plan) and 7c (moves) build on it.
+
+- **What it records.**
+  - On each property: a position (`latitude`, `longitude`), a `locationStatus` (`NONE` not looked up, `FOUND`,
+    `NOT_FOUND`, `MANUAL` placed by hand) and `locatedAt` (when the position was set), plus the weekdays a visit may
+    happen on (`allowedWeekdays`, empty means any day) and an optional time window (`windowStartMinute`,
+    `windowEndMinute`).
+  - `route_settings`: one row, `id = "singleton"` (no row means the defaults). It holds the base address and its
+    position, the start of the day (07:30), the length of the day (8 hours), the default time on site (60 minutes),
+    the walking limit (1000 metres), the most moves to suggest in 7c (10) and the two monthly caps (500 address
+    lookups, 20,000 drive or walk pairs).
+  - `travel_times`: a saved drive or walk time and distance for one pair of places. A place is a property id or
+    `base`. One row per from, to and mode (`DRIVE` or `WALK`), with `fetchedAt`.
+  - `walk_overrides`: staff saying two properties are walkable, or never walkable, whatever the distance. One row per
+    pair, the smaller id first.
+  - `maps_usage`: how many Google lookups were asked for in each South African calendar month, for address lookups
+    (`GEOCODE`) and for drive or walk pairs (`ROUTE_PAIRS`).
+- **How lookups work.** Only on a button press, never when a page is viewed, and only from the server, through
+  `MapsProvider` (`packages/core/src/routes/maps.ts`). `getMapsProvider` gives the fake (made-up positions and times,
+  no network) when `MAPS_PROVIDER=fake` and the app is not in production; otherwise it needs `GOOGLE_MAPS_API_KEY`
+  and gives Google. With no key the person sees "Map lookups are not set up yet"; no key or answer is ever shown or
+  logged. A map service that fails gives one plain message.
+  - **Addresses.** The Google Geocoding API, restricted to South Africa. A partial or approximate match counts as not
+    found, because it is a street or suburb guess, not the property. Staff then place it by hand: type
+    "latitude, longitude" or paste a full Google Maps link (a short link cannot be read). Find locations looks up
+    at most 25 addresses a press (`LOCATIONS_PER_PRESS`), never-tried properties first. A separate press retries the
+    not found ones, oldest attempt first. A search that finds nothing never wipes a position that is already there,
+    and a result is saved only if the address (and the status) did not change while Google was answering.
+  - **Travel times.** The Google Routes API, `computeRouteMatrix`: driving without live traffic, and walking. A
+    request takes at most 25 places on each side (625 pairs). A block that needs at least a quarter of its pairs is
+    fetched whole, otherwise one request per origin asks only for what is needed. One press uses at most about 2500
+    pairs (`MAX_ELEMENTS_PER_RUN`; it stops before a request that would pass it, but always runs the first). Press
+    again for the rest.
+  - **The monthly cap.** Every request is first counted against the cap in `maps_usage`, in one atomic database
+    statement (`reserveLookups`), so two presses at once cannot both pass and a failing loop cannot run past the
+    cap. A request is counted when asked for, even if Google then fails. A pair Google could not route is saved as
+    "no route" (`UNREACHABLE_SECONDS`, `UNREACHABLE_METERS`) so it is not asked for again, and later stages must
+    treat it as unusable.
+- **When a saved time is out of date.** A saved time is stale when either end's `locatedAt` is newer than its
+  `fetchedAt`. The next Update travel times press fetches only missing and stale pairs. Saving a changed address on a
+  property clears its position and sets `NONE`; changing the base address does the same for the base.
+- **Walking.** A pair is walkable when its saved walking distance is within the limit in the route settings, unless
+  staff set an override for the pair (walkable or never walkable; setting it back to automatic removes the row).
+  Walks are only looked up for pairs whose straight-line distance is at most 1.5 times the limit
+  (`WALK_PREFILTER_FACTOR`), so far-apart pairs cost nothing.
+- **Time on site.** The middle (median) of the last five finished visits of a property (arrived and completed), when
+  at least two are usable, kept between 10 minutes and 8 hours (`on-site.ts`). With fewer, the default from the route
+  settings is used.
+- **Who can do what.** Owner and manager use the Routes page (positions, finding, placing by hand, travel times, walk
+  overrides, allowed days and times on a property). Only the owner changes Route settings, including looking up
+  the base. The portal login has no rights on any of it: the frozen portal rights test (`EXPECTED_PORTAL_GRANTS`)
+  still matches. Crew have no route screens. Audit lines hold ids, counts and fixed words, never an address.
+  Anonymising a customer clears the positions of their properties and deletes the saved times and walk overrides
+  that mention them (`anonymiseCustomer`).
+- **Where the code lives.** `packages/core/src/routes/` (`maps.ts` the service, fake and Google; `geo.ts` distance,
+  reading coordinates and the walkable rule; `locations.ts` the places and finding; `travel.ts` drive and walk times
+  and the status; `walk.ts` overrides; `on-site.ts`; `settings.ts` and `usage.ts` the route settings and the cap;
+  `labels.ts`, `schemas.ts`). Staff app: `apps/admin/src/app/(staff)/jobs/routes` (the Routes page and its actions)
+  and `apps/admin/src/app/(staff)/settings/routes` (Route settings, owner). Migration
+  `20261211120000_route_places`.
+
+### Known limits
+
+- A very dense 25 by 25 block is fetched whole even if only a quarter of it is needed.
+- Two people pressing Update travel times at once can pay for the same pairs twice. The monthly cap still holds.
+- A pair cap lower than one request (625 pairs for a full block) can stop the first request, so keep the cap well
+  above that.
+- Pressing Find again on a property whose position was placed by hand replaces that position if the map finds one.
+  The page asks for a second confirming click first.
+- Saving a changed address on a property clears its position, including one placed by hand, so it must be found or
+  placed again.
+- Still to do on the Routes page counts only places never looked up. Places the map could not find are retried by a
+  separate press, which rotates through them oldest attempt first.
+
+### Before real customer data goes in
+
+- [ ] Apply the migration `20261211120000_route_places` on the live database (`prisma migrate deploy`) before
+      deploying this stage.
+- [ ] The owner creates a Google Cloud project, turns billing on, and enables the Geocoding API and the Routes API.
+      Make one API key restricted to those two APIs and, once the site has a fixed address, to the server's address.
+      Set a billing budget alert.
+- [ ] Put the key in the server's environment as `GOOGLE_MAPS_API_KEY` in the staff app's hosting settings. Never in
+      git and never in the browser. Leave `MAPS_PROVIDER` unset in production (the fake is ignored in production anyway).
+- [ ] Add to the privacy notice that property addresses are sent to Google to find their position and plan routes.
+- [ ] Open Routes and press Find locations. Check the monthly caps in Route settings suit the number of properties.
 
 ## Working agreement
 
