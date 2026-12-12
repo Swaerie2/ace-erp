@@ -46,9 +46,9 @@ describe.skipIf(!dbTestsEnabled)("travel times", () => {
       expect(result).toEqual({ fetched: 14, remaining: 0, capReached: false });
       expect(await rowCount(tx, "DRIVE")).toBe(12);
       expect(await rowCount(tx, "WALK")).toBe(2);
-      // One 4 by 4 rectangle for the drives (16) and two single walks (2).
+      // One 4 by 4 rectangle for the drives (16) and one 2 by 2 rectangle for the two walks (4).
       expect(await tx.mapsUsage.findFirst({ where: { kind: "ROUTE_PAIRS" } })).toMatchObject({
-        count: 18,
+        count: 20,
       });
       const line = await tx.auditLog.findFirst({ where: { action: "route.travel_times_updated" } });
       expect(line?.after).toEqual({ pairs: 14, capReached: false });
@@ -65,7 +65,7 @@ describe.skipIf(!dbTestsEnabled)("travel times", () => {
       });
       expect(again).toEqual({ fetched: 0, remaining: 0, capReached: false });
       expect(await tx.mapsUsage.findFirst({ where: { kind: "ROUTE_PAIRS" } })).toMatchObject({
-        count: 18,
+        count: 20,
       });
     });
   });
@@ -102,6 +102,27 @@ describe.skipIf(!dbTestsEnabled)("travel times", () => {
         { maxElements: 16 },
       );
       expect(first).toEqual({ fetched: 12, remaining: 2, capReached: false });
+      const second = await refreshTravelTimes(tx, manager, {
+        provider: fakeMapsProvider(),
+        now: T2,
+      });
+      expect(second).toEqual({ fetched: 2, remaining: 0, capReached: false });
+    });
+  });
+
+  it("stops at a limit of requests per press, keeps what it fetched, and finishes on the next press", async () => {
+    await withRollback(async (tx) => {
+      await world(tx);
+      const first = await refreshTravelTimes(
+        tx,
+        manager,
+        { provider: fakeMapsProvider(), now: T1 },
+        { maxRequests: 1 },
+      );
+      // The 4 by 4 drive rectangle is one request; the walks wait.
+      expect(first).toEqual({ fetched: 12, remaining: 2, capReached: false });
+      const line = await tx.auditLog.findFirst({ where: { action: "route.travel_times_updated" } });
+      expect(line?.after).toEqual({ pairs: 12, capReached: false });
       const second = await refreshTravelTimes(tx, manager, {
         provider: fakeMapsProvider(),
         now: T2,
@@ -184,7 +205,7 @@ describe.skipIf(!dbTestsEnabled)("travel times", () => {
       const after = await getTravelStatus(tx, manager, T1);
       expect(after).toMatchObject({ drivePending: 0, walkPending: 0, walkablePairs: 1 });
       expect(after.lastFetchedAt?.getTime()).toBe(T1.getTime());
-      expect(after.usage.routePairs).toBe(18);
+      expect(after.usage.routePairs).toBe(20);
       expect(after.caps).toEqual({ geocode: 500, routePairs: 20000 });
       await setWalkOverride(tx, manager, a, c, true);
       expect((await getTravelStatus(tx, manager, T1)).walkablePairs).toBe(2);

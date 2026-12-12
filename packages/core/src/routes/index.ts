@@ -53,6 +53,7 @@ export { listWalkOverrides, setWalkOverride, walkKey, type WalkOverrideRow } fro
 export {
   getTravelStatus,
   MAX_ELEMENTS_PER_RUN,
+  MAX_REQUESTS_PER_RUN,
   refreshTravelTimes,
   UNREACHABLE_METERS,
   UNREACHABLE_SECONDS,

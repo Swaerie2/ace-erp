@@ -17,6 +17,8 @@ export const UNREACHABLE_SECONDS = 86_400;
 export const UNREACHABLE_METERS = 1_000_000;
 /** The most map elements one press may use, so a press stays short. Press again for the rest. */
 export const MAX_ELEMENTS_PER_RUN = 2500;
+/** The most map requests one press may make, so a press finishes well inside the page's time limit. */
+export const MAX_REQUESTS_PER_RUN = 60;
 /** A rectangle is fetched whole when at least one cell in this many is needed. */
 const DENSE_ENOUGH = 4;
 
@@ -36,10 +38,51 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
+/** Groups needed cells by one side. Each group is a rectangle of which every cell is needed, so nothing is wasted. */
+function groupBySide(
+  needed: readonly [TravelNode, TravelNode][],
+  mode: MapsMode,
+  side: "origin" | "destination",
+): TravelRequest[] {
+  const [own, other] = side === "origin" ? ([0, 1] as const) : ([1, 0] as const);
+  const lists = new Map<string, { node: TravelNode; others: TravelNode[] }>();
+  for (const cell of needed) {
+    const entry = lists.get(cell[own].key) ?? { node: cell[own], others: [] };
+    entry.others.push(cell[other]);
+    lists.set(cell[own].key, entry);
+  }
+  // Places that need exactly the same set on the other side travel in one request.
+  const groups = new Map<string, { nodes: TravelNode[]; others: TravelNode[] }>();
+  for (const { node, others } of lists.values()) {
+    const signature = others
+      .map((n) => n.key)
+      .sort()
+      .join("|");
+    const group = groups.get(signature) ?? { nodes: [], others };
+    group.nodes.push(node);
+    groups.set(signature, group);
+  }
+  return [...groups.values()].map(({ nodes, others }) => {
+    const origins = side === "origin" ? nodes : others;
+    const destinations = side === "origin" ? others : nodes;
+    return {
+      mode,
+      origins,
+      destinations,
+      wanted: needed
+        .filter(([from, to]) => origins.includes(from) && destinations.includes(to))
+        .map(([from, to]): [string, string] => [from.key, to.key]),
+    };
+  });
+}
+
 /**
- * Turns the pairs still needed (`"from|to"` keys) into map requests of at most 25 by 25. A rectangle that needs
- * at least a quarter of its cells is one request; a sparser one is one request per origin, asking only for the
- * destinations needed. Pure.
+ * Turns the pairs still needed (`"from|to"` keys) into map requests of at most 25 by 25. Per block of 25 by 25
+ * places: if at least a quarter of the cells of the whole block are needed, it is one request; otherwise if at
+ * least a quarter of the cells of the origins and destinations that need anything are needed, that smaller
+ * rectangle is one request; otherwise places that need exactly the same set on the other side share a request,
+ * grouped by origin or by destination, whichever gives fewer requests. So the cost of a request is never more
+ * than four times what is wanted from it. Pure.
  */
 export function planRequests(
   nodes: readonly TravelNode[],
@@ -67,16 +110,20 @@ export function planRequests(
         });
         continue;
       }
-      for (const from of origins) {
-        const to = needed.filter(([f]) => f.key === from.key).map(([, t]) => t);
-        if (to.length === 0) continue;
+      const usedOrigins = origins.filter((o) => needed.some(([from]) => from === o));
+      const usedDestinations = destinations.filter((d) => needed.some(([, to]) => to === d));
+      if (needed.length * DENSE_ENOUGH >= usedOrigins.length * usedDestinations.length) {
         requests.push({
           mode,
-          origins: [from],
-          destinations: to,
-          wanted: to.map((t) => [from.key, t.key]),
+          origins: usedOrigins,
+          destinations: usedDestinations,
+          wanted: needed.map(([from, to]) => [from.key, to.key]),
         });
+        continue;
       }
+      const byOrigin = groupBySide(needed, mode, "origin");
+      const byDestination = groupBySide(needed, mode, "destination");
+      requests.push(...(byDestination.length < byOrigin.length ? byDestination : byOrigin));
     }
   }
   return requests;
@@ -229,7 +276,7 @@ async function saveAnswers(
 /**
  * Owner or manager: fetches the drive times between the base and every located property, and the walking
  * times between properties close enough to be walkable, for the pairs that are missing or stale. Each request
- * is counted against the monthly cap first. At most `maxElements` (default 2500) per call; press again for
+ * is counted against the monthly cap first. At most `maxElements` (default 2500) map elements and 60 map requests per call; press again for
  * the rest. The base must have been found.
  *
  * Call it with the plain database client, NOT inside one rolling-back transaction, so the answers that were
@@ -242,7 +289,7 @@ export async function refreshTravelTimes(
   >,
   actor: Actor,
   deps: { provider: MapsProvider; now?: Date },
-  opts: { maxElements?: number } = {},
+  opts: { maxElements?: number; maxRequests?: number } = {},
 ): Promise<RefreshResult> {
   assertRole(actor, MANAGEMENT);
   const startedAt = deps.now ?? new Date();
@@ -255,13 +302,16 @@ export async function refreshTravelTimes(
   ];
   const total = requests.reduce((sum, r) => sum + r.wanted.length, 0);
   const budget = Math.max(Math.trunc(opts.maxElements ?? MAX_ELEMENTS_PER_RUN), 1);
+  const maxRequests = Math.max(Math.trunc(opts.maxRequests ?? MAX_REQUESTS_PER_RUN), 1);
 
   let spent = 0;
+  let made = 0;
   let fetched = 0;
   let capReached = false;
   let failure: unknown = null;
   for (const request of requests) {
     const cost = request.origins.length * request.destinations.length;
+    if (made >= maxRequests) break;
     if (spent > 0 && spent + cost > budget) break;
     if (
       !(await reserveLookups(store, "ROUTE_PAIRS", cost, state.settings.pairCapPerMonth, startedAt))
@@ -270,6 +320,7 @@ export async function refreshTravelTimes(
       break;
     }
     spent += cost;
+    made += 1;
     let cells;
     try {
       cells = await deps.provider.matrix(
