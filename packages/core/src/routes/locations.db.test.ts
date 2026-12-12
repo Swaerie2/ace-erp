@@ -188,6 +188,83 @@ describe.skipIf(!dbTestsEnabled)("places and finding locations", () => {
     });
   });
 
+  it("keeps a position placed by hand while a find-again lookup was in flight", async () => {
+    await withRollback(async (tx) => {
+      const [id] = await many(tx, 1);
+      const racing: MapsProvider = {
+        ...fakeMapsProvider(),
+        async geocode(address) {
+          await setManualLocation(tx, manager, id!, "-26.3, 28.1");
+          return fakeMapsProvider().geocode(address);
+        },
+      };
+      const result = await findLocations(tx, manager, { provider: racing }, { propertyId: id! });
+      expect(result).toMatchObject({ found: 0, notFound: 0 });
+      expect(await tx.property.findUniqueOrThrow({ where: { id: id! } })).toMatchObject({
+        locationStatus: "MANUAL",
+        latitude: -26.3,
+        longitude: 28.1,
+      });
+    });
+  });
+
+  it("serves properties with no position first on a retry, then the not-found ones tried longest ago", async () => {
+    await withRollback(async (tx) => {
+      const ids = await many(tx, 5);
+      const [newest, second, third, oldest, fresh] = ids as [
+        string,
+        string,
+        string,
+        string,
+        string,
+      ];
+      const stamps = [
+        [newest, "2020-01-04T08:00:00Z"],
+        [second, "2020-01-03T08:00:00Z"],
+        [third, "2020-01-02T08:00:00Z"],
+        [oldest, "2020-01-01T08:00:00Z"],
+      ] as const;
+      for (const [propertyId, at] of stamps) {
+        await tx.property.update({
+          where: { id: propertyId },
+          data: {
+            addressLine1: NOT_FOUND_ADDRESS,
+            locationStatus: "NOT_FOUND",
+            locatedAt: new Date(at),
+          },
+        });
+      }
+      const now = new Date("2026-03-10T08:00:00Z");
+      const provider = fakeMapsProvider();
+      const first = await findLocations(
+        tx,
+        manager,
+        { provider, now },
+        { retryNotFound: true, limit: 2 },
+      );
+      expect(first).toEqual({ found: 1, notFound: 1, remaining: 3, capReached: false });
+      const afterFirst = await tx.property.findMany({ where: { id: { in: ids } } });
+      const byId = new Map(afterFirst.map((r) => [r.id, r]));
+      expect(byId.get(fresh)!.locationStatus).toBe("FOUND");
+      expect(byId.get(oldest)!.locatedAt).toEqual(now);
+
+      const later = new Date("2026-03-10T09:00:00Z");
+      const second2 = await findLocations(
+        tx,
+        manager,
+        { provider, now: later },
+        { retryNotFound: true, limit: 2 },
+      );
+      expect(second2).toMatchObject({ found: 0, notFound: 2 });
+      const afterSecond = await tx.property.findMany({ where: { id: { in: ids } } });
+      const at = new Map(afterSecond.map((r) => [r.id, r.locatedAt]));
+      expect(at.get(third)).toEqual(later);
+      expect(at.get(second)).toEqual(later);
+      expect(at.get(newest)).toEqual(new Date("2020-01-04T08:00:00Z"));
+      expect(at.get(oldest)).toEqual(now);
+    });
+  });
+
   it("refuses crew, and a property that is archived", async () => {
     await withRollback(async (tx) => {
       const [id] = await many(tx, 1);

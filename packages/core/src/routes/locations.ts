@@ -118,7 +118,6 @@ export type FindLocationsResult = {
   capReached: boolean;
 };
 
-const ANY_STATUS: LocationStatusValue[] = ["NONE", "FOUND", "NOT_FOUND", "MANUAL"];
 const LOOKUP_STATUSES: LocationStatusValue[] = ["NONE", "NOT_FOUND"];
 
 /**
@@ -143,18 +142,35 @@ export async function findLocations(
     Math.max(Math.trunc(opts.limit ?? LOCATIONS_PER_PRESS), 1),
     LOCATIONS_PER_PRESS,
   );
-  const wanted: LocationStatusValue[] = opts.retryNotFound ? LOOKUP_STATUSES : ["NONE"];
-  const writable = opts.propertyId ? ANY_STATUS : wanted;
+  const select = { id: true, locationStatus: true, ...ADDRESS_SELECT } as const;
 
-  const batch = await store.property.findMany({
-    where: opts.propertyId
-      ? { ...ACTIVE_PLACE, id: opts.propertyId }
-      : { ...ACTIVE_PLACE, locationStatus: { in: wanted } },
-    orderBy: { createdAt: "asc" },
-    take: limit,
-    select: { id: true, ...ADDRESS_SELECT },
-  });
-  if (opts.propertyId && batch.length === 0) throw new DomainError(JOB_MESSAGES.propertyNotFound);
+  let batch;
+  if (opts.propertyId) {
+    batch = await store.property.findMany({
+      where: { ...ACTIVE_PLACE, id: opts.propertyId },
+      take: 1,
+      select,
+    });
+    if (batch.length === 0) throw new DomainError(JOB_MESSAGES.propertyNotFound);
+  } else {
+    // Properties with no position yet come first. A retry then takes the not-found ones that were tried
+    // longest ago (never tried first), so repeated presses do not pay again for the same few addresses.
+    batch = await store.property.findMany({
+      where: { ...ACTIVE_PLACE, locationStatus: "NONE" },
+      orderBy: { createdAt: "asc" },
+      take: limit,
+      select,
+    });
+    if (opts.retryNotFound && batch.length < limit) {
+      const retries = await store.property.findMany({
+        where: { ...ACTIVE_PLACE, locationStatus: "NOT_FOUND" },
+        orderBy: [{ locatedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
+        take: limit - batch.length,
+        select,
+      });
+      batch = [...batch, ...retries];
+    }
+  }
 
   let found = 0;
   let notFound = 0;
@@ -180,26 +196,46 @@ export async function findLocations(
       city: property.city,
       postalCode: property.postalCode,
     };
-    const { count } = position
-      ? await store.property.updateMany({
-          where: { ...unchanged, locationStatus: { in: writable } },
-          data: {
-            latitude: position.lat,
-            longitude: position.lng,
-            locationStatus: "FOUND",
-            locatedAt: now,
-          },
-        })
-      : await store.property.updateMany({
-          where: { ...unchanged, locationStatus: { in: LOOKUP_STATUSES } },
-          data: { latitude: null, longitude: null, locationStatus: "NOT_FOUND", locatedAt: now },
-        });
-    if (position) found += count;
-    else notFound += 1;
+    if (position) {
+      // Only if the status is still what it was when the lookup began, so a pin placed by hand meanwhile stays.
+      const { count } = await store.property.updateMany({
+        where: { ...unchanged, locationStatus: property.locationStatus },
+        data: {
+          latitude: position.lat,
+          longitude: position.lng,
+          locationStatus: "FOUND",
+          locatedAt: now,
+        },
+      });
+      found += count;
+    } else if (LOOKUP_STATUSES.includes(property.locationStatus)) {
+      const { count } = await store.property.updateMany({
+        where: { ...unchanged, locationStatus: property.locationStatus },
+        data: { latitude: null, longitude: null, locationStatus: "NOT_FOUND", locatedAt: now },
+      });
+      notFound += count;
+    } else {
+      // Asked for one property that already has a position: it is kept, but the person is told the service
+      // could not confirm the address.
+      notFound += 1;
+    }
   }
 
   const remaining = await store.property.count({
-    where: { ...ACTIVE_PLACE, locationStatus: "NONE" },
+    where: {
+      ...ACTIVE_PLACE,
+      OR: [
+        { locationStatus: "NONE" },
+        ...(opts.retryNotFound
+          ? [
+              {
+                locationStatus: "NOT_FOUND" as const,
+                OR: [{ locatedAt: null }, { locatedAt: { lt: now } }],
+              },
+            ]
+          : []),
+      ],
+    },
   });
   if (found + notFound > 0) {
     await logJobEvent(store, actor, "route.locations_found", "property", opts.propertyId ?? "all", {
