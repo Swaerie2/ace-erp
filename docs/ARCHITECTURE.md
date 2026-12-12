@@ -48,7 +48,7 @@ Each module is built, tested and approved before the next begins.
 | 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                                                                            |
 | 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b)                                                  |
 | 6   | Jobs and scheduling          | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b built: proof of service in the portal (finished job reports and the next visit) |
-| 7   | Route optimization           | 7a built: route places (property positions, allowed days and times, drive and walk times from Google, route settings); 7b (the day plan) and 7c (moves) planned                                                                                |
+| 7   | Route optimization           | 7a and 7b built: route places (property positions, allowed days and times, drive and walk times from Google, route settings); the day plan (one bakkie, joint visits, the Plan page, the next stop on the phone); 7c (moves) remains           |
 | 8+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                                                                 |
 
 Requirements carried forward to later modules:
@@ -1039,6 +1039,109 @@ long it takes to get between them. 7b (the day plan) and 7c (moves) build on it.
       git and never in the browser. Leave `MAPS_PROVIDER` unset in production (the fake is ignored in production anyway).
 - [ ] Add to the privacy notice that property addresses are sent to Google to find their position and plan routes.
 - [ ] Open Routes and press Find locations. Check the monthly caps in Route settings suit the number of properties.
+
+## Module 7b: Day plan
+
+Stage 7b plans one day for the one bakkie and every team: it simulates the day, looks for a better order of stops,
+shows today's order beside the suggested one, and applies it on a button press. The team's phone follows the order
+and shows the next stop and how to get there. It makes no Google call: it only reads the places and travel times
+saved in 7a. 7c (moves) is still to come.
+
+- **The two ticks on a round.** `rounds.allTeams` (every active team works the visit together) and
+  `rounds.bakkieStays` (the bakkie stays on site for the whole visit). Both are off by default and are ticked on the
+  round form on a property. Migration `20261212120000_route_day_plan`.
+- **The joint visit.** A round with "All teams" makes one visit, which belongs to the round's own (lead) team. It is
+  shown in every active team's column on the week board and in every active team's day on the phone. A team with no
+  stops of its own still joins it. Only the lead team's phone can open it; the others see a note saying which team
+  records it. When the lead completes it, it counts as done for the other teams' order, because the gate reads the
+  one visit's own status. The planner never changes which team a joint round belongs to. The helper `JOINT_VISIT`
+  (`jobs/sequence.ts`) is the `where` that finds joint visits.
+- **The planner (pure files).** `routes/plan.ts` (`simulateDay`), `routes/plan-search.ts` (`improveDay`, `numberDay`,
+  `planSizeProblem`) and `routes/plan-text.ts` (clock text, timeline lines, the Maps tour link, the step guide). They
+  import only `./labels` and each other: no database, no clock, no randomness, so the same input always gives the
+  same plan. Times inside the planner are whole seconds
+  after midnight. The rules in short:
+  - One bakkie carries every team. It starts and ends the day at the base.
+  - The earliest arrival wins: of the drops and collects that can happen, the one that completes soonest goes first.
+  - On a tie, drops go before collects.
+  - A drop where the bakkie stays on site goes last: it is chosen only when nothing else can be dropped.
+  - A joint stop starts when every team is there; each team that gets there first waits.
+  - A time window makes a team wait until it opens. A visit that cannot finish before the window closes, a drive
+    with no route, or a stop that can never be reached makes the plan infeasible, and the stop is named.
+  - A team walks on to its next stop when the pair is walkable (the 7a rule) and otherwise waits for the bakkie.
+- **The search.** `improveDay` tries moving one stop or swapping two stops within a team, never across a joint stop,
+  and takes the best neighbour each round. An order counts as better only when it is strictly better by (number of
+  infeasible stops, finish time, bakkie driving, team waiting), in that order, so a feasible plan always beats an
+  infeasible one. It is deterministic, stops after 200 rounds or 20,000 simulations, and returns the current order
+  itself when nothing is strictly better. Limits: at most 6 teams with stops, at most 20 stops per team (`planSizeProblem`);
+  a bigger day gets a plain message instead of a plan.
+- **What is planned (`readPlanDay`, `routes/plan-load.ts`).** It turns database rows into planner input (stops,
+  teams, saved drive and walk times, walk overrides, time on site from 7a, the route settings). The Plan page covers
+  tomorrow and later, and today only until a visit has started (`closed` is `past` or `started`). Only planned visits
+  are planned (`PLAN_STATUSES`). A visit with no position on the map, or with no saved travel time, is left out and
+  listed (`leftOut`); it keeps its old position. `readPlanDay` has no role check; its callers do the check.
+- **`planDay` and `applyDayOrder` (`routes/plan-day.ts`).** Both are for owner and manager only.
+  - `planDay` reads and writes nothing: it returns the day, the current plan and the suggested one (or why there is
+    no suggestion: no base address, too many teams or stops).
+  - `applyDayOrder` takes the suggested order posted from the page and plans the day again first. If the posted order
+    is neither the day's current order nor the suggestion as it is now, it refuses with "The day changed. Plan it
+    again." It then takes the locks in the usual order (properties, teams, rounds by id, visits by id), plans again
+    under the locks, and compares again. It numbers the stops (`numberDay`) and writes positions only: each changed
+    visit's `position`, and the `dayPosition` of the rounds linked to those visits. It writes them directly and never
+    through `updateRound`, which would delete and rebuild the visits. It is logged as `route.plan_applied` with the
+    date and counts only. Applying an order that is already the day's order changes nothing. Discard is only leaving
+    the page.
+- **Numbering joint stops (`numberDay`).** A joint visit has one `position`, but each team lists it among its own
+  stops. `numberDay` gives every joint stop one number and numbers each team's own stops around it, so all teams sort
+  the day the same way. With no joint stop each team is numbered from 1. The largest number allowed is
+  `DAY_POSITION_MAX` (50); a day that would go past it is refused as too large.
+- **The Plan page.** `apps/admin/src/app/(staff)/jobs/routes/day/` (the page, `plan-view.tsx`, `actions.ts`,
+  `plan-words.ts`). A date picker, then today's order and the suggested order side by side with a timeline and the
+  totals (finish time, bakkie driving, team waiting), warnings (infeasible stops by name, a day longer than the working
+  day), the stops left out, a Maps link for the bakkie's tour (`tourLink`, a plain URL; at most 9 waypoints), and the
+  Apply and Discard buttons. The week board and the Routes page link to it.
+- **The phone (`apps/admin/src/app/day/`).** The order of the day binds crew sign-ins and handed-over phones
+  (`isTeamActor`), not owner or manager, so the office can still correct records out of order. A planned stop is
+  locked while an earlier stop in the team's day (its own stops and every joint stop, in board order) is not yet
+  completed or recorded as Not done; skipped and cancelled visits are not stops. The check runs in `getDayList` (which
+  returns `locked`, `joint` and `next` for each team's day), when a visit is opened, and on the server in `arrive` and
+  `markNotDone`, so a locked job cannot be started by posting to the page. After completing a job or recording Not
+  done the phone goes back to the day list, which shows the Next stop card at the top: customer, address, Map link,
+  time window and how to get there (`next-stop.tsx`).
+- **How the guidance works (`routes/guide.ts`, `stepGuidance`).** It is simulated, not saved: each time the day list
+  is read, the day is planned from its current order (`GUIDE_STATUSES` covers planned, started, completed and Not done
+  visits, so it is the whole day as planned in the morning), and the plan's step from the finished stop to the next
+  one gives "Walk, about N minutes" or "The bakkie collects you from here, planned about HH:MM". It returns nothing
+  when the plan does not say (no base, a stop not on the map, no travel times) and never throws, so guidance can never
+  make the phone fail. There is no saved plan table; one can be added later if a stored plan is wanted.
+- **Who can do what.** Owner and manager use the Plan page and the two ticks. Crew and handed-over phones see only the
+  day screens. The portal login gets nothing new: the new columns grant it nothing and the frozen rights test
+  (`EXPECTED_PORTAL_GRANTS`) is unchanged. Audit lines hold ids, counts and fixed words, never an address.
+- **Where the code lives.** `packages/core/src/routes/` (`plan.ts`, `plan-search.ts`, `plan-text.ts` pure;
+  `plan-load.ts`, `plan-day.ts`, `guide.ts`; `on-site.ts` gained `readLearnedOnSite`, the time on site without a role
+  check) and `packages/core/src/jobs/` (`sequence.ts` the gate helpers; `visits.ts` the board; `work.ts` the day list,
+  `arrive` and `markNotDone`; `rounds.ts` and `schemas.ts` the ticks). Staff app: `apps/admin/src/app/(staff)/jobs`
+  (round form, board, `routes/day`). Phone: `apps/admin/src/app/day`.
+
+### Known limits
+
+- A joint stop sits in the other teams' days by its position number. Editing a round or moving a visit by hand can
+  shift it, and until the day is planned again positions from different teams' boards are compared directly.
+- Apply order changes only this day's visits and the rounds' standing position. Other already-made days of the same
+  teams keep their old order until they are planned.
+- Visits with no position on the map or no saved travel times are left out of the plan and keep their old positions.
+- The search is a local search that tries one move or swap at a time. It is good but not optimal, and a day beyond 6
+  teams or 20 stops per team is not planned.
+- The time on site and the walking times are estimates (the learned time on site from 7a, and saved walking times).
+- Guidance on the phone is simulated from the day's start time and the current order. It is not live: it does not
+  follow where the bakkie really is.
+- Allowed weekdays on a property are not checked by the plan (7c uses them). The working day length is a warning, not
+  a refusal.
+
+### Before real customer data goes in
+
+- [ ] Apply the migration `20261212120000_route_day_plan` on the live database (`prisma migrate deploy`) before
+      deploying this stage.
 
 ## Working agreement
 
