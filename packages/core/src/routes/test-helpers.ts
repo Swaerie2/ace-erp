@@ -1,7 +1,9 @@
 // Made-up rows for the route tests, written inside the test's rolled-back transaction.
 
 import type { Prisma } from "../generated/prisma/client";
+import { makeJobProperty, makeTeam, makeVisit } from "../jobs/test-helpers";
 import type { RouteSettingsInput } from "./schemas";
+import { ROUTE_SETTINGS_ID } from "./settings";
 
 type Tx = Prisma.TransactionClient;
 
@@ -46,4 +48,71 @@ export async function placeAt(
     data: { latitude: lat, longitude: lng, locationStatus: "FOUND", locatedAt },
     select: { id: true },
   });
+}
+
+export const PLAN_DATE = "2099-06-16";
+/** The day before PLAN_DATE, 10:00 in South Africa. */
+export const PLAN_NOW = new Date("2099-06-15T08:00:00.000Z");
+
+/**
+ * One team and three made-up properties P, Q and R on a straight road (30, 10 and 20 minutes from the base),
+ * located, with fresh drive times, a base, and one planned visit each on PLAN_DATE in the given order.
+ * Every other team and property in the database is set aside inside the transaction.
+ */
+export async function makePlanDay(
+  tx: Tx,
+  order: string[] = ["P", "Q", "R"],
+): Promise<{
+  teamId: string;
+  propertyIds: Record<string, string>;
+  visitIds: Record<string, string>;
+}> {
+  await cleanRouteTables(tx);
+  const teamId = await makeTeam(tx);
+  await tx.team.updateMany({ where: { id: { not: teamId } }, data: { archivedAt: new Date() } });
+  const minutes: Record<string, number> = { P: 30, Q: 10, R: 20 };
+  const propertyIds: Record<string, string> = {};
+  for (const name of Object.keys(minutes)) {
+    const { propertyId } = await makeJobProperty(tx);
+    propertyIds[name] = propertyId;
+    await placeAt(tx, propertyId, -26.2 - minutes[name]! / 1000, 28.2);
+  }
+  await isolateProperties(tx, Object.values(propertyIds));
+  await tx.routeSettings.create({
+    data: {
+      id: ROUTE_SETTINGS_ID,
+      baseAddress: "1 Made Up Yard",
+      baseLatitude: -26.2,
+      baseLongitude: 28.2,
+      baseLocatedAt: new Date("2099-06-01T08:00:00.000Z"),
+    },
+  });
+  const nameOf = (node: string) => Object.keys(propertyIds).find((k) => propertyIds[k] === node);
+  const at = (node: string) => (node === "base" ? 0 : minutes[nameOf(node)!]!);
+  const nodes = ["base", ...Object.values(propertyIds)];
+  await tx.travelTime.createMany({
+    data: nodes.flatMap((from) =>
+      nodes
+        .filter((to) => to !== from)
+        .map((to) => ({
+          fromNode: from,
+          toNode: to,
+          mode: "DRIVE" as const,
+          seconds: Math.abs(at(from) - at(to)) * 60,
+          meters: 1000,
+          fetchedAt: new Date("2099-06-10T08:00:00.000Z"),
+        })),
+    ),
+  });
+  const visitIds: Record<string, string> = {};
+  for (const [index, name] of order.entries()) {
+    visitIds[name] = await makeVisit(tx, {
+      propertyId: propertyIds[name]!,
+      teamId,
+      date: PLAN_DATE,
+      status: "PLANNED",
+      position: index + 1,
+    });
+  }
+  return { teamId, propertyIds, visitIds };
 }
