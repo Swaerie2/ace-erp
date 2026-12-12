@@ -178,4 +178,22 @@ describe.skipIf(!dbTestsEnabled)("route settings", () => {
       await expect(getRouteUsage(tx, crew)).rejects.toBeInstanceOf(ForbiddenError);
     });
   });
+
+  it("stamps the base position when it is written, not when the press began", async () => {
+    await withRollback(async (tx) => {
+      await clean(tx);
+      await saveRouteSettings(tx, owner, input());
+      const reads = [new Date("2099-06-15T10:00:00Z"), new Date("2099-06-15T10:00:45Z")];
+      let next = 0;
+      const clock = () => reads[Math.min(next++, reads.length - 1)]!;
+      expect(await findBase(tx, owner, { provider: fakeMapsProvider(), now: clock })).toBe("found");
+      const row = await tx.routeSettings.findUniqueOrThrow({ where: { id: "singleton" } });
+      expect(row.baseLocatedAt).toEqual(reads[1]);
+      const byHand = new Date("2099-06-15T11:00:00Z");
+      await setBaseByHand(tx, owner, "-26.2041, 28.0473", () => byHand);
+      expect(
+        (await tx.routeSettings.findUniqueOrThrow({ where: { id: "singleton" } })).baseLocatedAt,
+      ).toEqual(byHand);
+    });
+  });
 });

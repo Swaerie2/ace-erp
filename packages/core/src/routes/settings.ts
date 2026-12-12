@@ -8,7 +8,7 @@ import { parseCoordinates } from "./geo";
 import { ROUTE_DEFAULTS, ROUTE_MESSAGES } from "./labels";
 import { MAPS_MESSAGES, MapsError, type MapsProvider } from "./maps";
 import { routeSettingsInputSchema, type RouteSettingsInput } from "./schemas";
-import { getUsage, reserveLookups } from "./usage";
+import { getUsage, readClock, reserveLookups, type Clock } from "./usage";
 
 export const ROUTE_SETTINGS_ID = "singleton";
 
@@ -128,13 +128,13 @@ export async function saveRouteSettings(
 export async function findBase(
   store: Pick<Db, "routeSettings" | "auditLog" | "$queryRaw">,
   actor: Actor,
-  deps: { provider: MapsProvider; now?: Date },
+  deps: { provider: MapsProvider; now?: Clock },
 ): Promise<"found" | "not-found"> {
   assertRole(actor, OWNER_ONLY);
-  const now = deps.now ?? new Date();
+  const startedAt = readClock(deps.now);
   const settings = await readRouteSettings(store);
   if (!settings.baseAddress) throw new DomainError(ROUTE_MESSAGES.noBaseAddress);
-  if (!(await reserveLookups(store, "GEOCODE", 1, settings.geocodeCapPerMonth, now))) {
+  if (!(await reserveLookups(store, "GEOCODE", 1, settings.geocodeCapPerMonth, startedAt))) {
     throw new MapsError("CAP", MAPS_MESSAGES.cap);
   }
   const position = await deps.provider.geocode(`${settings.baseAddress}, South Africa`);
@@ -142,7 +142,11 @@ export async function findBase(
   // Only if the address was not changed while the service was answering.
   const { count } = await store.routeSettings.updateMany({
     where: { id: ROUTE_SETTINGS_ID, baseAddress: settings.baseAddress },
-    data: { baseLatitude: position.lat, baseLongitude: position.lng, baseLocatedAt: now },
+    data: {
+      baseLatitude: position.lat,
+      baseLongitude: position.lng,
+      baseLocatedAt: readClock(deps.now),
+    },
   });
   if (count === 0) return "not-found";
   await logJobEvent(
@@ -161,7 +165,7 @@ export async function setBaseByHand(
   store: Pick<Db, "routeSettings" | "auditLog">,
   actor: Actor,
   text: string,
-  now: Date = new Date(),
+  now?: Clock,
 ): Promise<void> {
   assertRole(actor, OWNER_ONLY);
   const position = parseCoordinates(text);
@@ -170,7 +174,11 @@ export async function setBaseByHand(
   if (!settings.baseAddress) throw new DomainError(ROUTE_MESSAGES.noBaseAddress);
   await store.routeSettings.update({
     where: { id: ROUTE_SETTINGS_ID },
-    data: { baseLatitude: position.lat, baseLongitude: position.lng, baseLocatedAt: now },
+    data: {
+      baseLatitude: position.lat,
+      baseLongitude: position.lng,
+      baseLocatedAt: readClock(now),
+    },
     select: { id: true },
   });
   await logJobEvent(

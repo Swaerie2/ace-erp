@@ -7,7 +7,7 @@ import { parseCoordinates } from "./geo";
 import { describeRestrictions, type LocationStatusValue } from "./labels";
 import { MAPS_MESSAGES, type MapsProvider } from "./maps";
 import { readRouteSettings } from "./settings";
-import { reserveLookups } from "./usage";
+import { readClock, reserveLookups, type Clock } from "./usage";
 
 /** Properties that take part in routes: not archived, and the customer is neither archived nor anonymised. */
 export const ACTIVE_PLACE = {
@@ -118,6 +118,9 @@ export type FindLocationsResult = {
   capReached: boolean;
 };
 
+/** Two positions closer than this (in degrees) are the same position. */
+const SAME_POSITION_DEGREES = 1e-9;
+
 const LOOKUP_STATUSES: LocationStatusValue[] = ["NONE", "NOT_FOUND"];
 
 /**
@@ -132,17 +135,23 @@ const LOOKUP_STATUSES: LocationStatusValue[] = ["NONE", "NOT_FOUND"];
 export async function findLocations(
   store: Pick<Db, "property" | "routeSettings" | "auditLog" | "$queryRaw">,
   actor: Actor,
-  deps: { provider: MapsProvider; now?: Date },
+  deps: { provider: MapsProvider; now?: Clock },
   opts: { propertyId?: string; retryNotFound?: boolean; limit?: number } = {},
 ): Promise<FindLocationsResult> {
   assertRole(actor, MANAGEMENT);
-  const now = deps.now ?? new Date();
+  const startedAt = readClock(deps.now);
   const settings = await readRouteSettings(store);
   const limit = Math.min(
     Math.max(Math.trunc(opts.limit ?? LOCATIONS_PER_PRESS), 1),
     LOCATIONS_PER_PRESS,
   );
-  const select = { id: true, locationStatus: true, ...ADDRESS_SELECT } as const;
+  const select = {
+    id: true,
+    locationStatus: true,
+    latitude: true,
+    longitude: true,
+    ...ADDRESS_SELECT,
+  } as const;
 
   let batch;
   if (opts.propertyId) {
@@ -177,7 +186,7 @@ export async function findLocations(
   let capReached = false;
   let failure: unknown = null;
   for (const property of batch) {
-    if (!(await reserveLookups(store, "GEOCODE", 1, settings.geocodeCapPerMonth, now))) {
+    if (!(await reserveLookups(store, "GEOCODE", 1, settings.geocodeCapPerMonth, startedAt))) {
       capReached = true;
       break;
     }
@@ -198,20 +207,37 @@ export async function findLocations(
     };
     if (position) {
       // Only if the status is still what it was when the lookup began, so a pin placed by hand meanwhile stays.
+      // The position time is read now, at the write. It is left alone when the service gives back the position
+      // the property already has: a new time would make every saved travel time of this property stale, and
+      // paid for again, although nothing moved.
+      // The database hands a position back with about 15 significant digits, so "the same" allows for that
+      // rounding (1e-9 of a degree is about a tenth of a millimetre).
+      const samePlace =
+        property.latitude !== null &&
+        property.longitude !== null &&
+        Math.abs(property.latitude - position.lat) < SAME_POSITION_DEGREES &&
+        Math.abs(property.longitude - position.lng) < SAME_POSITION_DEGREES;
       const { count } = await store.property.updateMany({
         where: { ...unchanged, locationStatus: property.locationStatus },
-        data: {
-          latitude: position.lat,
-          longitude: position.lng,
-          locationStatus: "FOUND",
-          locatedAt: now,
-        },
+        data: samePlace
+          ? { locationStatus: "FOUND" }
+          : {
+              latitude: position.lat,
+              longitude: position.lng,
+              locationStatus: "FOUND",
+              locatedAt: readClock(deps.now),
+            },
       });
       found += count;
     } else if (LOOKUP_STATUSES.includes(property.locationStatus)) {
       const { count } = await store.property.updateMany({
         where: { ...unchanged, locationStatus: property.locationStatus },
-        data: { latitude: null, longitude: null, locationStatus: "NOT_FOUND", locatedAt: now },
+        data: {
+          latitude: null,
+          longitude: null,
+          locationStatus: "NOT_FOUND",
+          locatedAt: readClock(deps.now),
+        },
       });
       notFound += count;
     } else {
@@ -243,7 +269,7 @@ export async function setManualLocation(
   actor: Actor,
   propertyId: string,
   text: string,
-  now: Date = new Date(),
+  now?: Clock,
 ): Promise<void> {
   assertRole(actor, MANAGEMENT);
   const position = parseCoordinates(text);
@@ -254,7 +280,7 @@ export async function setManualLocation(
       latitude: position.lat,
       longitude: position.lng,
       locationStatus: "MANUAL",
-      locatedAt: now,
+      locatedAt: readClock(now),
     },
   });
   if (count === 0) throw new DomainError(JOB_MESSAGES.propertyNotFound);

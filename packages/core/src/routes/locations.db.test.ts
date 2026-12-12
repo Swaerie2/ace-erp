@@ -6,7 +6,7 @@ import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import { findLocations, listPlaces, setManualLocation } from "./locations";
 import { fakeMapsProvider, MAPS_MESSAGES, MapsError, type MapsProvider } from "./maps";
 import { saveRouteSettings } from "./settings";
-import { cleanRouteTables, isolateProperties, routeSettingsInput } from "./test-helpers";
+import { cleanRouteTables, isolateProperties, placeAt, routeSettingsInput } from "./test-helpers";
 
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 const NOT_FOUND_ADDRESS = "1 ZZ E2E Not Found Road";
@@ -301,6 +301,66 @@ describe.skipIf(!dbTestsEnabled)("places and finding locations", () => {
       await tx.property.update({ where: { id: id! }, data: { archivedAt: new Date() } });
       await expect(setManualLocation(tx, manager, id!, "-26.2, 28.0")).rejects.toBeInstanceOf(
         DomainError,
+      );
+    });
+  });
+
+  it("keeps the position time when Find again gives back the same position, and sets it when the position moved", async () => {
+    await withRollback(async (tx) => {
+      const [id] = await many(tx, 1);
+      const T1 = new Date("2099-06-01T08:00:00Z");
+      const T2 = new Date("2099-06-01T09:00:00Z");
+      const T3 = new Date("2099-06-01T10:00:00Z");
+      await findLocations(tx, manager, { provider: fakeMapsProvider(), now: T1 });
+      const first = await tx.property.findUniqueOrThrow({ where: { id: id! } });
+      expect(first.locatedAt).toEqual(T1);
+      // Same address, same answer: nothing moved, so nothing downstream goes stale.
+      const again = await findLocations(
+        tx,
+        manager,
+        { provider: fakeMapsProvider(), now: T2 },
+        { propertyId: id },
+      );
+      expect(again.found).toBe(1);
+      const second = await tx.property.findUniqueOrThrow({ where: { id: id! } });
+      expect(second).toMatchObject({
+        locationStatus: "FOUND",
+        latitude: first.latitude,
+        longitude: first.longitude,
+      });
+      expect(second.locatedAt).toEqual(T1);
+      // The stored position is somewhere else: Find again moves it and stamps the time.
+      await placeAt(tx, id!, -26.0, 28.0, T1);
+      await findLocations(
+        tx,
+        manager,
+        { provider: fakeMapsProvider(), now: T3 },
+        { propertyId: id },
+      );
+      const third = await tx.property.findUniqueOrThrow({ where: { id: id! } });
+      expect(third.latitude).toBe(first.latitude);
+      expect(third.locatedAt).toEqual(T3);
+    });
+  });
+
+  it("stamps the position time when it is written, not when the press began", async () => {
+    await withRollback(async (tx) => {
+      const [id] = await many(tx, 1);
+      const reads = [
+        new Date("2099-06-01T08:00:00Z"),
+        new Date("2099-06-01T08:00:30Z"),
+        new Date("2099-06-01T08:01:00Z"),
+      ];
+      let next = 0;
+      const clock = () => reads[Math.min(next++, reads.length - 1)]!;
+      await findLocations(tx, manager, { provider: fakeMapsProvider(), now: clock });
+      const row = await tx.property.findUniqueOrThrow({ where: { id: id! } });
+      // The first read is the start of the press (the month for the count); the position time is a later read.
+      expect(row.locatedAt!.getTime()).toBeGreaterThan(reads[0]!.getTime());
+      const byHand = new Date("2099-06-01T11:00:00Z");
+      await setManualLocation(tx, manager, id!, "-26.2, 28.0", () => byHand);
+      expect((await tx.property.findUniqueOrThrow({ where: { id: id! } })).locatedAt).toEqual(
+        byHand,
       );
     });
   });

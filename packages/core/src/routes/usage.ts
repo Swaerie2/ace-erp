@@ -6,6 +6,15 @@ import { todaySA } from "../quotes/reference";
 export type UsageKind = "GEOCODE" | "ROUTE_PAIRS";
 
 /** The South African calendar month, like "2099-06". */
+/**
+ * "Now" for a press: a fixed time (tests) or a clock that is read each time it is needed. Position times are
+ * read at the moment of writing, so a press that began earlier can never stamp a position with a time before
+ * a fetch that did not read it.
+ */
+export type Clock = Date | (() => Date);
+export const readClock = (clock?: Clock): Date =>
+  typeof clock === "function" ? clock() : (clock ?? new Date());
+
 export const monthKey = (now: Date): string => todaySA(now).slice(0, 7);
 
 /**
