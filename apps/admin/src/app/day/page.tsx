@@ -18,6 +18,7 @@ import { first } from "@/lib/search-params";
 import { formatFullDay } from "../(staff)/jobs/ui";
 import { NextStopCard } from "./_lib/next-stop";
 import { dayButtonClass, dayLinkClass, HandoverEnded, sectionClass, WhoBar } from "./_lib/ui";
+import { dayNotice } from "./notices";
 
 /** Opening a day may first bring its visits up to date, which can take a while after a quiet spell. */
 export const maxDuration = 150;
@@ -25,11 +26,6 @@ export const maxDuration = 150;
 type Param = string | string[] | undefined;
 
 const NO_TEAM_TODAY = "You are not on a team for today. Ask a manager to add you to a team.";
-
-const NOTICES: Record<string, string> = {
-  completed: "Job completed.",
-  "not-done": "Recorded as Not done.",
-};
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -105,7 +101,7 @@ export default async function DayPage({
 
   const askedTeam = first(sp.team);
   const askedDate = first(sp.date);
-  const notice = NOTICES[first(sp.notice) ?? ""] ?? null;
+  const notice = dayNotice(first(sp.notice));
   const teams = management && who.kind === "staff" ? await listTeams(getDb(), who.actor) : [];
   const date = management && askedDate && isValidDateString(askedDate) ? askedDate : today;
   const teamId = management ? teams.find((t) => t.id === askedTeam)?.id : askedTeam;

@@ -249,6 +249,9 @@ export default async function JobsPage({
           <Link href="/jobs/routes" className={secondaryButtonClass}>
             Routes
           </Link>
+          <Link href="/jobs/routes/day" className={secondaryButtonClass}>
+            Plan a day
+          </Link>
         </div>
       </div>
       <Notice notice={jobNotice(first(sp.notice), DONE)} />

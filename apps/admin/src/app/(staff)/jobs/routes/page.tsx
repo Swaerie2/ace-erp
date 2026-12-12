@@ -129,9 +129,14 @@ export default async function RoutesPage({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-forest">Routes</h1>
-        <Link href="/jobs" className={backLinkClass}>
-          Back to jobs
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link href="/jobs/routes/day" className={secondaryButtonClass}>
+            Plan a day
+          </Link>
+          <Link href="/jobs" className={backLinkClass}>
+            Back to jobs
+          </Link>
+        </div>
       </div>
       <p className="text-sm text-charcoal/70">
         This is the groundwork for planning the day: where each property is, how long it takes to
