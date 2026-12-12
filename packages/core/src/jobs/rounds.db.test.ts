@@ -422,6 +422,43 @@ describe.skipIf(!dbTestsEnabled)("rounds", () => {
     });
   });
 
+  it("save the two ticks, and leave the visits alone when only the ticks change", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      const data = input(s.teamId, { allTeams: true, bakkieStays: false });
+      const { id } = await create(tx, s.propertyId, data);
+      const created = await roundRow(tx, id);
+      expect(created.allTeams).toBe(true);
+      expect(created.bakkieStays).toBe(false);
+      const [listed] = await listRounds(tx, manager, { propertyId: s.propertyId });
+      expect(listed).toMatchObject({ id, allTeams: true, bakkieStays: false });
+
+      const before = await visitsOf(tx, s.propertyId);
+      expect(before.length).toBeGreaterThan(0);
+
+      await update(tx, id, { ...data, bakkieStays: true });
+      const edited = await roundRow(tx, id);
+      expect(edited.allTeams).toBe(true);
+      expect(edited.bakkieStays).toBe(true);
+      expect(await visitsOf(tx, s.propertyId)).toEqual(before);
+
+      // A caller that leaves the ticks out keeps what the round has, and changes nothing else.
+      const withoutTicks: RoundInput = { ...data };
+      delete withoutTicks.allTeams;
+      delete withoutTicks.bakkieStays;
+      await update(tx, id, withoutTicks);
+      const kept = await roundRow(tx, id);
+      expect(kept.allTeams).toBe(true);
+      expect(kept.bakkieStays).toBe(true);
+
+      await update(tx, id, { ...data, allTeams: false, bakkieStays: false });
+      const off = await roundRow(tx, id);
+      expect(off.allTeams).toBe(false);
+      expect(off.bakkieStays).toBe(false);
+      expect(await visitsOf(tx, s.propertyId)).toEqual(before);
+    });
+  });
+
   it("keep a start date older than two years when edited, but refuse a new old one", async () => {
     await withRollback(async (tx) => {
       const s = await setUp(tx);

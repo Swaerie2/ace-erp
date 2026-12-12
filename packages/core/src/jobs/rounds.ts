@@ -146,6 +146,8 @@ export type RoundListItem = {
   /** "YYYY-MM-DD". */
   startDate: string;
   dayPosition: number;
+  allTeams: boolean;
+  bakkieStays: boolean;
   items: string[];
   endedAt: Date | null;
   /** RUNNING makes visits, DORMANT is paused by its customer, property or agreement, ENDED is finished. */
@@ -178,6 +180,8 @@ export async function listRounds(
       frequency: true,
       startDate: true,
       dayPosition: true,
+      allTeams: true,
+      bakkieStays: true,
       endedAt: true,
       items: { orderBy: { sortOrder: "asc" }, select: { description: true } },
       team: { select: { name: true } },
@@ -210,6 +214,8 @@ export async function listRounds(
       frequency: round.frequency,
       startDate: toDateString(round.startDate),
       dayPosition: round.dayPosition,
+      allTeams: round.allTeams,
+      bakkieStays: round.bakkieStays,
       items: round.items.map((item) => item.description),
       endedAt: round.endedAt,
       state: round.endedAt ? "ENDED" : reason ? "DORMANT" : "RUNNING",
@@ -293,6 +299,8 @@ async function findRound(store: Pick<JobStore, "round">, id: string) {
       frequency: true,
       startDate: true,
       dayPosition: true,
+      allTeams: true,
+      bakkieStays: true,
       endedAt: true,
       items: { orderBy: { sortOrder: "asc" }, select: { description: true } },
       property: { select: ROUND_PROPERTY_SELECT },
@@ -356,9 +364,12 @@ function checkedEdit(input: RoundInput, today: string, storedStart: string): Rou
   return { ...checked(roundSchema(today), { ...input, startDate: today }), startDate: storedStart };
 }
 
+/** Changing only these leaves a round's visits as they are. */
+const TICKS_ONLY = new Set(["name", "allTeams", "bakkieStays"]);
+
 /**
  * Changes a round that has not ended (also while it is dormant). A save that changes nothing writes nothing,
- * and a change of name alone leaves the visits as they are. Otherwise its unstarted visits from today on
+ * and a change of name or of the two ticks alone leaves the visits as they are. Otherwise its unstarted visits from today on
  * are rebuilt, except ones moved or skipped by hand, which stay (their work is replaced if it changed), and
  * the property's visits are refreshed.
  *
@@ -381,6 +392,12 @@ export async function updateRound(
     // The start date it has is read here, so the check made under the locks uses the locked value.
     const data = checkedEdit(input, today, toDateString(round.startDate));
     await findOpenTeam(store, data.teamId);
+    // A form always sends both ticks; a caller that leaves them out keeps what the round has.
+    const wanted = {
+      ...data,
+      allTeams: data.allTeams ?? round.allTeams,
+      bakkieStays: data.bakkieStays ?? round.bakkieStays,
+    };
     const changed = changedFields(
       {
         name: round.name,
@@ -388,11 +405,13 @@ export async function updateRound(
         frequency: round.frequency,
         startDate: toDateString(round.startDate),
         dayPosition: round.dayPosition,
+        allTeams: round.allTeams,
+        bakkieStays: round.bakkieStays,
         items: round.items.map((item) => item.description).join("\n"),
       },
-      { ...data, items: data.items.join("\n") },
+      { ...wanted, items: wanted.items.join("\n") },
     );
-    return { round, changed, data };
+    return { round, changed, data: wanted };
   };
   const first = await check();
   if (first.changed.length === 0) return { id: first.round.id };
@@ -416,7 +435,7 @@ export async function updateRound(
       })),
     });
   }
-  if (changed.some((field) => field !== "name")) {
+  if (changed.some((field) => !TICKS_ONLY.has(field))) {
     await rebuildVisits(store, round, items, changed.includes("items"), today);
   }
   await logJobEvent(store, actor, "round.updated", "round", round.id, {

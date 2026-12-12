@@ -89,6 +89,20 @@ function RoundCard({
         {round.teamName} · {ROUND_FREQUENCY_LABELS[round.frequency]} · from{" "}
         {formatFullDay(round.startDate)} · position {round.dayPosition} in the day
       </p>
+      {round.allTeams || round.bakkieStays ? (
+        <p className="flex flex-wrap gap-2">
+          {round.allTeams ? (
+            <span className="rounded-full bg-forest/10 px-2.5 py-1 text-xs font-semibold text-forest">
+              All teams
+            </span>
+          ) : null}
+          {round.bakkieStays ? (
+            <span className="rounded-full bg-forest/10 px-2.5 py-1 text-xs font-semibold text-forest">
+              Bakkie stays
+            </span>
+          ) : null}
+        </p>
+      ) : null}
       <ul className="list-disc pl-5 text-sm text-charcoal">
         {round.items.map((item, index) => (
           <li key={index} className="break-words">
@@ -198,6 +212,8 @@ export default async function PropertyJobsPage({
           // The stored date, sent back unchanged unless someone changes it.
           startDate: editing.startDate,
           dayPosition: String(editing.dayPosition),
+          allTeams: editing.allTeams ? "on" : "",
+          bakkieStays: editing.bakkieStays ? "on" : "",
           freeItems: work.free,
         }}
       />
@@ -216,6 +232,8 @@ export default async function PropertyJobsPage({
           frequency: options.suggestedFrequency ?? "",
           startDate: options.suggestedStartDate ?? "",
           dayPosition: "1",
+          allTeams: "",
+          bakkieStays: "",
           freeItems: "",
         }}
       />
