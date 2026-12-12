@@ -36,3 +36,14 @@ export {
   type RouteSettingsValues,
 } from "./settings";
 export { monthKey, type UsageKind } from "./usage";
+export {
+  addressForLookup,
+  displayAddress,
+  findLocations,
+  listPlaces,
+  LOCATIONS_PER_PRESS,
+  setManualLocation,
+  type FindLocationsResult,
+  type PlaceRow,
+  type PlacesOverview,
+} from "./locations";

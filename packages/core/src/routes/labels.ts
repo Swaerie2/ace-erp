@@ -54,3 +54,10 @@ export function describeRestrictions(
   }
   return parts.length === 0 ? null : parts.join(", ");
 }
+
+/** Sentences the app compares against (to choose a fixed notice) as well as shows. */
+export const ROUTE_MESSAGES = {
+  noBaseAddress: "Enter the base address first.",
+  noBase: "Find the base address on the map first, in Route settings.",
+  samePlace: "Choose two different properties.",
+} as const;

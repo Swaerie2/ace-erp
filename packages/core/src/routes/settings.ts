@@ -5,7 +5,7 @@ import { assertRole, DomainError, MANAGEMENT, OWNER_ONLY, type Actor } from "../
 import type { Db } from "../db";
 import { checked, logJobEvent } from "../jobs/store";
 import { parseCoordinates } from "./geo";
-import { ROUTE_DEFAULTS } from "./labels";
+import { ROUTE_DEFAULTS, ROUTE_MESSAGES } from "./labels";
 import { MAPS_MESSAGES, MapsError, type MapsProvider } from "./maps";
 import { routeSettingsInputSchema, type RouteSettingsInput } from "./schemas";
 import { reserveLookups } from "./usage";
@@ -114,7 +114,7 @@ export async function findBase(
   assertRole(actor, OWNER_ONLY);
   const now = deps.now ?? new Date();
   const settings = await readRouteSettings(store);
-  if (!settings.baseAddress) throw new DomainError("Enter the base address first.");
+  if (!settings.baseAddress) throw new DomainError(ROUTE_MESSAGES.noBaseAddress);
   if (!(await reserveLookups(store, "GEOCODE", 1, settings.geocodeCapPerMonth, now))) {
     throw new MapsError("CAP", MAPS_MESSAGES.cap);
   }
@@ -148,7 +148,7 @@ export async function setBaseByHand(
   const position = parseCoordinates(text);
   if (!position) throw new DomainError(MAPS_MESSAGES.coordinates);
   const settings = await readRouteSettings(store);
-  if (!settings.baseAddress) throw new DomainError("Enter the base address first.");
+  if (!settings.baseAddress) throw new DomainError(ROUTE_MESSAGES.noBaseAddress);
   await store.routeSettings.update({
     where: { id: ROUTE_SETTINGS_ID },
     data: { baseLatitude: position.lat, baseLongitude: position.lng, baseLocatedAt: now },
