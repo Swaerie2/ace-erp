@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { BASE_NODE, minutesToTime, ROUTE_DEFAULTS, timeToMinutes } from "./labels";
+import {
+  BASE_NODE,
+  describeRestrictions,
+  minutesToTime,
+  ROUTE_DEFAULTS,
+  timeToMinutes,
+} from "./labels";
 
 describe("route labels", () => {
   it("turns minutes after midnight into HH:MM and back", () => {
@@ -30,5 +36,19 @@ describe("route labels", () => {
       pairCapPerMonth: 20000,
     });
     expect(BASE_NODE).toBe("base");
+  });
+});
+
+describe("describeRestrictions", () => {
+  it("says nothing when there are no restrictions", () => {
+    expect(describeRestrictions([], null, null)).toBeNull();
+  });
+
+  it("lists the days in week order and the window", () => {
+    expect(describeRestrictions(["Thursday", "Tuesday"], 840, 1020)).toBe(
+      "Tuesday, Thursday, 14:00 to 17:00",
+    );
+    expect(describeRestrictions(["Friday"], null, null)).toBe("Friday");
+    expect(describeRestrictions([], 480, 660)).toBe("08:00 to 11:00");
   });
 });

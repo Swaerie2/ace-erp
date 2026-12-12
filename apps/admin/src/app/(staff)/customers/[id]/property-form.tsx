@@ -24,6 +24,11 @@ export type PropertyRow = {
   terrainNotes: string | null;
   frequency: string | null;
   preferredDay: string | null;
+  /** Days of the week the client can have a visit; empty means any day. */
+  allowedWeekdays: string[];
+  /** "HH:MM", or "" for no time window. */
+  windowStart: string;
+  windowEnd: string;
 };
 
 function toValues(p?: PropertyRow): Record<string, string> {
@@ -45,6 +50,9 @@ function toValues(p?: PropertyRow): Record<string, string> {
   for (const [key, value] of Object.entries(optional))
     if (value !== null && value !== "") v[key] = String(value);
   if (p.hasIrrigation) v.hasIrrigation = "on";
+  for (const day of p.allowedWeekdays) v[`allowDay${day}`] = "on";
+  if (p.windowStart) v.windowStart = p.windowStart;
+  if (p.windowEnd) v.windowEnd = p.windowEnd;
   return v;
 }
 

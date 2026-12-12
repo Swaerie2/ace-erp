@@ -1,3 +1,4 @@
+import { describeRestrictions, minutesToTime } from "@ace/core";
 import type { getCustomer, getPropertyAgreement } from "@ace/core";
 import Link from "next/link";
 import { secondaryButtonClass } from "@/components/form";
@@ -25,6 +26,9 @@ function toRow(p: Customer["properties"][number]): PropertyRow {
     terrainNotes: p.terrainNotes,
     frequency: p.frequency,
     preferredDay: p.preferredDay,
+    allowedWeekdays: p.allowedWeekdays,
+    windowStart: minutesToTime(p.windowStartMinute),
+    windowEnd: minutesToTime(p.windowEndMinute),
   };
 }
 
@@ -51,93 +55,106 @@ export function PropertiesTab({
         <p className="text-charcoal/60">No properties yet.</p>
       ) : null}
       <ul className="space-y-4">
-        {customer.properties.map((p) => (
-          <li key={p.id} className="rounded-2xl bg-white/70 p-5 ring-1 ring-charcoal/10">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 break-words">
-                <p className="font-semibold text-forest">{p.label}</p>
-                <p className="text-sm text-charcoal">
-                  {[p.addressLine1, p.addressLine2, p.suburb, p.city, p.postalCode]
-                    .filter(Boolean)
-                    .join(", ")}
-                </p>
-                {p.mapUrl ? (
-                  <a
-                    href={p.mapUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-sm text-forest underline"
-                  >
-                    Open map<span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                ) : null}
-              </div>
-              {locked ? null : (
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    href={`/jobs/properties/${p.id}`}
-                    className={secondaryButtonClass}
-                    aria-label={`Rounds and units of ${p.label}`}
-                  >
-                    Rounds and units
-                  </Link>
-                  <Link
-                    href={`/customers/${customer.id}?tab=properties&edit=${p.id}`}
-                    className={secondaryButtonClass}
-                    aria-label={`Edit ${p.label}`}
-                  >
-                    Edit
-                  </Link>
-                  <form action={archivePropertyAction}>
-                    <input type="hidden" name="customerId" value={customer.id} />
-                    <input type="hidden" name="propertyId" value={p.id} />
-                    <button
-                      type="submit"
-                      className={secondaryButtonClass}
-                      aria-label={`Archive ${p.label}`}
+        {customer.properties.map((p) => {
+          const restrictions = describeRestrictions(
+            p.allowedWeekdays,
+            p.windowStartMinute,
+            p.windowEndMinute,
+          );
+          return (
+            <li key={p.id} className="rounded-2xl bg-white/70 p-5 ring-1 ring-charcoal/10">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 break-words">
+                  <p className="font-semibold text-forest">{p.label}</p>
+                  <p className="text-sm text-charcoal">
+                    {[p.addressLine1, p.addressLine2, p.suburb, p.city, p.postalCode]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </p>
+                  {p.mapUrl ? (
+                    <a
+                      href={p.mapUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sm text-forest underline"
                     >
-                      Archive
-                    </button>
-                  </form>
+                      Open map<span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  ) : null}
                 </div>
-              )}
-            </div>
-            <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="inline text-charcoal/60">Service: </dt>
-                <dd className="inline">
-                  {p.frequency ? p.frequency.toLowerCase().replace("_", "-") : "not set"}
-                  {p.preferredDay ? `, ${p.preferredDay}` : ""}
-                </dd>
+                {locked ? null : (
+                  <div className="flex flex-wrap gap-2">
+                    <Link
+                      href={`/jobs/properties/${p.id}`}
+                      className={secondaryButtonClass}
+                      aria-label={`Rounds and units of ${p.label}`}
+                    >
+                      Rounds and units
+                    </Link>
+                    <Link
+                      href={`/customers/${customer.id}?tab=properties&edit=${p.id}`}
+                      className={secondaryButtonClass}
+                      aria-label={`Edit ${p.label}`}
+                    >
+                      Edit
+                    </Link>
+                    <form action={archivePropertyAction}>
+                      <input type="hidden" name="customerId" value={customer.id} />
+                      <input type="hidden" name="propertyId" value={p.id} />
+                      <button
+                        type="submit"
+                        className={secondaryButtonClass}
+                        aria-label={`Archive ${p.label}`}
+                      >
+                        Archive
+                      </button>
+                    </form>
+                  </div>
+                )}
               </div>
-              <div>
-                <dt className="inline text-charcoal/60">Lawn: </dt>
-                <dd className="inline">
-                  {[
-                    p.lawnSizeSqm ? `${p.lawnSizeSqm} m²` : null,
-                    p.grassType,
-                    p.hasIrrigation ? "irrigation" : null,
-                  ]
-                    .filter(Boolean)
-                    .join(", ") || "—"}
-                </dd>
-              </div>
-              {p.accessNotes ? (
-                <div className="sm:col-span-2">
-                  <dt className="inline text-charcoal/60">Access: </dt>
-                  <dd className="inline">{p.accessNotes}</dd>
+              <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="inline text-charcoal/60">Service: </dt>
+                  <dd className="inline">
+                    {p.frequency ? p.frequency.toLowerCase().replace("_", "-") : "not set"}
+                    {p.preferredDay ? `, ${p.preferredDay}` : ""}
+                  </dd>
                 </div>
-              ) : null}
-              {p.terrainNotes ? (
-                <div className="sm:col-span-2">
-                  <dt className="inline text-charcoal/60">Terrain: </dt>
-                  <dd className="inline">{p.terrainNotes}</dd>
+                {restrictions ? (
+                  <div>
+                    <dt className="inline text-charcoal/60">Days and times: </dt>
+                    <dd className="inline">{restrictions}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt className="inline text-charcoal/60">Lawn: </dt>
+                  <dd className="inline">
+                    {[
+                      p.lawnSizeSqm ? `${p.lawnSizeSqm} m²` : null,
+                      p.grassType,
+                      p.hasIrrigation ? "irrigation" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || "—"}
+                  </dd>
                 </div>
-              ) : null}
-            </dl>
-            <AgreementPanel agreement={agreements[p.id] ?? { current: null, onceOff: [] }} />
-          </li>
-        ))}
+                {p.accessNotes ? (
+                  <div className="sm:col-span-2">
+                    <dt className="inline text-charcoal/60">Access: </dt>
+                    <dd className="inline">{p.accessNotes}</dd>
+                  </div>
+                ) : null}
+                {p.terrainNotes ? (
+                  <div className="sm:col-span-2">
+                    <dt className="inline text-charcoal/60">Terrain: </dt>
+                    <dd className="inline">{p.terrainNotes}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              <AgreementPanel agreement={agreements[p.id] ?? { current: null, onceOff: [] }} />
+            </li>
+          );
+        })}
       </ul>
       {locked ? null : (
         <Link

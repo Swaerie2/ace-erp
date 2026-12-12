@@ -39,3 +39,18 @@ export function timeToMinutes(text: string): number | null {
   if (!match) return null;
   return Number(match[1]) * 60 + Number(match[2]);
 }
+
+const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** "Tuesday, Thursday, 14:00 to 17:00" for a property's restrictions, or null when it has none. */
+export function describeRestrictions(
+  allowedWeekdays: readonly string[],
+  windowStartMinute: number | null,
+  windowEndMinute: number | null,
+): string | null {
+  const parts: string[] = WEEK.filter((day) => allowedWeekdays.includes(day));
+  if (windowStartMinute !== null && windowEndMinute !== null) {
+    parts.push(`${minutesToTime(windowStartMinute)} to ${minutesToTime(windowEndMinute)}`);
+  }
+  return parts.length === 0 ? null : parts.join(", ");
+}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { timeToMinutes } from "../routes/labels";
 import { normalisePhone } from "./phone";
 
 export const CUSTOMER_SOURCES = ["REFERRAL", "GOOGLE", "FACEBOOK", "DIRECTORY", "OTHER"] as const;
@@ -132,20 +133,53 @@ export const contactSchema = z
   });
 export type ContactInput = z.output<typeof contactSchema>;
 
-export const propertySchema = z.object({
-  label: requiredText("a label, e.g. Main house", 80),
-  addressLine1: requiredText("a street address", 150),
-  addressLine2: text(150),
-  suburb: text(80),
-  city: text(80),
-  postalCode: text(10),
-  mapUrl: webLink,
-  accessNotes: text(1000),
-  lawnSizeSqm: wholeNumber(1_000_000),
-  grassType: text(60),
-  hasIrrigation: checkbox,
-  terrainNotes: text(1000),
-  frequency: optionalEnum(SERVICE_FREQUENCIES),
-  preferredDay: optionalEnum(WEEKDAYS),
-});
+/** "14:00" -> minutes after midnight. Blank means not given. */
+const timeOfDay = z
+  .string()
+  .trim()
+  .transform((v, ctx) => {
+    if (v === "") return undefined;
+    const minutes = timeToMinutes(v);
+    if (minutes === null) {
+      ctx.addIssue({ code: "custom", message: "Enter a time like 14:00." });
+      return z.NEVER;
+    }
+    return minutes;
+  })
+  .optional();
+
+export const propertySchema = z
+  .object({
+    label: requiredText("a label, e.g. Main house", 80),
+    addressLine1: requiredText("a street address", 150),
+    addressLine2: text(150),
+    suburb: text(80),
+    city: text(80),
+    postalCode: text(10),
+    mapUrl: webLink,
+    accessNotes: text(1000),
+    lawnSizeSqm: wholeNumber(1_000_000),
+    grassType: text(60),
+    hasIrrigation: checkbox,
+    terrainNotes: text(1000),
+    frequency: optionalEnum(SERVICE_FREQUENCIES),
+    preferredDay: optionalEnum(WEEKDAYS),
+    allowDayMonday: checkbox,
+    allowDayTuesday: checkbox,
+    allowDayWednesday: checkbox,
+    allowDayThursday: checkbox,
+    allowDayFriday: checkbox,
+    allowDaySaturday: checkbox,
+    allowDaySunday: checkbox,
+    windowStart: timeOfDay,
+    windowEnd: timeOfDay,
+  })
+  .refine((p) => (p.windowStart === undefined) === (p.windowEnd === undefined), {
+    message: "Give both times, or leave both empty.",
+    path: ["windowEnd"],
+  })
+  .refine(
+    (p) => p.windowStart === undefined || p.windowEnd === undefined || p.windowStart < p.windowEnd,
+    { message: "The finish time must be after the start time.", path: ["windowEnd"] },
+  );
 export type PropertyInput = z.output<typeof propertySchema>;
