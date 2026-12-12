@@ -1,0 +1,38 @@
+// Functions without an access check that touch data are deliberately NOT exported here: core code imports
+// them directly (readRouteSettings, reserveLookups, getUsage).
+export * from "./labels";
+export {
+  haversineMeters,
+  isWalkable,
+  needsWalkLookup,
+  parseCoordinates,
+  walkSecondsEstimate,
+  WALK_PREFILTER_FACTOR,
+  type Coord,
+} from "./geo";
+export {
+  fakeMapsProvider,
+  getMapsProvider,
+  googleMapsProvider,
+  MAPS_MESSAGES,
+  MapsError,
+  MAX_MATRIX_SIDE,
+  type MapsErrorCode,
+  type MapsMode,
+  type MapsProvider,
+  type MatrixCell,
+} from "./maps";
+export {
+  parseRouteSettingsForm,
+  routeSettingsInputSchema,
+  type RouteSettingsInput,
+} from "./schemas";
+export {
+  findBase,
+  getRouteSettings,
+  ROUTE_SETTINGS_ID,
+  saveRouteSettings,
+  setBaseByHand,
+  type RouteSettingsValues,
+} from "./settings";
+export { monthKey, type UsageKind } from "./usage";

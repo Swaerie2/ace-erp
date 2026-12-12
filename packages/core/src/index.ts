@@ -35,7 +35,7 @@ export {
   type PortalInvite,
   type TxRunner,
 } from "./portal/access";
-export * from "./routes/labels";
+export * from "./routes";
 export { recordAudit } from "./audit";
 export type { AuditEntry } from "./audit";
 export { computeTotals, formatZAR, randToCents, sumCents } from "./money";
