@@ -1,0 +1,41 @@
+// Constants and labels for route planning. Pure: no Node modules and no database code.
+
+export const LOCATION_STATUSES = ["NONE", "FOUND", "NOT_FOUND", "MANUAL"] as const;
+export type LocationStatusValue = (typeof LOCATION_STATUSES)[number];
+
+export const LOCATION_STATUS_LABELS: Record<LocationStatusValue, string> = {
+  NONE: "Not looked up yet",
+  FOUND: "Found",
+  NOT_FOUND: "Not found",
+  MANUAL: "Placed by hand",
+};
+
+/** What the settings are before the owner changes anything. */
+export const ROUTE_DEFAULTS = {
+  /** 07:30, as minutes after midnight. */
+  dayStartMinute: 450,
+  dayLengthMinutes: 480,
+  defaultOnSiteMinutes: 60,
+  walkLimitMeters: 1000,
+  maxMoveSuggestions: 10,
+  geocodeCapPerMonth: 500,
+  pairCapPerMonth: 20000,
+} as const;
+
+/** The name the base has in the travel time table (a property is its id). */
+export const BASE_NODE = "base";
+
+/** 450 -> "07:30". Nothing -> "". */
+export function minutesToTime(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return "";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/** "07:30" or "7:30" -> 450. Anything that is not a time of day -> null. */
+export function timeToMinutes(text: string): number | null {
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(text.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
