@@ -16,6 +16,7 @@ import Link from "next/link";
 import { getJobActor } from "@/lib/job-actor";
 import { first } from "@/lib/search-params";
 import { formatFullDay } from "../(staff)/jobs/ui";
+import { NextStopCard } from "./_lib/next-stop";
 import { dayButtonClass, dayLinkClass, HandoverEnded, sectionClass, WhoBar } from "./_lib/ui";
 
 /** Opening a day may first bring its visits up to date, which can take a while after a quiet spell. */
@@ -24,6 +25,11 @@ export const maxDuration = 150;
 type Param = string | string[] | undefined;
 
 const NO_TEAM_TODAY = "You are not on a team for today. Ask a manager to add you to a team.";
+
+const NOTICES: Record<string, string> = {
+  completed: "Job completed.",
+  "not-done": "Recorded as Not done.",
+};
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -37,22 +43,40 @@ function VisitList({ list }: { list: DayList }) {
         <li key={visit.id} className={sectionClass}>
           <p className="text-xs font-semibold text-charcoal/60">
             Job {index + 1} · {VISIT_STATUS_LABELS[visit.status]}
+            {visit.joint === "LEAD" ? " · All teams" : null}
           </p>
-          <Link
-            href={`/day/${visit.id}`}
-            className="mt-1 flex min-h-11 items-center break-words font-display text-lg font-semibold text-forest hover:underline"
-          >
-            {visit.propertyLabel}
-          </Link>
+          {visit.joint === "OTHER" ? (
+            // Another team's joint stop: this phone never opens it.
+            <p className="mt-1 flex min-h-11 items-center break-words font-display text-lg font-semibold text-forest">
+              {visit.propertyLabel}
+            </p>
+          ) : (
+            <Link
+              href={`/day/${visit.id}`}
+              className="mt-1 flex min-h-11 items-center break-words font-display text-lg font-semibold text-forest hover:underline"
+            >
+              {visit.propertyLabel}
+            </Link>
+          )}
           <p className="break-words text-sm text-charcoal">{visit.customerName}</p>
           <p className="break-words text-sm text-charcoal/80">
             {[visit.address, visit.suburb].filter(Boolean).join(", ")}
           </p>
+          {visit.windowText ? <p className="text-sm text-charcoal/80">{visit.windowText}</p> : null}
           <p className="mt-1 text-xs text-charcoal/60">{plural(visit.itemCount, "line")} of work</p>
+          {visit.joint === "OTHER" ? (
+            <p className="mt-2 text-sm text-charcoal">
+              Joint stop. {visit.leadTeamName}&apos;s phone records it.
+            </p>
+          ) : visit.locked ? (
+            <p className="mt-2 text-sm text-charcoal">Finish the job before this one.</p>
+          ) : null}
           <div className="mt-2 flex flex-wrap gap-2">
-            <Link href={`/day/${visit.id}`} className={dayButtonClass}>
-              Open<span className="sr-only">: {visit.propertyLabel}</span>
-            </Link>
+            {visit.joint !== "OTHER" && !visit.locked ? (
+              <Link href={`/day/${visit.id}`} className={dayButtonClass}>
+                Open<span className="sr-only">: {visit.propertyLabel}</span>
+              </Link>
+            ) : null}
             <a
               href={visit.mapUrl}
               target="_blank"
@@ -71,7 +95,7 @@ function VisitList({ list }: { list: DayList }) {
 export default async function DayPage({
   searchParams,
 }: {
-  searchParams: Promise<{ team?: Param; date?: Param }>;
+  searchParams: Promise<{ team?: Param; date?: Param; notice?: Param }>;
 }) {
   const who = await getJobActor(); // every day page starts with this
   if (!who) return <HandoverEnded />;
@@ -81,6 +105,7 @@ export default async function DayPage({
 
   const askedTeam = first(sp.team);
   const askedDate = first(sp.date);
+  const notice = NOTICES[first(sp.notice) ?? ""] ?? null;
   const teams = management && who.kind === "staff" ? await listTeams(getDb(), who.actor) : [];
   const date = management && askedDate && isValidDateString(askedDate) ? askedDate : today;
   const teamId = management ? teams.find((t) => t.id === askedTeam)?.id : askedTeam;
@@ -153,6 +178,14 @@ export default async function DayPage({
         </form>
       ) : null}
 
+      {notice ? (
+        <p
+          role="status"
+          className="rounded-lg bg-forest/10 px-3 py-2 text-sm text-forest ring-1 ring-forest/25"
+        >
+          {notice}
+        </p>
+      ) : null}
       {problem ? (
         <p
           role="alert"
@@ -166,6 +199,7 @@ export default async function DayPage({
           There are no teams yet. Add one under Jobs, Teams.
         </p>
       ) : null}
+      {list?.next ? <NextStopCard next={list.next} /> : null}
       {list ? <VisitList list={list} /> : null}
     </main>
   );

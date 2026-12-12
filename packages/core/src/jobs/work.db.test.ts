@@ -4,6 +4,7 @@ import { DomainError, ForbiddenError, type Actor } from "../customers/access";
 import type { Prisma } from "../generated/prisma/client";
 import { auditFor } from "../invoices/test-helpers";
 import { fromDateString } from "../quotes/reference";
+import { makePlanDay, PLAN_DATE, PLAN_NOW } from "../routes/test-helpers";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import type { JobActor } from "./access";
 import { endFieldSession, resolveFieldSession, startFieldSession } from "./field-sessions";
@@ -1036,6 +1037,84 @@ describe.skipIf(!dbTestsEnabled)("the order of the day", () => {
       // The office sees the same day with nothing locked.
       const office = await getDayList(tx, managerJob, { teamId }, NOW);
       expect(office.visits.map((v) => v.locked)).toEqual([false, false]);
+    });
+  });
+
+  it("names the next stop once the one before is finished, and not while a job is in progress", async () => {
+    await withRollback(async (tx) => {
+      const { crewActor, teamId, propertyA, propertyB } = await crewDay(tx);
+      const first = await stop(tx, propertyA, teamId, 1);
+      const second = await stop(tx, propertyB, teamId, 2);
+      expect((await getDayList(tx, crewActor, {}, NOW)).next?.visitId).toBe(first);
+      await tx.visit.update({
+        where: { id: first },
+        data: { status: "IN_PROGRESS", arrivedAt: NOW },
+        select: { id: true },
+      });
+      expect((await getDayList(tx, crewActor, {}, NOW)).next).toBeNull();
+      await tx.visit.update({
+        where: { id: first },
+        data: { status: "COMPLETED", completedAt: NOW },
+        select: { id: true },
+      });
+      const list = await getDayList(tx, crewActor, {}, NOW);
+      expect(list.next?.visitId).toBe(second);
+      expect(list.next?.how).toBeNull(); // the places are not in the plan: only the customer and the Map link
+      expect(list.next?.jointNote).toBeNull();
+      expect(list.next?.mapUrl).toContain("google.com/maps");
+      // Nothing left to go to once the last stop is finished.
+      await tx.visit.update({
+        where: { id: second },
+        data: { status: "MISSED" },
+        select: { id: true },
+      });
+      expect((await getDayList(tx, crewActor, {}, NOW)).next).toBeNull();
+    });
+  });
+
+  it("says how to get to the next stop from the one just finished", async () => {
+    await withRollback(async (tx) => {
+      const { teamId, visitIds } = await makePlanDay(tx, ["Q", "R", "P"]);
+      await tx.visit.update({
+        where: { id: visitIds.Q! },
+        data: { status: "COMPLETED", completedAt: PLAN_NOW },
+        select: { id: true },
+      });
+      const list = await getDayList(tx, managerJob, { teamId, date: PLAN_DATE }, PLAN_NOW);
+      expect(list.next?.visitId).toBe(visitIds.R);
+      expect(list.next?.how).toBe("The bakkie collects you from here, planned about 08:40");
+      // The first stop of the day has nothing before it, so no line on how to get there.
+      await tx.visit.update({
+        where: { id: visitIds.Q! },
+        data: { status: "PLANNED", completedAt: null },
+        select: { id: true },
+      });
+      expect(
+        (await getDayList(tx, managerJob, { teamId, date: PLAN_DATE }, PLAN_NOW)).next?.how,
+      ).toBeNull();
+    });
+  });
+
+  it("shows another team's joint visit as the next stop, but without a way to open it", async () => {
+    await withRollback(async (tx) => {
+      const { crewActor, teamId, propertyA, propertyB } = await crewDay(tx);
+      const leadTeam = await makeTeam(tx, { name: "ZZ E2E Lead" });
+      const jointVisit = await stop(tx, propertyA, leadTeam, 1);
+      const roundId = await makeRound(tx, { propertyId: propertyA, teamId: leadTeam });
+      await tx.round.update({
+        where: { id: roundId },
+        data: { allTeams: true },
+        select: { id: true },
+      });
+      await tx.visitRound.create({
+        data: { visitId: jointVisit, roundId, roundDate: fromDateString(TODAY) },
+      });
+      await stop(tx, propertyB, teamId, 2);
+      const list = await getDayList(tx, crewActor, {}, NOW);
+      expect(list.next).toMatchObject({
+        visitId: null,
+        jointNote: "All teams work here together. ZZ E2E Lead's phone records it.",
+      });
     });
   });
 

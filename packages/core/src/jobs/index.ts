@@ -153,5 +153,6 @@ export {
   setUnitNote,
   type DayList,
   type DayListVisit,
+  type NextStop,
   type JobView,
 } from "./work";

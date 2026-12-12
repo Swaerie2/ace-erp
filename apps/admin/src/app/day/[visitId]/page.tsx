@@ -224,9 +224,20 @@ export default async function DayJobPage({
         ) : null}
       </section>
 
-      {job.status === "PLANNED" ? <ArriveButton visitId={job.id} /> : null}
+      {job.status === "PLANNED" ? (
+        job.locked ? (
+          <div className={`${sectionClass} space-y-2`}>
+            <p className="text-sm font-semibold text-charcoal">Finish the job before this one.</p>
+            <Link href="/day" className={dayLinkClass}>
+              Back to the day
+            </Link>
+          </div>
+        ) : (
+          <ArriveButton visitId={job.id} />
+        )
+      ) : null}
 
-      {open ? (
+      {job.locked ? null : open ? (
         <JobWork
           visitId={job.id}
           status={job.status}

@@ -15,6 +15,8 @@ import { z } from "zod";
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import type { Prisma } from "../generated/prisma/client";
 import { fromDateString, isValidDateString, toDateString, todaySA } from "../quotes/reference";
+import { stepGuidance } from "../routes/guide";
+import type { PlanStore } from "../routes/plan-load";
 import { windowText } from "../routes/plan-text";
 import {
   readLiveFieldSession,
@@ -120,12 +122,32 @@ export type DayListVisit = {
   windowText: string | null;
 };
 
+/** The stop to go to now: the first planned stop, once every stop before it is completed or Not done. */
+export type NextStop = {
+  /** Null for another team's joint visit: this phone cannot open it. */
+  visitId: string | null;
+  customerName: string;
+  propertyLabel: string;
+  address: string;
+  mapUrl: string;
+  windowText: string | null;
+  /** How to get there from the stop just finished; null when unknown. */
+  how: string | null;
+  /** For a joint visit of another team: "All teams work here together. {lead}'s phone records it."; else null. */
+  jointNote: string | null;
+};
+
 export type DayList = {
   teamName: string;
   /** "YYYY-MM-DD". */
   date: string;
   visits: DayListVisit[];
+  /** Null while a job is in progress, or when no stop is left to go to. */
+  next: NextStop | null;
 };
+
+/** `getDayList` also reads the day's plan (for the line on how to get to the next stop). */
+type DayStore = JobStore & PlanStore;
 
 /** Which team and day the job actor may see, from what they asked for. */
 async function chooseDay(
@@ -181,7 +203,7 @@ async function chooseDay(
  * `inTx((tx) => getDayList(tx, who, opts), { timeoutMs: DAY_LIST_TIMEOUT_MS })`.
  */
 export async function getDayList(
-  store: JobStore,
+  store: DayStore,
   who: JobActor,
   opts: { teamId?: string | undefined; date?: string | undefined } = {},
   now: Date = new Date(),
@@ -250,7 +272,31 @@ export async function getDayList(
       windowText: windowText(row.property.windowStartMinute, row.property.windowEndMinute),
     };
   });
-  return { teamName: team.name, date, visits };
+
+  // The next stop: the first planned one, once everything before it is completed or Not done.
+  let next: NextStop | null = null;
+  const at = rows.findIndex((row) => row.status === "PLANNED");
+  if (at >= 0 && rows.slice(0, at).every((row) => isDone(row.status))) {
+    const row = rows[at]!;
+    const mine = visits[at]!;
+    const previous = at > 0 ? rows[at - 1]! : null;
+    // Never throws; null when the plan cannot say (no base, a stop off the map, stops not in a row).
+    const how = previous ? await stepGuidance(store, date, teamId, previous.id, row.id, now) : null;
+    next = {
+      visitId: mine.joint === "OTHER" ? null : mine.id,
+      customerName: mine.customerName,
+      propertyLabel: mine.propertyLabel,
+      address: mine.address,
+      mapUrl: mine.mapUrl,
+      windowText: mine.windowText,
+      how,
+      jointNote:
+        mine.joint === "OTHER"
+          ? `All teams work here together. ${mine.leadTeamName}'s phone records it.`
+          : null,
+    };
+  }
+  return { teamName: team.name, date, visits, next };
 }
 
 // --- one job ----------------------------------------------------------------------------------
