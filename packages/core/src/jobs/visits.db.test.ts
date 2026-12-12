@@ -246,6 +246,8 @@ describe.skipIf(!dbTestsEnabled)("visits", () => {
         customerName: names.customer.displayName,
         suburb: "ZZ E2E Suburb",
         itemCount: 1,
+        joint: null,
+        leadTeamName: null,
       });
       expect(mine!.days[TODAY]![0]!.suburb).toBeNull();
 
@@ -258,6 +260,64 @@ describe.skipIf(!dbTestsEnabled)("visits", () => {
       await expect(getWeekBoard(tx, owner, "2099-02-30", NOW)).rejects.toThrow(
         "Choose a valid date.",
       );
+    });
+  });
+
+  it("shows a joint visit in every active team's column", async () => {
+    await withRollback(async (tx) => {
+      const lead = await makeTeam(tx, { name: "ZZ E2E Lead" });
+      const other = await makeTeam(tx, { name: "ZZ E2E Other" });
+      const gone = await makeTeam(tx, { name: "ZZ E2E Gone", archived: true });
+      // An agreement and a Tuesday round, so the refresh keeps the round's link to the Tuesday visit.
+      const property = await makeJobProperty(tx);
+      const { propertyId } = property;
+      await makeMonthlyAgreement(tx, property);
+      const date = "2099-06-16";
+      const visitId = await makeVisit(tx, {
+        propertyId,
+        teamId: lead,
+        date,
+        status: "PLANNED",
+        position: 1,
+      });
+      const roundId = await makeRound(tx, { propertyId, teamId: lead, dayPosition: 2 });
+      await tx.round.update({
+        where: { id: roundId },
+        data: { allTeams: true },
+        select: { id: true },
+      });
+      await tx.visitRound.create({ data: { visitId, roundId, roundDate: fromDateString(date) } });
+
+      const board = await getWeekBoard(tx, manager, "2099-06-15", NOW);
+      const cardsOf = (teamId: string) =>
+        board.teams.find((t) => t.id === teamId)?.days[date] ?? [];
+      expect(cardsOf(lead).map((c) => [c.id, c.joint, c.leadTeamName])).toEqual([
+        [visitId, "LEAD", "ZZ E2E Lead"],
+      ]);
+      expect(cardsOf(other).map((c) => [c.id, c.joint, c.leadTeamName])).toEqual([
+        [visitId, "OTHER", "ZZ E2E Lead"],
+      ]);
+      expect(cardsOf(gone)).toEqual([]);
+      expect(Object.keys(board.teams.find((t) => t.id === other)!)).toEqual(["id", "name", "days"]);
+    });
+  });
+
+  it("marks an ordinary visit as not joint", async () => {
+    await withRollback(async (tx) => {
+      const teamId = await makeTeam(tx);
+      const { propertyId } = await makeJobProperty(tx);
+      const visitId = await makeVisit(tx, {
+        propertyId,
+        teamId,
+        date: TOMORROW,
+        status: "PLANNED",
+      });
+      const board = await getWeekBoard(tx, manager, TODAY, NOW);
+      const card = board.teams
+        .find((t) => t.id === teamId)!
+        .days[TOMORROW]!.find((c) => c.id === visitId)!;
+      expect(card.joint).toBeNull();
+      expect(card.leadTeamName).toBeNull();
     });
   });
 
