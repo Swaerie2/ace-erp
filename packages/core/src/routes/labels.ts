@@ -60,4 +60,8 @@ export const ROUTE_MESSAGES = {
   noBaseAddress: "Enter the base address first.",
   noBase: "Find the base address on the map first, in Route settings.",
   samePlace: "Choose two different properties.",
+  planDayChanged: "The day changed. Plan it again.",
+  planClosed: "That day can no longer be planned.",
+  planBadDate: "Choose a date.",
+  planTooLarge: "That day is too large to plan.",
 } as const;
