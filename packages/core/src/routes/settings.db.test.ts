@@ -4,7 +4,13 @@ import { crew, manager, owner } from "../jobs/test-helpers";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import { fakeMapsProvider, MAPS_MESSAGES, MapsError } from "./maps";
 import type { RouteSettingsInput } from "./schemas";
-import { findBase, getRouteSettings, saveRouteSettings, setBaseByHand } from "./settings";
+import {
+  findBase,
+  getRouteSettings,
+  getRouteUsage,
+  saveRouteSettings,
+  setBaseByHand,
+} from "./settings";
 
 const input = (over: Partial<RouteSettingsInput> = {}): RouteSettingsInput => ({
   baseAddress: "1 Made Up Yard, Testville",
@@ -156,6 +162,20 @@ describe.skipIf(!dbTestsEnabled)("route settings", () => {
       await expect(setBaseByHand(tx, manager, "-26.2, 28.0")).rejects.toBeInstanceOf(
         ForbiddenError,
       );
+    });
+  });
+
+  it("shows this month's lookups with the caps, to owner and manager, not to crew", async () => {
+    await withRollback(async (tx) => {
+      await clean(tx);
+      await saveRouteSettings(tx, owner, input({ geocodeCapPerMonth: 40, pairCapPerMonth: 900 }));
+      await findBase(tx, owner, {
+        provider: fakeMapsProvider(),
+        now: new Date("2099-06-15T10:00:00Z"),
+      });
+      const usage = await getRouteUsage(tx, manager, new Date("2099-06-15T10:00:00Z"));
+      expect(usage).toEqual({ geocode: 1, routePairs: 0, caps: { geocode: 40, routePairs: 900 } });
+      await expect(getRouteUsage(tx, crew)).rejects.toBeInstanceOf(ForbiddenError);
     });
   });
 });

@@ -30,6 +30,7 @@ export {
 export {
   findBase,
   getRouteSettings,
+  getRouteUsage,
   ROUTE_SETTINGS_ID,
   saveRouteSettings,
   setBaseByHand,

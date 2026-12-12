@@ -8,7 +8,7 @@ import { parseCoordinates } from "./geo";
 import { ROUTE_DEFAULTS, ROUTE_MESSAGES } from "./labels";
 import { MAPS_MESSAGES, MapsError, type MapsProvider } from "./maps";
 import { routeSettingsInputSchema, type RouteSettingsInput } from "./schemas";
-import { reserveLookups } from "./usage";
+import { getUsage, reserveLookups } from "./usage";
 
 export const ROUTE_SETTINGS_ID = "singleton";
 
@@ -58,6 +58,25 @@ export async function getRouteSettings(
 ): Promise<RouteSettingsValues> {
   assertRole(actor, MANAGEMENT);
   return readRouteSettings(store);
+}
+
+/** Owner or manager: this month's Google lookups with the caps they count against. */
+export async function getRouteUsage(
+  store: Pick<Db, "routeSettings" | "mapsUsage">,
+  actor: Actor,
+  now: Date = new Date(),
+): Promise<{
+  geocode: number;
+  routePairs: number;
+  caps: { geocode: number; routePairs: number };
+}> {
+  assertRole(actor, MANAGEMENT);
+  const settings = await readRouteSettings(store);
+  const used = await getUsage(store, now);
+  return {
+    ...used,
+    caps: { geocode: settings.geocodeCapPerMonth, routePairs: settings.pairCapPerMonth },
+  };
 }
 
 const FIELDS = [

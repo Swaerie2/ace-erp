@@ -1,0 +1,54 @@
+import "server-only";
+import {
+  DomainError,
+  ForbiddenError,
+  JOB_MESSAGES,
+  MAPS_MESSAGES,
+  MapsError,
+  ROUTE_MESSAGES,
+} from "@ace/core";
+import { redirect } from "next/navigation";
+import type { NoticeText } from "@/components/notice";
+
+/** Fixed words for the refusals both route pages can show. Only the code travels in the address bar. */
+export const ROUTE_ERROR_NOTICES: Record<string, NoticeText> = {
+  cap: { text: MAPS_MESSAGES.cap, ok: false },
+  "not-set-up": { text: MAPS_MESSAGES.notConfigured, ok: false },
+  "maps-failed": { text: MAPS_MESSAGES.failed, ok: false },
+  "bad-coordinates": { text: MAPS_MESSAGES.coordinates, ok: false },
+  "no-base-address": { text: ROUTE_MESSAGES.noBaseAddress, ok: false },
+  "no-base": { text: ROUTE_MESSAGES.noBase, ok: false },
+  "same-place": { text: ROUTE_MESSAGES.samePlace, ok: false },
+  "property-not-found": { text: JOB_MESSAGES.propertyNotFound, ok: false },
+  cannot: { text: "That could not be done. Refresh the page and try again.", ok: false },
+};
+
+/**
+ * For buttons that cannot show an error themselves: a refused role goes to /forbidden, a refusal the user can
+ * fix becomes a fixed code, anything unexpected is thrown again. Call it from a catch block.
+ */
+export function routeNoticeCode(error: unknown): string {
+  if (error instanceof ForbiddenError) redirect("/forbidden");
+  if (error instanceof MapsError) {
+    return error.code === "CAP"
+      ? "cap"
+      : error.code === "NOT_CONFIGURED"
+        ? "not-set-up"
+        : "maps-failed";
+  }
+  if (!(error instanceof DomainError)) throw error;
+  switch (error.message) {
+    case MAPS_MESSAGES.coordinates:
+      return "bad-coordinates";
+    case ROUTE_MESSAGES.noBaseAddress:
+      return "no-base-address";
+    case ROUTE_MESSAGES.noBase:
+      return "no-base";
+    case ROUTE_MESSAGES.samePlace:
+      return "same-place";
+    case JOB_MESSAGES.propertyNotFound:
+      return "property-not-found";
+    default:
+      return "cannot";
+  }
+}
