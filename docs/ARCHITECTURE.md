@@ -980,10 +980,13 @@ long it takes to get between them. 7b (the day plan) and 7c (moves) build on it.
     not found ones, oldest attempt first. A search that finds nothing never wipes a position that is already there,
     and a result is saved only if the address (and the status) did not change while Google was answering.
   - **Travel times.** The Google Routes API, `computeRouteMatrix`: driving without live traffic, and walking. A
-    request takes at most 25 places on each side (625 pairs). A block that needs at least a quarter of its pairs is
-    fetched whole, otherwise one request per origin asks only for what is needed. One press uses at most about 2500
-    pairs (`MAX_ELEMENTS_PER_RUN`; it stops before a request that would pass it, but always runs the first). Press
-    again for the rest.
+    request takes at most 25 places on each side (625 pairs). Each 25 by 25 block is planned in three steps: if at
+    least a quarter of the block is needed it is fetched whole; otherwise, if at least a quarter of the smaller
+    rectangle of places that need anything is needed, that rectangle is one request; otherwise places that need the
+    same set on the other side share a request (grouped by origin or by destination, whichever gives fewer
+    requests). One press uses at most about 2500 pairs (`MAX_ELEMENTS_PER_RUN`) and at most 60 requests
+    (`MAX_REQUESTS_PER_RUN`, so a press stays well inside the page's time limit); it stops before a request that
+    would pass either limit, but always runs the first. Press again for the rest.
   - **The monthly cap.** Every request is first counted against the cap in `maps_usage`, in one atomic database
     statement (`reserveLookups`), so two presses at once cannot both pass and a failing loop cannot run past the
     cap. A request is counted when asked for, even if Google then fails. A pair Google could not route is saved as
