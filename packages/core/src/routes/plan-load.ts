@@ -4,15 +4,12 @@
 import type { Db } from "../db";
 import type { VisitStatusValue } from "../jobs/labels";
 import { fromDateString, todaySA } from "../quotes/reference";
-import { haversineMeters, isWalkable, walkSecondsEstimate } from "./geo";
-import { BASE_NODE } from "./labels";
 import { displayAddress } from "./locations";
 import { readLearnedOnSite } from "./on-site";
 import type { PlanInput, PlanStop, TeamOrder } from "./plan";
 import { windowText } from "./plan-text";
 import { readRouteSettings, type RouteSettingsValues } from "./settings";
-import { UNREACHABLE_METERS, UNREACHABLE_SECONDS } from "./travel";
-import { readWalkOverrides, walkKey } from "./walk";
+import { readTravelInput } from "./travel-input";
 
 export type PlanStore = Pick<
   Db,
@@ -145,52 +142,23 @@ export async function readPlanDay(
     return ok;
   });
 
-  // Travel times: a row is stale when either end's position is newer than it (the base counts as an end).
-  const stamp = new Map<string, number>([[BASE_NODE, settings.baseLocatedAt?.getTime() ?? 0]]);
-  for (const row of located) stamp.set(row.propertyId, row.property.locatedAt?.getTime() ?? 0);
-  const nodes = [...stamp.keys()];
-  const driveRows = new Map<string, number>();
-  const walkRows = new Map<string, { seconds: number; meters: number }>();
-  if (baseReady && nodes.length > 1) {
-    const travel = await store.travelTime.findMany({
-      where: { fromNode: { in: nodes }, toNode: { in: nodes } },
-      select: {
-        fromNode: true,
-        toNode: true,
-        mode: true,
-        seconds: true,
-        meters: true,
-        fetchedAt: true,
-      },
-    });
-    for (const row of travel) {
-      const newest = Math.max(stamp.get(row.fromNode) ?? 0, stamp.get(row.toNode) ?? 0);
-      if (row.fetchedAt.getTime() < newest) continue;
-      const key = `${row.fromNode}>${row.toNode}`;
-      if (row.mode === "DRIVE") {
-        if (row.seconds < UNREACHABLE_SECONDS) driveRows.set(key, row.seconds);
-      } else {
-        walkRows.set(key, { seconds: row.seconds, meters: row.meters });
-      }
-    }
-  }
+  const travel = await readTravelInput(
+    store,
+    settings,
+    located.map((row) => ({
+      id: row.propertyId,
+      latitude: row.property.latitude!,
+      longitude: row.property.longitude!,
+      locatedAt: row.property.locatedAt,
+    })),
+  );
   const included = located.filter((row) => {
-    const ok =
-      baseReady &&
-      driveRows.has(`${BASE_NODE}>${row.propertyId}`) &&
-      driveRows.has(`${row.propertyId}>${BASE_NODE}`);
+    const ok = travel.reachable.has(row.propertyId);
     if (!ok) out(row, "no-travel-times");
     return ok;
   });
 
-  const overrides = await readWalkOverrides(store);
   const learned = await readLearnedOnSite(store);
-  const coordinates = new Map(
-    included.map((row) => [
-      row.propertyId,
-      { lat: row.property.latitude!, lng: row.property.longitude! },
-    ]),
-  );
 
   const stops = new Map<string, PlanStop>();
   const infos = new Map<string, PlanStopInfo>();
@@ -230,20 +198,8 @@ export async function readPlanDay(
     dayStartMinute: settings.dayStartMinute,
     dayLengthMinutes: settings.dayLengthMinutes,
     stops,
-    driveSeconds: (from, to) => (from === to ? 0 : (driveRows.get(`${from}>${to}`) ?? null)),
-    walkSeconds: (from, to) => {
-      if (from === to) return 0;
-      const a = coordinates.get(from);
-      const b = coordinates.get(to);
-      if (!a || !b) return null;
-      const found = walkRows.get(`${from}>${to}`) ?? walkRows.get(`${to}>${from}`);
-      const walkMeters = found && found.meters < UNREACHABLE_METERS ? found.meters : null;
-      const override = overrides.get(walkKey(from, to)) ?? null;
-      if (!isWalkable({ walkMeters, limitMeters: settings.walkLimitMeters, override })) return null;
-      return found && found.seconds < UNREACHABLE_SECONDS
-        ? found.seconds
-        : walkSecondsEstimate(haversineMeters(a, b));
-    },
+    driveSeconds: travel.driveSeconds,
+    walkSeconds: travel.walkSeconds,
   };
 
   return {
