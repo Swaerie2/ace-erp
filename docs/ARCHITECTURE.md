@@ -48,7 +48,7 @@ Each module is built, tested and approved before the next begins.
 | 4   | Client portal and onboarding | Built: sign-in by emailed code, welcome page, quotes with accept/decline, My complexes for agencies                                                                                                                                            |
 | 5   | Invoices and statements      | 5a and 5b built: Pre or Post billing, monthly run, EFT invoices with PDF and email, payments, statements (5a, staff); invoices, statements and I have paid in the portal, WhatsApp links (5b)                                                  |
 | 6   | Jobs and scheduling          | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b built: proof of service in the portal (finished job reports and the next visit) |
-| 7   | Route optimization           | 7a and 7b built: route places (property positions, allowed days and times, drive and walk times from Google, route settings); the day plan (one bakkie, joint visits, the Plan page, the next stop on the phone); 7c (moves) remains           |
+| 7   | Route optimization           | 7a, 7b and 7c built: route places (positions, allowed days and times, drive and walk times from Google); the day plan (one bakkie, joint visits, the Plan page, the next stop on the phone); route moves (changes of weekday or team)          |
 | 8+  | Extras                       | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                                                                 |
 
 Requirements carried forward to later modules:
@@ -1045,7 +1045,7 @@ long it takes to get between them. 7b (the day plan) and 7c (moves) build on it.
 Stage 7b plans one day for the one bakkie and every team: it simulates the day, looks for a better order of stops,
 shows today's order beside the suggested one, and applies it on a button press. The team's phone follows the order
 and shows the next stop and how to get there. It makes no Google call: it only reads the places and travel times
-saved in 7a. 7c (moves) is still to come.
+saved in 7a. 7c (moves) follows in the next section.
 
 - **The two ticks on a round.** `rounds.allTeams` (every active team works the visit together) and
   `rounds.bakkieStays` (the bakkie stays on site for the whole visit). Both are off by default and are ticked on the
@@ -1153,6 +1153,173 @@ saved in 7a. 7c (moves) is still to come.
 
 - [ ] Apply the migration `20261212120000_route_day_plan` on the live database (`prisma migrate deploy`) before
       deploying this stage.
+
+## Module 7c: Route moves
+
+Stage 7c looks for changes of weekday or team that make the standing week better, lists them for staff, and walks
+each one through talking to the client, the client's answer, and applying it. It plans nothing by itself and
+contacts nobody: nothing is applied until staff press Apply, and no email, message or portal notice is ever sent to
+a client. It makes no Google call: it reads the places and travel times saved in 7a and simulates days with the 7b
+planner.
+
+- **The standing week (`routes/moves-model.ts`, pure: no database, no clock).** The model has two weeks, a
+  fortnightly cycle, and a day for each cycle week (0 or 1) and weekday. A weekly round sits in both weeks, a
+  fortnightly round only in its own week (`cycleWeek` of its start date, `moves-score.ts`). Every model day with at
+  least one round is simulated once with `simulateDay` (7b). A day's order is today's stored order: the rounds
+  sorted by `dayPosition`, then `createdAt`, then id. A team's list for the day is its own rounds plus every joint
+  ("All teams") round. Nothing is reordered, so the baseline is the order the business uses now, not a re-optimised
+  one. The weekly driving time is every model day's driving at 0.5 each (two weeks make a cycle).
+  - **Long-cycle rounds** (monthly or rarer, `isLongCycle`) have no model day. They count only in the weekly hours
+    and the weekly garden count of their team (every team for a joint round), with a weight for one run
+    (`WEEKLY_WEIGHT`): monthly 12/52, quarterly 4/52, half-yearly 2/52, yearly 1/52 (weekly counts 1 and
+    fortnightly 0.5 in the days themselves). They add no driving.
+- **The score (`routes/moves-score.ts`).** Score = weekly driving minutes + a balance penalty. The penalty is 0.25
+  (`HOURS_SPREAD_WEIGHT`) per minute of spread between the busiest and quietest team's weekly on-site minutes,
+  plus 5 (`GARDENS_SPREAD_WEIGHT`) per garden of spread in the weekly garden counts. Lower is better; with fewer
+  than two teams there is no penalty. A move is kept only when it improves the score by at least 10 minutes
+  (`MIN_IMPROVEMENT_MINUTES`). All three constants live in `moves-score.ts`; change them there only. A move can save
+  no driving at all and still be kept for balance (`savedMinutes` can be negative).
+- **The hard rules (`allowedTargets`, `moves-score.ts`).** A move changes one round's team or weekday, never the
+  place it is already in.
+  - A weekly or fortnightly round may go to any active team and any weekday that is a working day (a weekday on
+    which some running round exists), limited to the property's own allowed weekdays when it has any. Its current
+    weekday is always allowed.
+  - A monthly or rarer round may change team but never weekday.
+  - A joint round ("All teams") keeps its lead team and may change weekday only.
+  - A fortnightly round stays in its own cycle week: a new start date is the first date on or after the agreed date
+    on the new weekday, moved on by a week when that falls in the other cycle week (`newStartDate`). The start date
+    changes only when the weekday does; a team-only move keeps it.
+  - The moved stop must be doable on the new day (a window, a missing route or an unreachable stop makes it
+    infeasible, and the move is dropped), and the new day may not get more infeasible stops, or go over the working
+    day, than it has now.
+- **The search (`findMoves`).** For each running round, each allowed target is tried by `evaluateMove`: the round is
+  taken off its old day (the old and the new day for a change of weekday, in each cycle week it runs), put into
+  every position of the target team's list on the new day (and into every team's list for a joint round), and the
+  best insertion (fewest infeasible stops, then not over the day, then least driving, then earliest finish) is
+  kept. Only the two days that change are simulated again; the cache is keyed by the day's orders. The best target
+  per round is kept, so at most one suggestion per round. Rounds that already have an open move (suggested, to
+  discuss or agreed) are skipped, and a (round, team, weekday) that was ever declined is never suggested again.
+  The list is sorted by score gain and cut to `maxMoveSuggestions` in the route settings (default 10, 1 to 50).
+  The search stops, with `capped`, once it has run 60,000 day simulations (`MAX_SIMULATIONS`); the page then says
+  "The search stopped early on a large set of rounds."
+- **What takes part (`readMoveModel`, `routes/moves-load.ts`).** Running rounds only: not ended, on an active team,
+  and a customer, property and agreement that let it run (the same test the rounds list uses). A round whose
+  property is not on the map (`FOUND` or `MANUAL`), or has no fresh drive time to and from the base, cannot be
+  modelled and is counted in `leftOut`. Time on site, windows and allowed weekdays come from 7a. No base address or
+  no active team gives a plain "problem" instead. It has no role check; its callers do the check.
+- **Statuses.** `SUGGESTED`, `TO_DISCUSS`, `AGREED`, `APPLIED`, `DECLINED` and `OUT_OF_DATE`. The three open ones
+  are `SUGGESTED`, `TO_DISCUSS` and `AGREED`. Only owner and manager (`MANAGEMENT`) can do any of it; crew and
+  the portal login have no rights on it.
+  - `findImprovements` (button Find improvements) writes new `SUGGESTED` rows and replaces the earlier `SUGGESTED`
+    ones (they are deleted). An open move whose round has changed since the suggestion is written `OUT_OF_DATE`.
+  - `talkToClient`: `SUGGESTED` to `TO_DISCUSS`, with an optional note. The page then shows the customer's
+    contacts (name, role, phone) so staff can call; they are read for display and not stored.
+  - `recordAgreed`: `TO_DISCUSS` to `AGREED`, with the date the new place starts. It must be from today up to 28
+    days ahead (`MOVE_AGREE_DAYS`), South African time.
+  - `recordDeclined`: any open status to `DECLINED`, with what the client said (required) kept as the note. On a
+    change of weekday the staff member can tick "Also stop suggesting that weekday for the property": the declined
+    weekday is taken off the property's allowed weekdays (none set means every day was allowed), and one that
+    would leave no weekday is refused. On a team-only move the tick does nothing.
+  - `applyMove`: `AGREED` to `APPLIED`. See below.
+  - A move is out of date when its round ended, was changed since the suggestion (`updatedAt` differs), lost its
+    team, or its customer was anonymised, or the team it would go to was archived (`isStale`). Each step checks
+    this first, writes `OUT_OF_DATE` and returns "out-of-date" instead of throwing, so that write stays. The list
+    (`listMoves`) also shows a stale open move as `OUT_OF_DATE` without writing it.
+- **Applying (`applyMove`).** It takes the agreed move and changes the round through `updateRound` (7b's "never
+  through `updateRound`" applies only to Apply order), with the new option `rebuildFrom`: the visits from the agreed
+  date on are rebuilt and the visits before it stay as they are, on the old team and day. The input keeps the
+  round's name, frequency, ticks and work lines and changes only:
+  - the team (the move's team);
+  - the start date (`newStartDate`, above), so the round's weekday follows;
+  - the `dayPosition`: the planner's number for the round at its new place, worked out again from the data as it is
+    now (`positionIn`, the same search as Find). When the planner has none (the move no longer fits, or the round
+    is no longer modelled) the fallback is one after the highest position of the target team's open rounds on that
+    weekday, at most `DAY_POSITION_MAX` (50). The `newPosition` column holds the number found when the move was
+    suggested; Apply does not read it.
+    The move is applied even if it no longer looks best, because the client agreed to it. The status is written first
+    (conditional on the status it was read with), so a second Apply that read the old status stops before touching
+    the round. `rebuildFrom` is used only when it is later than today; the other callers of `updateRound` are
+    unchanged.
+- **Change made in the visit refresh (`jobs/sync.ts`) for this stage.** The refresh used to take a round off a visit
+  dated before the later of the round's own start date and the agreement's start date. It now does so only when the
+  visit date is before the agreement's start. A link dated before the round's own start is left alone, because only
+  `updateRound` moves a start date, and a move applied from a later date must keep the visits before it. To
+  compensate, `rebuildVisits` (`jobs/rounds.ts`) now takes the round off the moved-by-hand and skipped visits
+  dated before the new start date (it used to keep every such visit), so an ordinary edit that moves a start date
+  forward still ends with the same visits as before.
+- **Locks and concurrency.**
+  - Find improvements takes one global advisory lock (`hashtextextended('ace-route-moves', 8)`) and nothing else:
+    no customer, property, team or row locks. It makes two managers' runs take turns, so they cannot both replace
+    the suggestions and leave duplicates.
+  - The steps do not take that global lock (it would come after the others and invert the order). They take the
+    customer lock (unless the customer is anonymised), the property lock, then the team rows (the move's two
+    teams, the round's team, and the teams of the property's open rounds, smaller id first), which is the order
+    `updateRound` uses. The move is read again under the locks and the second read is the one acted on. Every
+    status write is conditional on the status that was read (`updateMany` with the status in `where`); a change
+    that finds the status already moved on is refused with "That step is not available for this suggestion."
+- **Privacy.** The note is typed by staff and can name the client's reasons, so it is personal data.
+  Anonymising a customer clears the note on every move of their rounds and writes the open ones (`SUGGESTED`,
+  `TO_DISCUSS`, `AGREED`) as `OUT_OF_DATE`; `DECLINED` and `APPLIED` keep their status (`scrubJobsForAnonymise`).
+  The data export of a customer includes their moves: status, days and teams, minutes saved, start date, the note
+  and when it was made. The portal login has no grant on `route_moves` and the frozen rights test
+  (`EXPECTED_PORTAL_GRANTS`) is unchanged. Nothing contacts a client: the system sends no email, message or
+  portal notice, and staff make the call themselves.
+- **Audit lines (all with ids, dates and fixed words only; the note is never in the audit log).**
+  `route.move.suggested` (round, target team and weekday), `route.move.refreshed` (how many suggestions were
+  replaced), `route.move.out_of_date` (round and the status it was in), `route.move.to_discuss`,
+  `route.move.agreed` (with the date), `route.move.declined` (with whether the limit was added) and
+  `route.move.applied` (round, team, weekday). An apply also writes the usual `round.updated`.
+- **The `route_moves` table.** One row per suggestion: `roundId`; `status`; `fromTeamId`, `fromWeekday`,
+  `toTeamId`, `toWeekday`; `savedMinutes` and `scoreGain` (per week, as computed); `teamsBefore` and `teamsAfter`
+  (each team's weekly minutes and gardens, ids and numbers only); `newPosition`; `roundUpdatedAt` (the round's
+  `updatedAt` when suggested, the stale test); `note`; `effectiveDate` (a date, set when agreed); who and when for
+  each step (`createdById`, `discussedBy/At`, `agreedBy/At`, `appliedBy/At`, `declinedBy/At`). The foreign keys to
+  the round and the teams restrict deletes. Row level security is on, `anon` and `authenticated` have nothing, and
+  the portal login has nothing. Database checks: both weekdays are real weekday names, a move changes the team or
+  the weekday, an agreed or applied move has a date, `newPosition` is 1 to 50, and the note is at most 1000
+  characters. Migration `20261214120000_route_moves`.
+- **The Moves page.** `apps/admin/src/app/(staff)/jobs/routes/moves/` (the page, `move-card.tsx`, `actions.ts`),
+  linked from the Routes page. Owner and manager only. A Find improvements button, then the lists Suggestions, To
+  discuss and Agreed, and History (applied, declined and out of date, newest 50, collapsed). Each card shows the
+  property, the change of weekday and team, the driving saved, the score gain, and each team's weekly hours and
+  gardens before and after. The page allows 120 seconds and Find runs in a transaction with a 100 second limit,
+  because simulating the week takes longer than the usual limit.
+- **Where the code lives.** `packages/core/src/routes/`: `moves-score.ts` and `moves-model.ts` (pure), `moves-load.ts`
+  (reads the rounds), `moves.ts` (Find, the list, the steps and Apply); `labels.ts` and `schemas.ts` (statuses,
+  messages, `maxMoveSuggestions`). Also `jobs/rounds.ts` (`updateRound`'s `rebuildFrom`), `jobs/sync.ts`,
+  `jobs/anonymise.ts` (scrub and export) and `customers/privacy.ts`. Staff app: `apps/admin/src/app/(staff)/jobs/routes/moves`.
+
+### Known limits
+
+- The baseline is today's stored order of each day. The search does not reorder the rest of a day, so a better
+  suggestion that needs other stops to move too is not found.
+- Only the two days a move touches are simulated again, and the moved stop is tried in every position on the new
+  day with the other stops kept in their order. Use "Plan a day" (7b) to polish a day afterwards.
+- A weekly round's new position comes from week 0 of the model, and a fortnightly round's from its own week. The
+  position is one number for the round, whichever week it is in.
+- Apply sets only the moved round's `dayPosition`. The other rounds on the old and new days are not renumbered.
+- An ordinary edit of a moved round (another change in the round form) rebuilds from today, not from the agreed
+  date. It can drop the visits that were kept on the old weekday between today and the new start date, which only
+  happens inside the 28 day window.
+- The search stops after 60,000 day simulations. On a large set of rounds it can end early and the page says so;
+  press Find again after changing something, or accept the partial result. It is fine for a small business.
+- A property takes part only with a position on the map and fresh drive times to and from the base. The Find
+  result counts the running rounds that cannot (`leftOut`), but the page does not show that number. The loader
+  also reads every saved travel pair among the properties of the running rounds, about 2 n squared rows for each
+  mode, which is fine for a small business.
+- A stale `TO_DISCUSS` or `AGREED` move is shown as out of date in History (collapsed) and is written as such only
+  when a step or Find improvements next looks at it.
+- In a rare race between Find improvements and anonymising a customer, Find can leave one suggestion for that
+  customer that is stale. It has no note; a later Find replaces it, and any step on it marks it out of date.
+- An Apply that finds the move no longer fits (the planner has no position or says it is infeasible) still follows
+  the agreement: the round moves, with the fallback position.
+- Long-cycle rounds are balance-only: they never add driving, and their weights are the average share of a week.
+
+### Before real customer data goes in
+
+- [ ] Apply the migration `20261214120000_route_moves` on the live database (`prisma migrate deploy`) before
+      deploying this stage. Apply `20261211120000_route_places` and `20261212120000_route_day_plan` (listed above)
+      with it if they are not on the live database yet.
 
 ## Working agreement
 
