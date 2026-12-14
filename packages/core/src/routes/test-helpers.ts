@@ -61,6 +61,39 @@ export async function placeAt(
   });
 }
 
+/**
+ * Fresh drive times (both ways) between the base and the named properties on a straight road. `positions` is
+ * each name's distance from the base in minutes (the base is 0); time is distance x 60 seconds, meters
+ * distance x 1000. Names come from `ids` (name to property id). Fetched after the 2099 positions `placeAt` and the
+ * base use, so the times count as fresh.
+ */
+export async function seedTravel(
+  tx: Tx,
+  ids: Readonly<Record<string, string>>,
+  positions: Readonly<Record<string, number>>,
+): Promise<void> {
+  const at = new Map<string, number>([["base", 0]]);
+  for (const [name, id] of Object.entries(ids)) at.set(id, positions[name]!);
+  const nodes = [...at.keys()];
+  await tx.travelTime.createMany({
+    data: nodes.flatMap((from) =>
+      nodes
+        .filter((to) => to !== from)
+        .map((to) => {
+          const distance = Math.abs(at.get(from)! - at.get(to)!);
+          return {
+            fromNode: from,
+            toNode: to,
+            mode: "DRIVE" as const,
+            seconds: distance * 60,
+            meters: distance * 1000,
+            fetchedAt: new Date("2099-06-10T08:00:00.000Z"),
+          };
+        }),
+    ),
+  });
+}
+
 export const PLAN_DATE = "2099-06-16";
 /** The day before PLAN_DATE, 10:00 in South Africa. */
 export const PLAN_NOW = new Date("2099-06-15T08:00:00.000Z");

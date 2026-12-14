@@ -4,7 +4,7 @@ import { makeJobProperty, makeMonthlyAgreement, makeRound, makeTeam } from "../j
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import { readMoveModel } from "./moves-load";
 import { ROUTE_SETTINGS_ID } from "./settings";
-import { cleanRouteTables, isolateProperties, placeAt } from "./test-helpers";
+import { cleanRouteTables, isolateProperties, placeAt, seedTravel } from "./test-helpers";
 
 type Tx = Prisma.TransactionClient;
 
@@ -40,23 +40,7 @@ async function setUp(tx: Tx, names: string[], opts: { withBase?: boolean } = {})
       },
     });
   }
-  const nameOf = (node: string) => Object.keys(propertyIds).find((k) => propertyIds[k] === node);
-  const at = (node: string) => (node === "base" ? 0 : MINUTES[nameOf(node)!]!);
-  const nodes = ["base", ...Object.values(propertyIds)];
-  await tx.travelTime.createMany({
-    data: nodes.flatMap((from) =>
-      nodes
-        .filter((to) => to !== from)
-        .map((to) => ({
-          fromNode: from,
-          toNode: to,
-          mode: "DRIVE" as const,
-          seconds: Math.abs(at(from) - at(to)) * 60,
-          meters: 1000,
-          fetchedAt: new Date("2099-06-10T08:00:00.000Z"),
-        })),
-    ),
-  });
+  await seedTravel(tx, propertyIds, MINUTES);
   return { teamId, propertyIds };
 }
 

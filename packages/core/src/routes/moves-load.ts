@@ -37,11 +37,10 @@ export type MoveLoad =
 
 /**
  * The running rounds (not ended, on an active team, with a customer and property that let them run) with the
- * travel times between their properties and the base. No role check. `_now` is reserved: the model is a
- * standing week and has no date of its own.
+ * travel times between their properties and the base. No role check. The model is a standing week and has no
+ * date of its own, so there is no clock to pass.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept so callers can pass a clock
-export async function readMoveModel(store: MoveStore, _now?: Date): Promise<MoveLoad> {
+export async function readMoveModel(store: MoveStore): Promise<MoveLoad> {
   const settings = await readRouteSettings(store);
   if (settings.baseLatitude === null || settings.baseLongitude === null) {
     return { problem: "no-base" };

@@ -10,6 +10,25 @@ export const LOCATION_STATUS_LABELS: Record<LocationStatusValue, string> = {
   MANUAL: "Placed by hand",
 };
 
+export const MOVE_STATUSES = [
+  "SUGGESTED",
+  "TO_DISCUSS",
+  "AGREED",
+  "APPLIED",
+  "DECLINED",
+  "OUT_OF_DATE",
+] as const;
+export type RouteMoveStatusValue = (typeof MOVE_STATUSES)[number];
+
+export const MOVE_STATUS_LABELS: Record<RouteMoveStatusValue, string> = {
+  SUGGESTED: "Suggested",
+  TO_DISCUSS: "To discuss",
+  AGREED: "Agreed",
+  APPLIED: "Applied",
+  DECLINED: "Declined",
+  OUT_OF_DATE: "Out of date",
+};
+
 /** What the settings are before the owner changes anything. */
 export const ROUTE_DEFAULTS = {
   /** 07:30, as minutes after midnight. */
@@ -66,4 +85,10 @@ export const ROUTE_MESSAGES = {
   planTooLarge: "That day is too large to plan: at most 6 teams and 20 stops a team.",
   planPositions:
     "That day has too many stops in a row to number. Split the day or end some rounds.",
+  moveOutOfDate: "This suggestion is out of date. Find improvements again.",
+  moveNotFound: "That suggestion was not found.",
+  moveWrongStep: "That step is not available for this suggestion.",
+  moveBadDate: "Choose a date from today up to 28 days ahead.",
+  moveNoteNeeded: "Write what the client said.",
+  moveLimitNone: "That would leave no allowed weekday.",
 } as const;

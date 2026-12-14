@@ -65,3 +65,10 @@ export * from "./plan-search";
 export * from "./plan-text";
 export { applyDayOrder, planDay, type ApplyInput, type PlanResult } from "./plan-day";
 export type { LeftOut, PlanDay, PlanStopInfo } from "./plan-load";
+export {
+  findImprovements,
+  listMoves,
+  type FindResult,
+  type MoveRow,
+  type TeamLoadNamed,
+} from "./moves";
