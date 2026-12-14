@@ -37,3 +37,30 @@ describe("plan notices", () => {
     );
   });
 });
+
+describe("move notices", () => {
+  const MOVE_CODES = [
+    ["moveOutOfDate", "move-out-of-date"],
+    ["moveNotFound", "move-not-found"],
+    ["moveWrongStep", "move-wrong-step"],
+    ["moveBadDate", "move-bad-date"],
+    ["moveNoteNeeded", "move-note-needed"],
+    ["moveLimitNone", "move-limit-none"],
+  ] as const;
+
+  it("maps each move message to its fixed notice code", () => {
+    for (const [key, code] of MOVE_CODES) {
+      expect(routeNoticeCode(new DomainError(ROUTE_MESSAGES[key]))).toBe(code);
+    }
+  });
+
+  it("shows the move messages as errors, in the same words as core", () => {
+    for (const [key, code] of MOVE_CODES) {
+      expect(ROUTE_ERROR_NOTICES[code]).toEqual({ text: ROUTE_MESSAGES[key], ok: false });
+    }
+  });
+
+  it("has words for the no-teams refusal", () => {
+    expect(ROUTE_ERROR_NOTICES["no-teams"]).toEqual({ text: "Add a team first.", ok: false });
+  });
+});
