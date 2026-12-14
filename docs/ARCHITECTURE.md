@@ -1186,12 +1186,16 @@ planner.
     weekday is always allowed.
   - A monthly or rarer round may change team but never weekday.
   - A joint round ("All teams") keeps its lead team and may change weekday only.
-  - A fortnightly round stays in its own cycle week: a new start date is the first date on or after the agreed date
-    on the new weekday, moved on by a week when that falls in the other cycle week (`newStartDate`). The start date
-    changes only when the weekday does; a team-only move keeps it.
+  - A fortnightly round stays in its own cycle week: a new start date is the first date on the new weekday on or
+    after both the date the move applies from and the round's own start date (so a round that has not started yet
+    never starts earlier than planned), moved on by a week when that falls in the other cycle week
+    (`newStartDate`). The start date changes only when the weekday does; a team-only move keeps it.
   - The moved stop must be doable on the new day (a window, a missing route or an unreachable stop makes it
-    infeasible, and the move is dropped), and the new day may not get more infeasible stops, or go over the working
-    day, than it has now.
+    infeasible, and the move is dropped), and the new day may not get more infeasible stops than it has now.
+  - The length of the day is judged per team: a team's finish is the end of its last garden on the day. The move
+    is dropped when any team on the new day finishes after the day start plus the working day length and did not
+    before, or was already over and now finishes later still. A team that was already over and is no worse lets
+    the move through, and one team already being over never hides another team going over.
 - **The search (`findMoves`).** For each running round, each allowed target is tried by `evaluateMove`: the round is
   taken off its old day (the old and the new day for a change of weekday, in each cycle week it runs), put into
   every position of the target team's list on the new day (and into every team's list for a joint round), and the
@@ -1212,7 +1216,8 @@ planner.
   are `SUGGESTED`, `TO_DISCUSS` and `AGREED`. Only owner and manager (`MANAGEMENT`) can do any of it; crew and
   the portal login have no rights on it.
   - `findImprovements` (button Find improvements) writes new `SUGGESTED` rows and replaces the earlier `SUGGESTED`
-    ones (they are deleted). An open move whose round has changed since the suggestion is written `OUT_OF_DATE`.
+    ones (they are deleted). An open move that no longer holds (below) is written `OUT_OF_DATE`, only if its status
+    is still the one read (a step may have changed it meanwhile).
   - `talkToClient`: `SUGGESTED` to `TO_DISCUSS`, with an optional note. The page then shows the customer's
     contacts (name, role, phone) so staff can call; they are read for display and not stored.
   - `recordAgreed`: `TO_DISCUSS` to `AGREED`, with the date the new place starts. It must be from today up to 28
@@ -1222,16 +1227,32 @@ planner.
     weekday is taken off the property's allowed weekdays (none set means every day was allowed), and one that
     would leave no weekday is refused. On a team-only move the tick does nothing.
   - `applyMove`: `AGREED` to `APPLIED`. See below.
-  - A move is out of date when its round ended, was changed since the suggestion (`updatedAt` differs), lost its
-    team, or its customer was anonymised, or the team it would go to was archived (`isStale`). Each step first checks
+  - A move is out of date (`isStale`) when its round ended or lost its team, its customer was anonymised, or the
+    team it would go to was archived. Beyond that, a `SUGGESTED` move (cheap to find again) is out of date after any
+    change to its round (`updatedAt` differs from `roundUpdatedAt`). A `TO_DISCUSS` or `AGREED` move, where staff
+    have already spoken to the client, is judged on the facts it is about only: the round is no longer on the
+    move's from team or from weekday, or, for a change of weekday, the round now runs monthly or less often and so
+    cannot change weekday. "Plan a day" (7b) renumbering every round of a day, or an edit of the work lines, does
+    not undo a conversation with the client. Each step first checks
     that it can start from the move's current status (if not, it refuses with "That step is not available for this
     suggestion."). Only then does it check this: a move that is out of date is written `OUT_OF_DATE` and the step
     returns "out-of-date" instead of throwing, so that write stays. The list
     (`listMoves`) also shows a stale open move as `OUT_OF_DATE` without writing it.
 - **Applying (`applyMove`).** It takes the agreed move and changes the round through `updateRound` (7b's "never
-  through `updateRound`" applies only to Apply order), with the new option `rebuildFrom`: the visits from the agreed
-  date on are rebuilt and the visits before it stay as they are, on the old team and day. The input keeps the
-  round's name, frequency, ticks and work lines and changes only:
+  through `updateRound`" applies only to Apply order), with the new option `rebuildFrom`. The move applies from the
+  agreed date, or from today when that date has passed while the move waited (it is not refused). Which visits are
+  rebuilt:
+  - a team-only move rebuilds from the date it applies from: the visits before it stay as they are, on the old
+    team;
+  - a change of weekday rebuilds from the Monday of the week in which the new weekday starts. The "earlier
+    visits" that stay, on the old team and weekday, are those before that Monday. So the change-over week has
+    exactly one visit, on the new weekday, whichever day of the week the agreed date falls on: Monday to Tuesday
+    agreed from a Tuesday drops that week's Monday instead of doubling the week, and Tuesday to Monday agreed from
+    a Tuesday keeps that Tuesday instead of leaving the week empty. A fortnightly round works the same within its
+    cycle week.
+
+  `updateRound` never rebuilds from before today. The input keeps the round's name, frequency, ticks and work lines
+  and changes only:
   - the team (the move's team);
   - the start date (`newStartDate`, above), so the round's weekday follows;
   - the `dayPosition`: the planner's number for the round at its new place, worked out again from the data as it is
@@ -1242,8 +1263,14 @@ planner.
   The `newPosition` column holds the number found when the move was suggested; Apply does not read it. The move is
   applied even if it no longer looks best, because the client agreed to it. The status is written first
   (conditional on the status it was read with), so a second Apply that read the old status stops before touching
-  the round. `rebuildFrom` is used only when it is later than today; the other callers of `updateRound` are
-  unchanged.
+  the round. `rebuildFrom` is used only when it is later than today.
+
+- **Change made in `updateRound` (`jobs/rounds.ts`) for this stage.** An edit that keeps a start date that is still
+  in the future rebuilds from the Monday of the start week (or today, if that is later), not from today, unless
+  `rebuildFrom` is later still. After a change of weekday the round keeps its old-weekday visits up to the week its
+  new weekday starts, and the visit refresh never makes visits before a round's start, so rebuilding them from
+  today would drop them for good. A round that was never moved has no visits before its start, so for it nothing
+  changes. An edit that changes the start date rebuilds from today, as before.
 
 - **Change made in the visit refresh (`jobs/sync.ts`) for this stage.** The refresh used to take a round off a visit
   dated before the later of the round's own start date and the agreement's start date. It now does so only when the
@@ -1285,7 +1312,13 @@ planner.
   characters. Migration `20261214120000_route_moves`.
 - **The Moves page.** `apps/admin/src/app/(staff)/jobs/routes/moves/` (the page, `move-card.tsx`, `actions.ts`),
   linked from the Routes page. Owner and manager only. A Find improvements button, then the lists Suggestions, To
-  discuss and Agreed, and History (applied, declined and out of date, newest 50, collapsed). Each card shows the
+  discuss and Agreed; then Needs attention, shown only when it has something: a move that went out of date after
+  staff spoke to the client (talked about or agreed, neither applied nor declined, `needsAttention`), with the words
+  "This changed after you spoke to the client. Tell the client the plan has changed, then run Find improvements
+  again." and no buttons; then History (applied, declined and the other out of date moves, newest 50, collapsed).
+  A Find or a step whose transaction timed out (Prisma `P2028`) or hit a deadlock or write conflict (`P2034`) goes
+  back to the page with the notice "That took too long or clashed with another change. Try again in a moment."
+  (code `busy`, `isBusyError` in `apps/admin/src/lib/route-notice.ts`). Each card shows the
   property, the change of weekday and team, the driving saved, the score gain, and each team's weekly hours and
   gardens before and after. The page allows 120 seconds and Find runs in a transaction with a 100 second limit,
   because simulating the week takes longer than the usual limit.
@@ -1305,17 +1338,19 @@ planner.
 - Apply sets only the moved round's `dayPosition`. The other rounds on the old and new days are not renumbered.
 - The agreed date must be today or later and at most 28 days ahead (`MOVE_AGREE_DAYS`), so every visit before it
   already exists and stays untouched. A later date is refused.
-- An ordinary edit of a moved round (another change in the round form) rebuilds from today, not from the agreed
-  date. It can drop the visits that were kept on the old weekday between today and the new start date, which only
-  happens inside the 28 day window.
+- An ordinary edit of a moved round before its new start keeps the old-weekday visits before the start week, but a
+  change of work lines does not reach them: they keep the work they had.
+- A change of weekday applied on the very day it starts, when that week's old weekday has already passed (Monday to
+  Tuesday applied on a Tuesday), cannot rebuild from before today: that week keeps its Monday and gets the Tuesday.
 - The search stops after 60,000 day simulations. On a large set of rounds it can end early and the page says so;
   press Find again after changing something, or accept the partial result. It is fine for a small business.
 - A property takes part only with a position on the map and fresh drive times to and from the base. The Find
   result counts the running rounds that cannot (`leftOut`), but the page does not show that number. The loader
   also reads every saved travel pair among the properties of the running rounds, about 2 n squared rows for each
   mode, which is fine for a small business.
-- A stale `TO_DISCUSS` or `AGREED` move is shown as out of date in History (collapsed) and is written as such only
-  when a step or Find improvements next looks at it.
+- A stale `TO_DISCUSS` or `AGREED` move is shown under Needs attention and is written as out of date only when a
+  step or Find improvements next looks at it. Telling the client is up to staff; the page has no step to mark that
+  done, so the card stays there.
 - In a rare race between Find improvements and anonymising a customer, Find can leave one suggestion for that
   customer that is stale. It has no note; a later Find replaces it, and any step on it marks it out of date.
 - An Apply that finds the move no longer fits (the planner has no position or says it is infeasible) still follows
