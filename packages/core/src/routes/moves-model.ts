@@ -340,11 +340,15 @@ export function evaluateMove(model: Model, roundId: string, to: Target): MoveEva
   };
 }
 
-/** The planner's position number for the round at its new place (the same search as `evaluateMove`). */
+/**
+ * The planner's position number for the round at its new place (the same search as `evaluateMove`), or null
+ * when the move is infeasible there (the caller then uses its own fallback).
+ */
 export function positionIn(model: Model, roundId: string, to: Target): number | null {
   const round = roundOf(model, roundId);
   if (isLongCycle(round.frequency)) return null;
-  return planMove(model, round, to)?.newPosition ?? null;
+  const moved = planMove(model, round, to);
+  return moved && moved.feasible ? moved.newPosition : null;
 }
 
 /**

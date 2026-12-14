@@ -1,13 +1,23 @@
 // Route moves (stage 7c): finding the changes of weekday or team that improve the standing week, and the list
 // staff work through. See the 7c plan for the rules.
-import { assertRole, MANAGEMENT, type Actor } from "../customers/access";
+import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
+import { WEEKDAYS } from "../customers/schemas";
+import { lockCustomer } from "../customers/store";
 import type { Db } from "../db";
-import { logJobEvent } from "../jobs/store";
-import { toDateString } from "../quotes/reference";
-import type { RouteMoveStatusValue } from "./labels";
-import { buildModel, findMoves } from "./moves-model";
+import { updateRound } from "../jobs/rounds";
+import { DAY_POSITION_MAX, type RoundInput } from "../jobs/schemas";
+import { lockProperties, lockTeams, logJobEvent, type JobStore } from "../jobs/store";
+import {
+  addDays,
+  fromDateString,
+  isValidDateString,
+  toDateString,
+  todaySA,
+} from "../quotes/reference";
+import { ROUTE_MESSAGES, type RouteMoveStatusValue } from "./labels";
+import { buildModel, findMoves, positionIn } from "./moves-model";
 import { readMoveModel } from "./moves-load";
-import { targetKey, type Target, type TeamLoad } from "./moves-score";
+import { newStartDate, targetKey, weekdayName, type Target, type TeamLoad } from "./moves-score";
 
 /** What `readMoveModel`, the audit trail and the move writes need. Callers inside `inTx` pass the transaction. */
 export type MoveWriteStore = Pick<
@@ -273,4 +283,302 @@ export async function listMoves(
       declinedAt: row.declinedAt,
     };
   });
+}
+
+// --- the steps staff take: talk to the client, record the answer, apply -----------------------------------
+
+/** What the steps need: the move tables and audit, and everything `updateRound` needs. */
+export type MoveStepStore = MoveWriteStore & JobStore;
+
+/** A step's answer. A move found out of date is written OUT_OF_DATE and reported, not thrown, so the write stays. */
+export type MoveStepResult = { ok: true } | { ok: false; reason: "out-of-date" };
+
+/** How many days ahead an agreed date may be. */
+export const MOVE_AGREE_DAYS = 28;
+const MOVE_NOTE_MAX = 1000;
+
+const STEP_MOVE_SELECT = {
+  id: true,
+  status: true,
+  roundId: true,
+  fromTeamId: true,
+  fromWeekday: true,
+  toTeamId: true,
+  toWeekday: true,
+  roundUpdatedAt: true,
+  effectiveDate: true,
+  toTeam: { select: { archivedAt: true } },
+  round: {
+    select: {
+      ...STALE_ROUND_SELECT,
+      propertyId: true,
+      teamId: true,
+      property: { select: { customerId: true, customer: { select: { anonymisedAt: true } } } },
+    },
+  },
+} as const;
+
+async function readStepMove(store: MoveStepStore, moveId: string) {
+  const move = await store.routeMove.findUnique({
+    where: { id: moveId },
+    select: STEP_MOVE_SELECT,
+  });
+  if (!move) throw new DomainError(ROUTE_MESSAGES.moveNotFound);
+  return move;
+}
+
+/**
+ * Reads a move and takes the locks for changing it and its round, in the order used everywhere: the customer,
+ * the property, then the teams (the move's two, and those of the property's open rounds, as `updateRound`
+ * takes them). The move is read again under the locks, and that second read is the one acted on. The global
+ * Find improvements lock is not taken here (it would come after these and invert the order); every status
+ * write is conditional on the status read instead.
+ */
+async function lockedMove(store: MoveStepStore, moveId: string) {
+  const first = await readStepMove(store, moveId);
+  const { round } = first;
+  // An anonymised customer cannot be locked (or changed); the stale check below then marks the move.
+  if (round.property.customer.anonymisedAt === null) {
+    await lockCustomer(store, round.property.customerId);
+  }
+  await lockProperties(store, [round.propertyId]);
+  const open = await store.round.findMany({
+    where: { propertyId: round.propertyId, endedAt: null },
+    select: { teamId: true },
+  });
+  await lockTeams(store, [
+    first.fromTeamId,
+    first.toTeamId,
+    round.teamId,
+    ...open.map((r) => r.teamId),
+  ]);
+  return readStepMove(store, moveId);
+}
+
+type StepMove = Awaited<ReturnType<typeof readStepMove>>;
+
+/** Writes a status change only if the move still has the status it was read with. */
+async function writeStatus(
+  store: MoveStepStore,
+  move: StepMove,
+  data: Parameters<MoveStepStore["routeMove"]["updateMany"]>[0]["data"],
+): Promise<void> {
+  const { count } = await store.routeMove.updateMany({
+    where: { id: move.id, status: move.status },
+    data,
+  });
+  if (count !== 1) throw new DomainError(ROUTE_MESSAGES.moveWrongStep);
+}
+
+/**
+ * Checks the status is one the step starts from, then whether the move still holds. A move that no longer
+ * holds is written OUT_OF_DATE (with its audit line) and the step's answer is returned.
+ */
+async function checkStep(
+  store: MoveStepStore,
+  actor: Actor,
+  move: StepMove,
+  allowed: readonly RouteMoveStatusValue[],
+): Promise<MoveStepResult> {
+  if (!allowed.includes(move.status)) throw new DomainError(ROUTE_MESSAGES.moveWrongStep);
+  if (!isStale(move, move.round)) return { ok: true };
+  await writeStatus(store, move, { status: "OUT_OF_DATE" });
+  await logJobEvent(store, actor, "route.move.out_of_date", "route_move", move.id, {
+    roundId: move.roundId,
+    was: move.status,
+  });
+  return { ok: false, reason: "out-of-date" };
+}
+
+const noteOf = (text: string | undefined): string | null => {
+  const note = (text ?? "").trim().slice(0, MOVE_NOTE_MAX).trim();
+  return note === "" ? null : note;
+};
+
+/** SUGGESTED to TO_DISCUSS: staff will talk to the client. The note is optional. Run it in a transaction. */
+export async function talkToClient(
+  store: MoveStepStore,
+  actor: Actor,
+  moveId: string,
+  note?: string,
+): Promise<MoveStepResult> {
+  assertRole(actor, MANAGEMENT);
+  const move = await lockedMove(store, moveId);
+  const check = await checkStep(store, actor, move, ["SUGGESTED"]);
+  if (!check.ok) return check;
+  await writeStatus(store, move, {
+    status: "TO_DISCUSS",
+    note: noteOf(note),
+    discussedById: actor.id,
+    discussedAt: new Date(),
+  });
+  await logJobEvent(store, actor, "route.move.to_discuss", "route_move", move.id, {
+    roundId: move.roundId,
+  });
+  return { ok: true };
+}
+
+/**
+ * TO_DISCUSS to AGREED: the client agreed, from `effectiveDate` ("YYYY-MM-DD", today up to 28 days ahead).
+ * Run it in a transaction.
+ */
+export async function recordAgreed(
+  store: MoveStepStore,
+  actor: Actor,
+  moveId: string,
+  effectiveDate: string,
+  now: Date = new Date(),
+): Promise<MoveStepResult> {
+  assertRole(actor, MANAGEMENT);
+  const today = todaySA(now);
+  if (
+    !isValidDateString(effectiveDate) ||
+    effectiveDate < today ||
+    effectiveDate > addDays(today, MOVE_AGREE_DAYS)
+  ) {
+    throw new DomainError(ROUTE_MESSAGES.moveBadDate);
+  }
+  const move = await lockedMove(store, moveId);
+  const check = await checkStep(store, actor, move, ["TO_DISCUSS"]);
+  if (!check.ok) return check;
+  await writeStatus(store, move, {
+    status: "AGREED",
+    effectiveDate: fromDateString(effectiveDate),
+    agreedById: actor.id,
+    agreedAt: now,
+  });
+  await logJobEvent(store, actor, "route.move.agreed", "route_move", move.id, {
+    roundId: move.roundId,
+    effectiveDate,
+  });
+  return { ok: true };
+}
+
+/**
+ * SUGGESTED, TO_DISCUSS or AGREED to DECLINED, with the reason kept as the note. `addLimit` on a change of
+ * weekday takes the declined weekday off the property's allowed weekdays (none set means every day); a limit
+ * that would leave no weekday is refused. On a team-only move it does nothing. Run it in a transaction.
+ */
+export async function recordDeclined(
+  store: MoveStepStore,
+  actor: Actor,
+  moveId: string,
+  input: { reason: string; addLimit?: boolean },
+): Promise<MoveStepResult> {
+  assertRole(actor, MANAGEMENT);
+  const reason = noteOf(input.reason);
+  if (reason === null) throw new DomainError(ROUTE_MESSAGES.moveNoteNeeded);
+  const move = await lockedMove(store, moveId);
+  const check = await checkStep(store, actor, move, ["SUGGESTED", "TO_DISCUSS", "AGREED"]);
+  if (!check.ok) return check;
+
+  const limit = input.addLimit === true && move.toWeekday !== move.fromWeekday;
+  if (limit) {
+    const property = await store.property.findUniqueOrThrow({
+      where: { id: move.round.propertyId },
+      select: { allowedWeekdays: true },
+    });
+    const current = property.allowedWeekdays.length === 0 ? WEEKDAYS : property.allowedWeekdays;
+    const left = WEEKDAYS.filter((day) => current.includes(day) && day !== move.toWeekday);
+    if (left.length === 0) throw new DomainError(ROUTE_MESSAGES.moveLimitNone);
+    await store.property.update({
+      where: { id: move.round.propertyId },
+      data: { allowedWeekdays: left },
+      select: { id: true },
+    });
+  }
+  await writeStatus(store, move, {
+    status: "DECLINED",
+    note: reason,
+    declinedById: actor.id,
+    declinedAt: new Date(),
+  });
+  await logJobEvent(store, actor, "route.move.declined", "route_move", move.id, {
+    roundId: move.roundId,
+    limitAdded: limit,
+  });
+  return { ok: true };
+}
+
+/**
+ * The round's position on its new day when the planner has none: one after the highest position of the target
+ * team's open rounds on that weekday, at least 1 and at most `DAY_POSITION_MAX`.
+ */
+async function fallbackPosition(
+  store: MoveStepStore,
+  roundId: string,
+  to: Target,
+): Promise<number> {
+  const rounds = await store.round.findMany({
+    where: { teamId: to.teamId, endedAt: null, id: { not: roundId } },
+    select: { startDate: true, dayPosition: true },
+  });
+  const onDay = rounds
+    .filter((r) => weekdayName(toDateString(r.startDate)) === to.weekday)
+    .map((r) => r.dayPosition);
+  return Math.min(DAY_POSITION_MAX, Math.max(0, ...onDay) + 1);
+}
+
+/**
+ * AGREED to APPLIED: the round gets its new team, weekday and position from the agreed date on, through
+ * `updateRound` (rebuilding from that date, so the visits before it stay as they are). Applied even when the
+ * move no longer looks best: the client agreed to it. Run it in a transaction.
+ */
+export async function applyMove(
+  store: MoveStepStore,
+  actor: Actor,
+  moveId: string,
+  now: Date = new Date(),
+): Promise<MoveStepResult> {
+  assertRole(actor, MANAGEMENT);
+  const move = await lockedMove(store, moveId);
+  const check = await checkStep(store, actor, move, ["AGREED"]);
+  if (!check.ok) return check;
+  const effective = move.effectiveDate ? toDateString(move.effectiveDate) : null;
+  if (effective === null || effective < todaySA(now)) {
+    throw new DomainError(ROUTE_MESSAGES.moveBadDate);
+  }
+
+  const round = await store.round.findUniqueOrThrow({
+    where: { id: move.roundId },
+    select: {
+      name: true,
+      frequency: true,
+      startDate: true,
+      allTeams: true,
+      bakkieStays: true,
+      items: { orderBy: { sortOrder: "asc" }, select: { description: true } },
+    },
+  });
+  const to: Target = { teamId: move.toTeamId, weekday: move.toWeekday };
+  const load = await readMoveModel(store);
+  const planned =
+    !("problem" in load) && load.input.rounds.some((r) => r.id === move.roundId)
+      ? positionIn(buildModel(load.input), move.roundId, to)
+      : null;
+  const position = planned ?? (await fallbackPosition(store, move.roundId, to));
+
+  const input: RoundInput = {
+    name: round.name,
+    teamId: move.toTeamId,
+    frequency: round.frequency,
+    startDate: newStartDate(
+      { startDate: toDateString(round.startDate), frequency: round.frequency },
+      to,
+      effective,
+    ),
+    dayPosition: position,
+    allTeams: round.allTeams,
+    bakkieStays: round.bakkieStays,
+    items: round.items.map((item) => item.description),
+  };
+  // The status first, so a second apply that read the old status stops before touching the round.
+  await writeStatus(store, move, { status: "APPLIED", appliedAt: now, appliedById: actor.id });
+  await updateRound(store, actor, move.roundId, input, now, { rebuildFrom: effective });
+  await logJobEvent(store, actor, "route.move.applied", "route_move", move.id, {
+    roundId: move.roundId,
+    toTeamId: move.toTeamId,
+    toWeekday: move.toWeekday,
+  });
+  return { ok: true };
 }

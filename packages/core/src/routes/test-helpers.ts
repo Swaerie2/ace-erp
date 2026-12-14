@@ -1,7 +1,9 @@
 // Made-up rows for the route tests, written inside the test's rolled-back transaction.
 
 import type { Prisma } from "../generated/prisma/client";
-import { makeJobProperty, makeTeam, makeVisit } from "../jobs/test-helpers";
+import { makeJobProperty, makeTeam, makeVisit, manager } from "../jobs/test-helpers";
+import { toDateString } from "../quotes/reference";
+import { weekdayName } from "./moves-score";
 import type { RouteSettingsInput } from "./schemas";
 import { ROUTE_SETTINGS_ID } from "./settings";
 
@@ -159,4 +161,33 @@ export async function makePlanDay(
     });
   }
   return { teamId, propertyIds, visitIds };
+}
+
+/**
+ * A route move for a round, as if suggested now: from the round's own team and weekday, with a snapshot of the
+ * round's current "last changed" time. By default it moves the round to Tuesday on the same team.
+ */
+export async function makeMove(
+  tx: Tx,
+  over: Partial<Prisma.RouteMoveUncheckedCreateInput> & { roundId: string },
+) {
+  const round = await tx.round.findUniqueOrThrow({
+    where: { id: over.roundId },
+    select: { teamId: true, startDate: true, updatedAt: true },
+  });
+  return tx.routeMove.create({
+    data: {
+      fromTeamId: round.teamId,
+      fromWeekday: weekdayName(toDateString(round.startDate)),
+      toTeamId: round.teamId,
+      toWeekday: "Tuesday",
+      savedMinutes: 10,
+      scoreGain: 10,
+      teamsBefore: [],
+      teamsAfter: [],
+      roundUpdatedAt: round.updatedAt,
+      createdById: manager.id,
+      ...over,
+    },
+  });
 }

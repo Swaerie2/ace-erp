@@ -140,6 +140,13 @@ describe("evaluateMove", () => {
     expect(evaluateMove(model, "r10", { teamId: "a", weekday: "Tuesday" })).toBeNull();
   });
 
+  it("gives no position for a move that would put the new day over its length", () => {
+    // Alone on Monday the long round fits the day; with Tuesday's two it does not.
+    const model = modelOf(worldA({ onSiteMinutes: 440 }));
+    expect(evaluateMove(model, "r10", { teamId: "a", weekday: "Tuesday" })).toBeNull();
+    expect(positionIn(model, "r10", { teamId: "a", weekday: "Tuesday" })).toBeNull();
+  });
+
   it("keeps a joint round in every team's list and never offers a team change", () => {
     const rounds = worldA({ allTeams: true });
     const model = modelOf(rounds);

@@ -311,7 +311,8 @@ async function findRound(store: Pick<JobStore, "round">, id: string) {
 }
 
 /**
- * Rebuilds a round's unstarted visits from today on after an edit: it comes off the visits nobody moved or
+ * Rebuilds a round's unstarted visits from `today` on after an edit (`today` may be a later date, see
+ * `updateRound`'s `rebuildFrom`): it comes off the visits nobody moved or
  * skipped (a visit left with no round is deleted, and the refresh makes the new ones), and where the work
  * changed, the work on the moved or skipped ones is replaced. Started visits are never touched.
  */
@@ -321,6 +322,7 @@ async function rebuildVisits(
   items: readonly string[],
   itemsChanged: boolean,
   today: string,
+  startDate: string,
 ): Promise<void> {
   // Every unstarted visit of the property: the refresh that follows may join or remove any of them.
   const open = await store.visit.findMany({
@@ -333,23 +335,29 @@ async function rebuildVisits(
   const links = (
     await store.visitRound.findMany({
       where: { roundId: round.id, visit: unstartedFrom(today) },
-      select: { visitId: true, visit: { select: { status: true, adjusted: true } } },
+      select: {
+        visitId: true,
+        roundDate: true,
+        visit: { select: { status: true, adjusted: true } },
+      },
     })
   ).filter((link) => locked.has(link.visitId));
-  // A visit moved by hand, or skipped, is kept (decision 4 of the plan).
-  const byHand = (link: (typeof links)[number]) =>
-    link.visit.adjusted || link.visit.status === "SKIPPED";
+  // A visit moved by hand, or skipped, is kept (decision 4 of the plan), unless its round date is now before
+  // the round's start (the refresh leaves links dated before the start to the edit that moved the start).
+  const kept = (link: (typeof links)[number]) =>
+    (link.visit.adjusted || link.visit.status === "SKIPPED") &&
+    toDateString(link.roundDate) >= startDate;
   await removeRoundsFromVisits(
     store,
-    links.filter((l) => !byHand(l)).map((l) => ({ visitId: l.visitId, roundId: round.id })),
+    links.filter((l) => !kept(l)).map((l) => ({ visitId: l.visitId, roundId: round.id })),
     today,
   );
-  const kept = [...new Set(links.filter(byHand).map((l) => l.visitId))];
-  if (itemsChanged && kept.length > 0) {
-    await store.visitItem.deleteMany({ where: { roundId: round.id, visitId: { in: kept } } });
+  const keptIds = [...new Set(links.filter(kept).map((l) => l.visitId))];
+  if (itemsChanged && keptIds.length > 0) {
+    await store.visitItem.deleteMany({ where: { roundId: round.id, visitId: { in: keptIds } } });
     await appendRoundWork(
       store,
-      kept.map((visitId) => ({ visitId, roundId: round.id, items })),
+      keptIds.map((visitId) => ({ visitId, roundId: round.id, items })),
     );
   }
 }
@@ -373,6 +381,9 @@ const TICKS_ONLY = new Set(["name", "allTeams", "bakkieStays"]);
  * are rebuilt, except ones moved or skipped by hand, which stay (their work is replaced if it changed), and
  * the property's visits are refreshed.
  *
+ * `rebuildFrom` ("YYYY-MM-DD", used when a route move is applied) rebuilds from that date instead of today when
+ * it is later: the visits before it are left as they are, still linked to the round, on its old team and day.
+ *
  * Run it in a transaction: it takes the customer, property, team and visit locks and writes several rows.
  */
 export async function updateRound(
@@ -381,9 +392,12 @@ export async function updateRound(
   roundId: string,
   input: RoundInput,
   now: Date = new Date(),
+  opts: { rebuildFrom?: string } = {},
 ): Promise<{ id: string }> {
   assertRole(actor, MANAGEMENT);
   const today = todaySA(now);
+  const from =
+    opts.rebuildFrom !== undefined && opts.rebuildFrom > today ? opts.rebuildFrom : today;
   const check = async () => {
     const round = await findRound(store, roundId);
     if (round.endedAt) throw new DomainError(JOB_MESSAGES.roundEnded);
@@ -436,7 +450,7 @@ export async function updateRound(
     });
   }
   if (changed.some((field) => !TICKS_ONLY.has(field))) {
-    await rebuildVisits(store, round, items, changed.includes("items"), today);
+    await rebuildVisits(store, round, items, changed.includes("items"), from, data.startDate);
   }
   await logJobEvent(store, actor, "round.updated", "round", round.id, {
     propertyId: round.propertyId,
