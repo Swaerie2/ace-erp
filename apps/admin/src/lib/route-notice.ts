@@ -21,11 +21,9 @@ export const ROUTE_ERROR_NOTICES: Record<string, NoticeText> = {
   "same-place": { text: ROUTE_MESSAGES.samePlace, ok: false },
   "property-not-found": { text: JOB_MESSAGES.propertyNotFound, ok: false },
   "plan-day-changed": { text: ROUTE_MESSAGES.planDayChanged, ok: false },
-  "plan-closed": { text: "That day can no longer be planned.", ok: false },
-  "plan-too-large": {
-    text: "That day is too large to plan: at most 6 teams and 20 stops a team.",
-    ok: false,
-  },
+  "plan-closed": { text: ROUTE_MESSAGES.planClosed, ok: false },
+  "plan-too-large": { text: ROUTE_MESSAGES.planTooLarge, ok: false },
+  "plan-positions": { text: ROUTE_MESSAGES.planPositions, ok: false },
   "plan-bad-date": { text: ROUTE_MESSAGES.planBadDate, ok: false },
   cannot: { text: "That could not be done. Refresh the page and try again.", ok: false },
 };
@@ -61,6 +59,8 @@ export function routeNoticeCode(error: unknown): string {
       return "plan-closed";
     case ROUTE_MESSAGES.planTooLarge:
       return "plan-too-large";
+    case ROUTE_MESSAGES.planPositions:
+      return "plan-positions";
     case ROUTE_MESSAGES.planBadDate:
       return "plan-bad-date";
     default:

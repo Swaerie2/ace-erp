@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Prisma } from "../generated/prisma/client";
 import { makeJobProperty } from "../jobs/test-helpers";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
+import { lockRouteTests } from "./test-helpers";
 
 // Database protections for Module 7 stage 7a. These need the 20261211120000_route_places migration applied.
 
@@ -73,6 +74,7 @@ describe.skipIf(!dbTestsEnabled)("route places database protections", () => {
       tx.routeSettings.create({ data: { id: "singleton", baseLatitude: -26.2 } }),
     );
     await withRollback(async (tx) => {
+      await lockRouteTests(tx);
       await tx.routeSettings.deleteMany({});
       const row = await tx.routeSettings.create({ data: { id: "singleton" } });
       expect(row).toMatchObject({

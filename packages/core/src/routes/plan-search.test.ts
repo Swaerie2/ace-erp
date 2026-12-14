@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PlanInput, PlanStop } from "./plan";
-import { improveDay, numberDay, planSizeProblem } from "./plan-search";
+import {
+  MAX_PLAN_STOPS_PER_TEAM,
+  improveDay,
+  numberDay,
+  planSizeProblem,
+  positionsTooMany,
+} from "./plan-search";
 
 const stop = (id: string, over: Partial<PlanStop> = {}): PlanStop => ({
   id,
@@ -158,5 +164,31 @@ describe("numberDay", () => {
   it("numbers nothing when there are no stops", () => {
     expect(numberDay([], joint).size).toBe(0);
     expect(numberDay([{ teamId: "T1", stopIds: [] }], joint).size).toBe(0);
+  });
+});
+
+describe("positionsTooMany", () => {
+  const own = (team: string, count: number) =>
+    Array.from({ length: count }, (_, i) => `${team}${i + 1}`);
+  const joint = (id: string) => id === "J" || id === "K";
+
+  it("is false for an ordinary day", () => {
+    expect(positionsTooMany([{ teamId: "T1", stopIds: ["a", "J", "b"] }], joint)).toBe(false);
+    expect(positionsTooMany([], joint)).toBe(false);
+  });
+
+  it("is true when joint stops chain long own stretches within 3 teams of 20 stops, past position 50", () => {
+    // Own stretches of 18, 18 and 19 stops, one after another, split by two joint stops.
+    const orders = [
+      { teamId: "T1", stopIds: [...own("a", 18), "J", "K"] },
+      { teamId: "T2", stopIds: ["J", ...own("b", 18), "K"] },
+      { teamId: "T3", stopIds: ["K", ...own("c", 19)] },
+    ];
+    for (const order of orders) {
+      expect(order.stopIds.length).toBeLessThanOrEqual(MAX_PLAN_STOPS_PER_TEAM);
+    }
+    expect(planSizeProblem(orders)).toBeNull();
+    expect(Math.max(...numberDay(orders, joint).values())).toBeGreaterThan(50);
+    expect(positionsTooMany(orders, joint)).toBe(true);
   });
 });

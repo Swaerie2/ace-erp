@@ -4,6 +4,7 @@ import {
   isValidDateString,
   MANAGEMENT,
   planDay,
+  ROUTE_MESSAGES,
   todaySA,
   type LeftOut,
 } from "@ace/core";
@@ -38,8 +39,6 @@ const LEFT_OUT_WORDS: Record<LeftOut["reason"], string> = {
   "no-location": "needs a location",
   "no-travel-times": "needs travel times",
 };
-
-const TOO_LARGE = "That day is too large to plan: at most 6 teams and 20 stops a team.";
 
 export default async function PlanDayPage({
   searchParams,
@@ -110,7 +109,11 @@ export default async function PlanDayPage({
           </Link>
         </p>
       ) : problem ? (
-        <p className="text-sm text-charcoal">{TOO_LARGE}</p>
+        <p className="text-sm text-charcoal">
+          {problem === "too-many-positions"
+            ? ROUTE_MESSAGES.planPositions
+            : ROUTE_MESSAGES.planTooLarge}
+        </p>
       ) : (
         <>
           {day.leftOut.length > 0 ? (

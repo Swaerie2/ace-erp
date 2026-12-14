@@ -4,7 +4,7 @@ import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/ac
 import type { Db } from "../db";
 import { DAY_POSITION_MAX } from "../jobs/schemas";
 import { checked, lockProperties, lockTeams, lockVisits, logJobEvent } from "../jobs/store";
-import { isValidDateString } from "../quotes/reference";
+import { fromDateString, isValidDateString } from "../quotes/reference";
 import { ROUTE_MESSAGES } from "./labels";
 import type { TeamOrder } from "./plan";
 import {
@@ -13,6 +13,7 @@ import {
   MAX_PLAN_TEAMS,
   numberDay,
   planSizeProblem,
+  positionsTooMany,
   type PlanSizeProblem,
   type Suggestion,
 } from "./plan-search";
@@ -21,7 +22,7 @@ import { PLAN_STATUSES, readPlanDay, type PlanDay, type PlanStore } from "./plan
 export type PlanResult = {
   day: PlanDay;
   suggestion: Suggestion | null;
-  problem: PlanSizeProblem | "no-base" | null;
+  problem: PlanSizeProblem | "no-base" | "too-many-positions" | null;
 };
 
 async function computePlan(store: PlanStore, date: string, now: Date): Promise<PlanResult> {
@@ -30,7 +31,13 @@ async function computePlan(store: PlanStore, date: string, now: Date): Promise<P
   if (!day.baseReady) return { day, suggestion: null, problem: "no-base" };
   const problem = planSizeProblem(day.orders);
   if (problem) return { day, suggestion: null, problem };
-  return { day, suggestion: improveDay(day.input, day.orders), problem: null };
+  const suggestion = improveDay(day.input, day.orders);
+  // Only the suggested order is ever written, and only when it is better than today's.
+  const isJoint = (id: string) => day.stops.get(id)?.joint === true;
+  if (suggestion.improved && positionsTooMany(suggestion.suggested.orders, isJoint)) {
+    return { day, suggestion: null, problem: "too-many-positions" };
+  }
+  return { day, suggestion, problem: null };
 }
 
 /** The day's current order and the suggested one. Reads only; nothing is written. */
@@ -91,7 +98,11 @@ export async function applyDayOrder(
     if (result.day.closed) throw new DomainError(ROUTE_MESSAGES.planClosed);
     if (!result.suggestion) {
       throw new DomainError(
-        result.problem === "no-base" ? ROUTE_MESSAGES.noBase : ROUTE_MESSAGES.planTooLarge,
+        result.problem === "no-base"
+          ? ROUTE_MESSAGES.noBase
+          : result.problem === "too-many-positions"
+            ? ROUTE_MESSAGES.planPositions
+            : ROUTE_MESSAGES.planTooLarge,
       );
     }
     const { suggested, current } = result.suggestion;
@@ -113,8 +124,10 @@ export async function applyDayOrder(
     store,
     first.day.teams.map((team) => team.id),
   );
+  // Only the links made for this very date: a visit moved here by hand from another day keeps its round's own date.
+  const roundDate = fromDateString(data.date);
   const links = await store.visitRound.findMany({
-    where: { visitId: { in: visitIds }, round: { endedAt: null } },
+    where: { visitId: { in: visitIds }, roundDate, round: { endedAt: null } },
     select: { roundId: true },
   });
   for (const roundId of [...new Set(links.map((link) => link.roundId))].sort()) {
@@ -129,7 +142,7 @@ export async function applyDayOrder(
   const isJoint = (id: string) => held.day.stops.get(id)?.joint === true;
   const numbers = numberDay(held.suggestion.suggested.orders, isJoint);
   if (Math.max(0, ...numbers.values()) > DAY_POSITION_MAX) {
-    throw new DomainError(ROUTE_MESSAGES.planTooLarge);
+    throw new DomainError(ROUTE_MESSAGES.planPositions);
   }
 
   let visits = 0;
@@ -141,12 +154,16 @@ export async function applyDayOrder(
   }
   let rounds = 0;
   const heldLinks = await store.visitRound.findMany({
-    where: { visitId: { in: [...numbers.keys()] }, round: { endedAt: null } },
+    where: { visitId: { in: [...numbers.keys()] }, roundDate, round: { endedAt: null } },
     select: { visitId: true, roundId: true, round: { select: { dayPosition: true } } },
   });
+  const written = new Set<string>();
   for (const link of heldLinks) {
     const position = numbers.get(link.visitId);
-    if (position === undefined || link.round.dayPosition === position) continue;
+    // Each round is written once, however many of the day's visits link to it.
+    if (position === undefined || written.has(link.roundId)) continue;
+    written.add(link.roundId);
+    if (link.round.dayPosition === position) continue;
     await store.round.update({
       where: { id: link.roundId },
       data: { dayPosition: position },

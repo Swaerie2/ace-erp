@@ -90,10 +90,51 @@ describe.skipIf(!dbTestsEnabled)("applyDayOrder", () => {
       expect(round.dayPosition).toBe(now[visitIds.P!]);
       const visit = await tx.visit.findUniqueOrThrow({ where: { id: visitIds.P! } });
       expect(visit.adjusted).toBe(false);
-      const logged = await tx.auditLog.findFirst({ where: { action: "route.plan_applied" } });
+      const logged = await tx.auditLog.findFirst({
+        where: { action: "route.plan_applied", entityId: PLAN_DATE },
+      });
       expect(logged).not.toBeNull();
       expect(logged!.entityType).toBe("route_day_plan");
       expect(logged!.entityId).toBe(PLAN_DATE);
+    });
+  });
+
+  it("leaves the standing position of a round alone when its visit was moved here from another day", async () => {
+    await withRollback(async (tx) => {
+      const { teamId, propertyIds, visitIds } = await makePlanDay(tx);
+      const normalRound = await makeRound(tx, {
+        propertyId: propertyIds.P!,
+        teamId,
+        dayPosition: 1,
+      });
+      await tx.visitRound.create({
+        data: { visitId: visitIds.P!, roundId: normalRound, roundDate: fromDateString(PLAN_DATE) },
+      });
+      // Q's visit was moved onto this day by hand: it still links to its round with the round's own date.
+      const movedRound = await makeRound(tx, {
+        propertyId: propertyIds.Q!,
+        teamId,
+        dayPosition: 7,
+      });
+      await tx.visitRound.create({
+        data: {
+          visitId: visitIds.Q!,
+          roundId: movedRound,
+          roundDate: fromDateString("2099-06-09"),
+        },
+      });
+      const { suggestion } = await planDay(tx, manager, PLAN_DATE, PLAN_NOW);
+      const orders = suggestion!.suggested.orders
+        .filter((o) => o.stopIds.length > 0)
+        .map((o) => ({ teamId: o.teamId, stopIds: [...o.stopIds] }));
+      const result = await applyDayOrder(tx, manager, { date: PLAN_DATE, orders }, PLAN_NOW);
+      const now = await positions(tx, Object.values(visitIds));
+      expect(now[visitIds.P!]).not.toBe(1); // the visit moved, so the normal round follows it
+      expect(result.rounds).toBe(1);
+      expect((await tx.round.findUniqueOrThrow({ where: { id: normalRound } })).dayPosition).toBe(
+        now[visitIds.P!],
+      );
+      expect((await tx.round.findUniqueOrThrow({ where: { id: movedRound } })).dayPosition).toBe(7);
     });
   });
 
@@ -107,7 +148,11 @@ describe.skipIf(!dbTestsEnabled)("applyDayOrder", () => {
         PLAN_NOW,
       );
       expect(result).toEqual({ visits: 0, rounds: 0 });
-      expect(await tx.auditLog.findFirst({ where: { action: "route.plan_applied" } })).toBeNull();
+      expect(
+        await tx.auditLog.findFirst({
+          where: { action: "route.plan_applied", entityId: PLAN_DATE },
+        }),
+      ).toBeNull();
     });
   });
 

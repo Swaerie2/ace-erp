@@ -50,7 +50,10 @@ describe.skipIf(!dbTestsEnabled)("travel times", () => {
       expect(await tx.mapsUsage.findFirst({ where: { kind: "ROUTE_PAIRS" } })).toMatchObject({
         count: 20,
       });
-      const line = await tx.auditLog.findFirst({ where: { action: "route.travel_times_updated" } });
+      const line = await tx.auditLog.findFirst({
+        where: { action: "route.travel_times_updated" },
+        orderBy: { at: "desc" },
+      });
       expect(line?.after).toEqual({ pairs: 14, capReached: false });
     });
   });
@@ -121,7 +124,10 @@ describe.skipIf(!dbTestsEnabled)("travel times", () => {
       );
       // The 4 by 4 drive rectangle is one request; the walks wait.
       expect(first).toEqual({ fetched: 12, remaining: 2, capReached: false });
-      const line = await tx.auditLog.findFirst({ where: { action: "route.travel_times_updated" } });
+      const line = await tx.auditLog.findFirst({
+        where: { action: "route.travel_times_updated" },
+        orderBy: { at: "desc" },
+      });
       expect(line?.after).toEqual({ pairs: 12, capReached: false });
       const second = await refreshTravelTimes(tx, manager, {
         provider: fakeMapsProvider(),
