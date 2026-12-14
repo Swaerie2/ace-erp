@@ -67,12 +67,19 @@ export type MoveRound = {
   property: { customer: { anonymisedAt: Date | null } };
 };
 
-/** The round ended, changed since the suggestion, lost its team, or its customer was anonymised. */
-export function isStale(move: { roundUpdatedAt: Date }, round: MoveRound): boolean {
+/** The parts of a move the stale check needs: when its round last changed, and the team it would go to. */
+export type MoveForStale = { roundUpdatedAt: Date; toTeam: { archivedAt: Date | null } };
+
+/**
+ * The round ended, changed since the suggestion, lost its team, or its customer was anonymised, or the team
+ * the move would go to was archived.
+ */
+export function isStale(move: MoveForStale, round: MoveRound): boolean {
   return (
     round.endedAt !== null ||
     round.updatedAt.getTime() !== move.roundUpdatedAt.getTime() ||
     round.team.archivedAt !== null ||
+    move.toTeam.archivedAt !== null ||
     round.property.customer.anonymisedAt !== null
   );
 }
@@ -90,6 +97,10 @@ const STALE_ROUND_SELECT = {
  */
 export async function findImprovements(store: MoveWriteStore, actor: Actor): Promise<FindResult> {
   assertRole(actor, MANAGEMENT);
+  // One run at a time, so two managers cannot both replace the suggestions and leave duplicates. Taken before
+  // the model is read. Task 6 transitions do not take this lock (they use per-row locks), so no lock order
+  // can invert. count(...) because the function returns void, which a query cannot read back.
+  await store.$queryRaw`select count(pg_advisory_xact_lock(hashtextextended('ace-route-moves', 8)))`;
   const load = await readMoveModel(store);
   if ("problem" in load) return load;
 
@@ -101,6 +112,7 @@ export async function findImprovements(store: MoveWriteStore, actor: Actor): Pro
       status: true,
       roundId: true,
       roundUpdatedAt: true,
+      toTeam: { select: { archivedAt: true } },
       round: { select: STALE_ROUND_SELECT },
     },
   });
@@ -210,7 +222,7 @@ export async function listMoves(
         },
       },
       fromTeam: { select: { name: true } },
-      toTeam: { select: { name: true } },
+      toTeam: { select: { name: true, archivedAt: true } },
     },
   });
 

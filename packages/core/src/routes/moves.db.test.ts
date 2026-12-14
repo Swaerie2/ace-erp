@@ -244,6 +244,8 @@ describe.skipIf(!dbTestsEnabled)("findImprovements", () => {
         where: { action: "route.move.out_of_date", entityId: stale.id },
       });
       expect(audit).toHaveLength(1);
+      expect(audit[0]!.entityType).toBe("route_move");
+      expect(audit[0]!.after).toEqual({ roundId: world.roundIds.r10, was: "AGREED" });
     });
   });
 
