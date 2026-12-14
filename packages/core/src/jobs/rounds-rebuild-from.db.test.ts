@@ -155,4 +155,82 @@ describe.skipIf(!dbTestsEnabled)("updateRound with rebuildFrom", () => {
       ).toBe(0);
     });
   });
+  // A weekday move as `applyMove` makes it: Monday to Tuesday from 30 June, rebuilt from that week's Monday.
+  const moveToTuesday = (tx: Tx, s: Awaited<ReturnType<typeof setUp>>) =>
+    updateRound(tx, manager, s.roundId, { ...s.data, startDate: "2099-06-30" }, NOW, {
+      rebuildFrom: "2099-06-29",
+    });
+
+  it("an ordinary edit after a weekday move keeps the old-weekday visits before the new start week", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      await moveToTuesday(tx, s);
+      const moved = await visitsOf(tx, s.propertyId);
+      expect(moved.map((v) => v.date)).toEqual([
+        "2099-06-15",
+        "2099-06-22",
+        "2099-06-30",
+        "2099-07-07",
+      ]);
+
+      await updateRound(
+        tx,
+        manager,
+        s.roundId,
+        { ...s.data, startDate: "2099-06-30", items: ["ZZ E2E Mow", "ZZ E2E Edges"] },
+        NOW,
+      );
+
+      const after = await visitsOf(tx, s.propertyId);
+      expect(after.map((v) => v.date)).toEqual([
+        "2099-06-15",
+        "2099-06-22",
+        "2099-06-30",
+        "2099-07-07",
+      ]);
+      // The old-weekday visits are the same rows, untouched.
+      expect(after.slice(0, 2)).toEqual(moved.slice(0, 2));
+      for (const visit of after.slice(2)) {
+        expect(visit.work).toEqual(["ZZ E2E Mow", "ZZ E2E Edges"]);
+        expect(visit.roundIds).toEqual([s.roundId]);
+      }
+    });
+  });
+
+  it("an edit that changes the start date still rebuilds from today", async () => {
+    await withRollback(async (tx) => {
+      const s = await setUp(tx);
+      await moveToTuesday(tx, s);
+      // Now Wednesday from 1 July: the old-weekday visits before it go, as for any change of start date.
+      await updateRound(tx, manager, s.roundId, { ...s.data, startDate: "2099-07-01" }, NOW);
+      expect((await visitsOf(tx, s.propertyId)).map((v) => v.date)).toEqual([
+        "2099-07-01",
+        "2099-07-08",
+      ]);
+    });
+  });
+
+  it("an edit of a round that starts later, and has no earlier visits, rebuilds all of them as before", async () => {
+    await withRollback(async (tx) => {
+      const teamId = await makeTeam(tx);
+      const otherTeam = await makeTeam(tx);
+      const property = await makeJobProperty(tx);
+      await makeMonthlyAgreement(tx, property);
+      // A Wednesday next week.
+      const data = input(teamId, { startDate: "2099-06-24" });
+      const { id } = await createRound(tx, manager, property.propertyId, data, NOW);
+      const before = await visitsOf(tx, property.propertyId);
+      expect(before.map((v) => v.date)).toEqual(["2099-06-24", "2099-07-01", "2099-07-08"]);
+
+      await updateRound(tx, manager, id, { ...data, teamId: otherTeam }, NOW);
+
+      const after = await visitsOf(tx, property.propertyId);
+      expect(after.map((v) => [v.date, v.teamId, v.roundIds])).toEqual([
+        ["2099-06-24", otherTeam, [id]],
+        ["2099-07-01", otherTeam, [id]],
+        ["2099-07-08", otherTeam, [id]],
+      ]);
+      expect(after.some((v) => before.some((b) => b.id === v.id))).toBe(false);
+    });
+  });
 });

@@ -266,9 +266,40 @@ type MovePlan = {
   /** Replacement metrics for every model day the move touches. */
   override: Map<string, DayMetrics>;
   newPosition: number | null;
-  /** False when a new day gets more infeasible stops, or goes over the day, compared with its baseline. */
+  /**
+   * False when a new day gets more infeasible stops than its baseline, or when a team on it is newly over the
+   * length of the day (see `newlyOver`).
+   */
   feasible: boolean;
 };
+
+/** When each team on a day finishes its last garden, seconds after midnight. */
+function teamFinishes(plan: DayPlan): Map<string, number> {
+  const finish = new Map<string, number>();
+  for (const visit of plan.visits) {
+    for (const teamId of visit.teamIds) {
+      finish.set(teamId, Math.max(finish.get(teamId) ?? 0, visit.endSec));
+    }
+  }
+  return finish;
+}
+
+/**
+ * Whether a team finishes its last garden after the end of the day (the day start plus the working day length)
+ * in `after` when it did not in `before`, or finishes even later than it already did when it was over before.
+ * Judged per team, so a day on which one team is already over cannot hide another team going over.
+ */
+function newlyOver(model: Model, before: DayPlan | undefined, after: DayPlan): boolean {
+  const { dayStartMinute, dayLengthMinutes } = model.input.plan;
+  const dayEnd = (dayStartMinute + dayLengthMinutes) * 60;
+  const was = before ? teamFinishes(before) : new Map<string, number>();
+  for (const [teamId, finish] of teamFinishes(after)) {
+    if (finish <= dayEnd) continue;
+    const prior = was.get(teamId);
+    if (prior === undefined || prior <= dayEnd || finish > prior) return true;
+  }
+  return false;
+}
 
 /** Replans the days a (weekly or fortnightly) round leaves and joins. Null when it cannot be placed. */
 function planMove(model: Model, round: ModelRound, to: Target): MovePlan | null {
@@ -292,7 +323,7 @@ function planMove(model: Model, round: ModelRound, to: Target): MovePlan | null 
     if (!best) return null;
     const baseline = model.days.get(newKey)?.plan;
     if (best.plan.infeasible.length > (baseline?.infeasible.length ?? 0)) result.feasible = false;
-    if (best.plan.overDay && !(baseline?.overDay ?? false)) result.feasible = false;
+    if (newlyOver(model, baseline, best.plan)) result.feasible = false;
     result.override.set(newKey, metricsOf(best.plan, teamIds));
     if (!numbered) {
       result.newPosition = numberDay(best.orders, isJoint).get(round.id) ?? null;

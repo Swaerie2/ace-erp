@@ -105,9 +105,9 @@ export const targetKey = (roundId: string, target: Target): string =>
   `${roundId}|${target.teamId}|${target.weekday}`;
 
 /**
- * The round's new start date. It changes only when the weekday changes: the first date on or after
- * `effective` on the new weekday, in the same cycle week for a fortnightly round. A long-cycle round cannot
- * change weekday.
+ * The round's new start date. It changes only when the weekday changes: the first date on the new weekday on or
+ * after `effective` and on or after the round's own start date (a round that has not started yet never starts
+ * earlier than planned), in the same cycle week for a fortnightly round. A long-cycle round cannot change weekday.
  */
 export function newStartDate(
   round: { startDate: string; frequency: RoundFrequencyValue },
@@ -116,7 +116,8 @@ export function newStartDate(
 ): string {
   if (to.weekday === weekdayName(round.startDate)) return round.startDate;
   if (isLongCycle(round.frequency)) throw new DomainError("This round cannot change weekday.");
-  let date = nextWeekday(effective, to.weekday);
+  const from = effective > round.startDate ? effective : round.startDate;
+  let date = nextWeekday(from, to.weekday);
   if (round.frequency === "FORTNIGHTLY" && cycleWeek(date) !== cycleWeek(round.startDate)) {
     date = addDays(date, 7);
   }

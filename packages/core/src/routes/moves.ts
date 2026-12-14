@@ -4,7 +4,9 @@ import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/ac
 import { WEEKDAYS } from "../customers/schemas";
 import { lockCustomer } from "../customers/store";
 import type { Db } from "../db";
+import type { RoundFrequencyValue } from "../jobs/labels";
 import { updateRound } from "../jobs/rounds";
+import { mondayOf } from "../jobs/schedule";
 import { DAY_POSITION_MAX, type RoundInput } from "../jobs/schemas";
 import { lockProperties, lockTeams, logJobEvent, type JobStore } from "../jobs/store";
 import {
@@ -17,7 +19,14 @@ import {
 import { ROUTE_MESSAGES, type RouteMoveStatusValue } from "./labels";
 import { buildModel, findMoves, positionIn } from "./moves-model";
 import { readMoveModel } from "./moves-load";
-import { newStartDate, targetKey, weekdayName, type Target, type TeamLoad } from "./moves-score";
+import {
+  isLongCycle,
+  newStartDate,
+  targetKey,
+  weekdayName,
+  type Target,
+  type TeamLoad,
+} from "./moves-score";
 
 /** What `readMoveModel`, the audit trail and the move writes need. Callers inside `inTx` pass the transaction. */
 export type MoveWriteStore = Pick<
@@ -73,30 +82,72 @@ export const OPEN_STATUSES = ["SUGGESTED", "TO_DISCUSS", "AGREED"] as const;
 export type MoveRound = {
   endedAt: Date | null;
   updatedAt: Date;
+  teamId: string;
+  startDate: Date;
+  frequency: RoundFrequencyValue;
   team: { archivedAt: Date | null };
   property: { customer: { anonymisedAt: Date | null } };
 };
 
-/** The parts of a move the stale check needs: when its round last changed, and the team it would go to. */
-export type MoveForStale = { roundUpdatedAt: Date; toTeam: { archivedAt: Date | null } };
+/** The parts of a move the stale check needs: its step, where it moves the round from and to, and when. */
+export type MoveForStale = {
+  status: RouteMoveStatusValue;
+  fromTeamId: string;
+  fromWeekday: string;
+  toWeekday: string;
+  roundUpdatedAt: Date;
+  toTeam: { archivedAt: Date | null };
+};
 
 /**
- * The round ended, changed since the suggestion, lost its team, or its customer was anonymised, or the team
- * the move would go to was archived.
+ * Whether an open move no longer holds. Always: the round ended or lost its team, the customer was anonymised,
+ * or the team the move would go to was archived. A suggestion (cheap to find again) also goes out of date on any
+ * change to its round. Once the client is involved (to discuss or agreed) only the facts the move is about
+ * count: the round is no longer on the team or weekday the move starts from, or it now runs monthly or less
+ * often and the move changes its weekday (which such a round cannot do). Plan a day renumbering the rounds of a
+ * day, or an edit of the work, leaves the conversation with the client standing.
  */
 export function isStale(move: MoveForStale, round: MoveRound): boolean {
-  return (
+  if (
     round.endedAt !== null ||
-    round.updatedAt.getTime() !== move.roundUpdatedAt.getTime() ||
     round.team.archivedAt !== null ||
     move.toTeam.archivedAt !== null ||
     round.property.customer.anonymisedAt !== null
+  ) {
+    return true;
+  }
+  if (move.status === "SUGGESTED") {
+    return round.updatedAt.getTime() !== move.roundUpdatedAt.getTime();
+  }
+  return (
+    round.teamId !== move.fromTeamId ||
+    weekdayName(toDateString(round.startDate)) !== move.fromWeekday ||
+    (move.toWeekday !== move.fromWeekday && isLongCycle(round.frequency))
   );
 }
+
+/** What `needsAttention` reads of a listed move. */
+export type MoveForAttention = Pick<
+  MoveRow,
+  "status" | "discussedAt" | "agreedAt" | "appliedAt" | "declinedAt"
+>;
+
+/**
+ * An out-of-date move that staff had already taken to the client (talked about or agreed) and that was neither
+ * applied nor declined: the client must be told the plan has changed.
+ */
+export const needsAttention = (move: MoveForAttention): boolean =>
+  move.status === "OUT_OF_DATE" &&
+  (move.discussedAt !== null || move.agreedAt !== null) &&
+  move.appliedAt === null &&
+  move.declinedAt === null;
 
 const STALE_ROUND_SELECT = {
   endedAt: true,
   updatedAt: true,
+  teamId: true,
+  startDate: true,
+  frequency: true,
   team: { select: { archivedAt: true } },
   property: { select: { customer: { select: { anonymisedAt: true } } } },
 } as const;
@@ -121,6 +172,9 @@ export async function findImprovements(store: MoveWriteStore, actor: Actor): Pro
       id: true,
       status: true,
       roundId: true,
+      fromTeamId: true,
+      fromWeekday: true,
+      toWeekday: true,
       roundUpdatedAt: true,
       toTeam: { select: { archivedAt: true } },
       round: { select: STALE_ROUND_SELECT },
@@ -128,11 +182,13 @@ export async function findImprovements(store: MoveWriteStore, actor: Actor): Pro
   });
   const stale = open.filter((move) => isStale(move, move.round));
   for (const move of stale) {
-    await store.routeMove.update({
-      where: { id: move.id },
+    // Only if it still has the status it was read with: a step may have changed it since (steps do not take the
+    // Find improvements lock).
+    const { count } = await store.routeMove.updateMany({
+      where: { id: move.id, status: move.status },
       data: { status: "OUT_OF_DATE" },
-      select: { id: true },
     });
+    if (count === 0) continue;
     await logJobEvent(store, actor, "route.move.out_of_date", "route_move", move.id, {
       roundId: move.roundId,
       was: move.status,
@@ -520,9 +576,16 @@ async function fallbackPosition(
 }
 
 /**
- * AGREED to APPLIED: the round gets its new team, weekday and position from the agreed date on, through
- * `updateRound` (rebuilding from that date, so the visits before it stay as they are). Applied even when the
- * move no longer looks best: the client agreed to it. Run it in a transaction.
+ * AGREED to APPLIED: the round gets its new team, weekday and position from the agreed date on (or from today
+ * when that date has passed), through `updateRound`. Applied even when the move no longer looks best: the client
+ * agreed to it. Run it in a transaction.
+ *
+ * Which visits stay: a team-only move rebuilds from the agreed date, so the visits before it keep the old team.
+ * A change of weekday rebuilds from the Monday of the week in which the new weekday starts: the "earlier
+ * visits" that stay are those before that Monday. That week then has exactly one visit, on the new weekday,
+ * whichever day of the week the agreed date falls on: an old-weekday visit earlier in that week would double it,
+ * and removing one after the agreed date in an earlier week would leave a week without one. (`updateRound`
+ * still never rebuilds from before today.)
  */
 export async function applyMove(
   store: MoveStepStore,
@@ -534,10 +597,10 @@ export async function applyMove(
   const move = await lockedMove(store, moveId);
   const check = await checkStep(store, actor, move, ["AGREED"]);
   if (!check.ok) return check;
-  const effective = move.effectiveDate ? toDateString(move.effectiveDate) : null;
-  if (effective === null || effective < todaySA(now)) {
-    throw new DomainError(ROUTE_MESSAGES.moveBadDate);
-  }
+  const today = todaySA(now);
+  const agreed = move.effectiveDate ? toDateString(move.effectiveDate) : today;
+  // An agreed date that has passed while the move waited is applied from today, not refused.
+  const applyFrom = agreed > today ? agreed : today;
 
   const round = await store.round.findUniqueOrThrow({
     where: { id: move.roundId },
@@ -551,6 +614,13 @@ export async function applyMove(
     },
   });
   const to: Target = { teamId: move.toTeamId, weekday: move.toWeekday };
+  const storedStart = toDateString(round.startDate);
+  const startDate = newStartDate(
+    { startDate: storedStart, frequency: round.frequency },
+    to,
+    applyFrom,
+  );
+  const rebuildFrom = startDate === storedStart ? applyFrom : mondayOf(startDate);
   const load = await readMoveModel(store);
   const planned =
     !("problem" in load) && load.input.rounds.some((r) => r.id === move.roundId)
@@ -562,11 +632,7 @@ export async function applyMove(
     name: round.name,
     teamId: move.toTeamId,
     frequency: round.frequency,
-    startDate: newStartDate(
-      { startDate: toDateString(round.startDate), frequency: round.frequency },
-      to,
-      effective,
-    ),
+    startDate,
     dayPosition: position,
     allTeams: round.allTeams,
     bakkieStays: round.bakkieStays,
@@ -574,7 +640,7 @@ export async function applyMove(
   };
   // The status first, so a second apply that read the old status stops before touching the round.
   await writeStatus(store, move, { status: "APPLIED", appliedAt: now, appliedById: actor.id });
-  await updateRound(store, actor, move.roundId, input, now, { rebuildFrom: effective });
+  await updateRound(store, actor, move.roundId, input, now, { rebuildFrom });
   await logJobEvent(store, actor, "route.move.applied", "route_move", move.id, {
     roundId: move.roundId,
     toTeamId: move.toTeamId,

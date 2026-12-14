@@ -31,6 +31,7 @@ const EFFECTIVE = "2099-06-25";
 const MON = "2099-01-05";
 const TUE = "2099-01-06";
 const WED = "2099-01-07";
+const SUN = "2099-01-11";
 
 /** Minutes from the base along a straight road: the Monday round sits next to Tuesday's two. */
 const POSITIONS: Record<string, number> = { r10: 10, r11: 11, r12: 12, r50: 50 };
@@ -417,9 +418,10 @@ describe.skipIf(!dbTestsEnabled)("the move steps", () => {
       });
       const suggested = await makeMove(tx, { roundId: world.roundIds.r50!, toWeekday: "Thursday" });
 
+      // Someone moved r10 to Sunday by hand: the move from Monday no longer holds.
       await tx.round.update({
         where: { id: world.roundIds.r10! },
-        data: { updatedAt: new Date("2099-06-15T07:00:00.000Z") },
+        data: { startDate: fromDateString(SUN), updatedAt: new Date("2099-06-15T07:00:00.000Z") },
       });
       await tx.round.update({ where: { id: world.roundIds.r11! }, data: { endedAt: NOW } });
       await tx.team.update({ where: { id: world.teamB }, data: { archivedAt: NOW } });
@@ -442,7 +444,7 @@ describe.skipIf(!dbTestsEnabled)("the move steps", () => {
           },
         ]);
       }
-      expect(toDateString((await roundRow(tx, world.roundIds.r10!)).startDate)).toBe(MON);
+      expect(toDateString((await roundRow(tx, world.roundIds.r10!)).startDate)).toBe(SUN);
       expect((await roundRow(tx, world.roundIds.r12!)).teamId).toBe(world.teamA);
 
       // The other steps check the same way (r50's own team was archived).
@@ -457,23 +459,34 @@ describe.skipIf(!dbTestsEnabled)("the move steps", () => {
     });
   });
 
-  it("applyMove: refuses a move that is not agreed, or whose date has passed", async () => {
+  it("applyMove: refuses a move that is not agreed", async () => {
     await withRollback(async (tx) => {
       const world = await setUp(tx);
       const move = await makeMove(tx, { roundId: world.roundIds.r10! });
       await expect(applyMove(tx, manager, move.id, NOW)).rejects.toThrow(
         ROUTE_MESSAGES.moveWrongStep,
       );
-      const late = await agreedMove(tx, world, {
-        roundId: world.roundIds.r11!,
-        toWeekday: "Wednesday",
-        effectiveDate: fromDateString("2099-06-14"),
-      });
-      await expect(applyMove(tx, manager, late.id, NOW)).rejects.toThrow(
-        ROUTE_MESSAGES.moveBadDate,
-      );
       expect((await moveRow(tx, move.id)).status).toBe("SUGGESTED");
-      expect((await moveRow(tx, late.id)).status).toBe("AGREED");
+    });
+  });
+
+  it("applyMove: an agreed date that has passed is applied from today", async () => {
+    await withRollback(async (tx) => {
+      const world = await setUp(tx);
+      const r10 = world.roundIds.r10!;
+      // Agreed from Sunday 14 June, the day before NOW; applied on Monday 15 June.
+      const late = await agreedMove(tx, world, { effectiveDate: fromDateString("2099-06-14") });
+
+      expect(await applyMove(tx, manager, late.id, NOW)).toEqual({ ok: true });
+
+      expect((await moveRow(tx, late.id)).status).toBe("APPLIED");
+      expect(toDateString((await roundRow(tx, r10)).startDate)).toBe("2099-06-16");
+      expect((await visitsOf(tx, world.propertyIds.r10!)).map((v) => v.date)).toEqual([
+        "2099-06-16",
+        "2099-06-23",
+        "2099-06-30",
+        "2099-07-07",
+      ]);
     });
   });
 
@@ -531,6 +544,116 @@ describe.skipIf(!dbTestsEnabled)("the move steps", () => {
         "2099-06-29",
         "2099-07-06",
       ]);
+    });
+  });
+  /** The dates of a round's visits after applying a move of it to `toWeekday` agreed from `effective`. */
+  async function datesAfterApply(
+    tx: Tx,
+    world: World,
+    round: "r10" | "r11",
+    toWeekday: string,
+    effective: string,
+  ): Promise<string[]> {
+    const move = await makeMove(tx, {
+      roundId: world.roundIds[round]!,
+      status: "AGREED",
+      toWeekday,
+      effectiveDate: fromDateString(effective),
+    });
+    expect(await applyMove(tx, manager, move.id, NOW)).toEqual({ ok: true });
+    return (await visitsOf(tx, world.propertyIds[round]!)).map((v) => v.date);
+  }
+
+  // The change-over week has exactly one visit, on the new weekday, wherever in the week the agreed date falls.
+  // The weeks start on Mondays 15, 22, 29 June and 6 July.
+  it.each([
+    ["on the old weekday (Monday 22 June)", "2099-06-22", ["2099-06-15", "2099-06-23"]],
+    ["on the new weekday (Tuesday 23 June)", "2099-06-23", ["2099-06-15", "2099-06-23"]],
+    ["mid-week (Thursday 25 June)", "2099-06-25", ["2099-06-15", "2099-06-22", "2099-06-30"]],
+  ])("applyMove Monday to Tuesday, agreed %s: one visit a week", async (_name, effective, head) => {
+    await withRollback(async (tx) => {
+      const world = await setUp(tx);
+      const dates = await datesAfterApply(tx, world, "r10", "Tuesday", effective);
+      const tuesdays = ["2099-06-23", "2099-06-30", "2099-07-07"].filter((d) => d > head.at(-1)!);
+      expect(dates).toEqual([...head, ...tuesdays]);
+    });
+  });
+
+  it.each([
+    ["on the old weekday (Tuesday 23 June)", "2099-06-23", ["2099-06-16", "2099-06-23"]],
+    ["on the new weekday (Monday 22 June)", "2099-06-22", ["2099-06-16", "2099-06-22"]],
+    ["mid-week (Thursday 25 June)", "2099-06-25", ["2099-06-16", "2099-06-23"]],
+  ])("applyMove Tuesday to Monday, agreed %s: one visit a week", async (_name, effective, head) => {
+    await withRollback(async (tx) => {
+      const world = await setUp(tx);
+      const dates = await datesAfterApply(tx, world, "r11", "Monday", effective);
+      const mondays = ["2099-06-22", "2099-06-29", "2099-07-06"].filter((d) => d > head.at(-1)!);
+      expect(dates).toEqual([...head, ...mondays]);
+    });
+  });
+
+  it("applyMove: a fortnightly round has exactly one visit in its change-over week", async () => {
+    await withRollback(async (tx) => {
+      const world = await setUp(tx);
+      const r10 = world.roundIds.r10!;
+      const row = await tx.round.findUniqueOrThrow({
+        where: { id: r10 },
+        include: { items: { orderBy: { sortOrder: "asc" } } },
+      });
+      await updateRound(
+        tx,
+        manager,
+        r10,
+        {
+          name: row.name,
+          teamId: row.teamId,
+          frequency: "FORTNIGHTLY",
+          startDate: MON,
+          dayPosition: row.dayPosition,
+          items: row.items.map((item) => item.description),
+        },
+        NOW,
+      );
+      // Its weeks are those of Mondays 22 June and 6 July.
+      expect((await visitsOf(tx, world.propertyIds.r10!)).map((v) => v.date)).toEqual([
+        "2099-06-22",
+        "2099-07-06",
+      ]);
+
+      // Agreed from Tuesday 23 June: the Monday of that week goes, the Tuesday comes.
+      const dates = await datesAfterApply(tx, world, "r10", "Tuesday", "2099-06-23");
+      expect(dates).toEqual(["2099-06-23", "2099-07-07"]);
+    });
+  });
+
+  it("a move the client is involved in survives Plan a day renumbering its round; a suggestion does not", async () => {
+    await withRollback(async (tx) => {
+      const world = await setUp(tx);
+      const agreed = await agreedMove(tx, world);
+      const talking = await makeMove(tx, {
+        roundId: world.roundIds.r11!,
+        status: "TO_DISCUSS",
+        toWeekday: "Wednesday",
+      });
+      const suggested = await makeMove(tx, {
+        roundId: world.roundIds.r12!,
+        toWeekday: "Wednesday",
+      });
+      // What Plan a day writes: a new position, and so a new "last changed" time, on every round of the day.
+      for (const roundId of [world.roundIds.r10!, world.roundIds.r11!, world.roundIds.r12!]) {
+        await tx.round.update({
+          where: { id: roundId },
+          data: { dayPosition: 5, updatedAt: new Date("2099-06-15T09:00:00.000Z") },
+        });
+      }
+
+      expect(await recordAgreed(tx, manager, talking.id, EFFECTIVE, NOW)).toEqual({ ok: true });
+      expect(await applyMove(tx, manager, agreed.id, NOW)).toEqual({ ok: true });
+      expect(await talkToClient(tx, manager, suggested.id)).toEqual({
+        ok: false,
+        reason: "out-of-date",
+      });
+      expect((await moveRow(tx, suggested.id)).status).toBe("OUT_OF_DATE");
     });
   });
 });

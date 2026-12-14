@@ -70,6 +70,7 @@ export {
   findImprovements,
   listMoves,
   MOVE_AGREE_DAYS,
+  needsAttention,
   recordAgreed,
   recordDeclined,
   talkToClient,

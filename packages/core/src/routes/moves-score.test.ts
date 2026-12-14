@@ -135,6 +135,33 @@ describe("newStartDate", () => {
     expect(cycleWeek(date)).toBe(cycleWeek(start));
     expect(date >= "2099-01-26").toBe(true);
   });
+  it("never starts before the round's own start date when that is later than the agreed date", () => {
+    // The round starts on Monday 2099-03-02; agreed from 2099-02-04. The first Friday on or after the round's
+    // start is 2099-03-06.
+    expect(
+      newStartDate(
+        { startDate: "2099-03-02", frequency: "WEEKLY" },
+        { weekday: "Friday" },
+        "2099-02-04",
+      ),
+    ).toBe("2099-03-06");
+    const date = newStartDate(
+      { startDate: "2099-03-02", frequency: "FORTNIGHTLY" },
+      { weekday: "Thursday" },
+      "2099-02-04",
+    );
+    expect(date >= "2099-03-02").toBe(true);
+    expect(weekdayName(date)).toBe("Thursday");
+    expect(cycleWeek(date)).toBe(cycleWeek("2099-03-02"));
+    // An agreed date after the round's start still wins.
+    expect(
+      newStartDate(
+        { startDate: "2099-03-02", frequency: "WEEKLY" },
+        { weekday: "Friday" },
+        "2099-03-10",
+      ),
+    ).toBe("2099-03-13");
+  });
   it("refuses a weekday change for a long-cycle round", () => {
     expect(() =>
       newStartDate(

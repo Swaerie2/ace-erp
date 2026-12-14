@@ -7,7 +7,7 @@ import { changedFields, findEditableCustomer, lockCustomer } from "../customers/
 import { MONTHLY_AGREEMENT } from "../quotes/agreement-filters";
 import { fromDateString, toDateString, todaySA } from "../quotes/reference";
 import type { RoundFrequencyValue } from "./labels";
-import { nextWeekday } from "./schedule";
+import { mondayOf, nextWeekday } from "./schedule";
 import { JOB_ITEM_MAX, roundSchema, type RoundInput } from "./schemas";
 import {
   checked,
@@ -384,6 +384,12 @@ const TICKS_ONLY = new Set(["name", "allTeams", "bakkieStays"]);
  * `rebuildFrom` ("YYYY-MM-DD", used when a route move is applied) rebuilds from that date instead of today when
  * it is later: the visits before it are left as they are, still linked to the round, on its old team and day.
  *
+ * An edit that keeps a start date still in the future rebuilds from the Monday of the start week (or today, if
+ * later) unless `rebuildFrom` is later still. A round moved to a new weekday keeps its old-weekday visits up to
+ * that week (see `applyMove`); rebuilding those from today would drop them for good, since the refresh never
+ * makes visits before a round's start. A round that was never moved has no visits before its start, so for it
+ * nothing changes. An edit that changes the start date rebuilds from today, as always.
+ *
  * Run it in a transaction: it takes the customer, property, team and visit locks and writes several rows.
  */
 export async function updateRound(
@@ -396,8 +402,6 @@ export async function updateRound(
 ): Promise<{ id: string }> {
   assertRole(actor, MANAGEMENT);
   const today = todaySA(now);
-  const from =
-    opts.rebuildFrom !== undefined && opts.rebuildFrom > today ? opts.rebuildFrom : today;
   const check = async () => {
     const round = await findRound(store, roundId);
     if (round.endedAt) throw new DomainError(JOB_MESSAGES.roundEnded);
@@ -432,6 +436,12 @@ export async function updateRound(
   await lockForRounds(store, first.round.property, first.data.teamId);
   const { round, changed, data } = await check();
   if (changed.length === 0) return { id: round.id };
+
+  const storedStart = toDateString(round.startDate);
+  const startWeek = mondayOf(storedStart);
+  let from = today;
+  if (data.startDate === storedStart && storedStart > today && startWeek > from) from = startWeek;
+  if (opts.rebuildFrom !== undefined && opts.rebuildFrom > from) from = opts.rebuildFrom;
 
   const { items, ...fields } = data;
   await store.round.update({

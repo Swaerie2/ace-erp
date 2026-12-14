@@ -147,6 +147,50 @@ describe("evaluateMove", () => {
     expect(positionIn(model, "r10", { teamId: "a", weekday: "Tuesday" })).toBeNull();
   });
 
+  it("is infeasible when the new day gets more infeasible stops than its baseline", () => {
+    // Both must be done by 495 (8:15). Alone each is done by 491; one after the other on team a's Tuesday,
+    // the second is always late.
+    const model = modelOf([
+      r("r10", "a", MON, 1, { windowStartMinute: 450, windowEndMinute: 495 }),
+      r("r11", "a", TUE, 1, { windowStartMinute: 450, windowEndMinute: 495 }),
+      r("r50", "b", WED, 1),
+    ]);
+    expect(model.days.get("0:Tuesday")!.plan.infeasible).toHaveLength(0);
+    expect(evaluateMove(model, "r10", { teamId: "a", weekday: "Tuesday" })).toBeNull();
+  });
+
+  it("is infeasible when the move newly puts the team over the length of the day", () => {
+    // Alone on Monday the long round fits the day (450 + 10 + 440 = 900, before 930); on Tuesday after
+    // r11 and r12 the team would finish its last garden after 930.
+    const model = modelOf(worldA({ onSiteMinutes: 440 }));
+    expect(model.days.get("0:Monday")!.plan.overDay).toBe(false);
+    expect(model.days.get("0:Tuesday")!.plan.overDay).toBe(false);
+    expect(evaluateMove(model, "r10", { teamId: "a", weekday: "Tuesday" })).toBeNull();
+  });
+
+  it("judges the length of the day per team: another team already over does not let a move through", () => {
+    // Tuesday: team a is already over the day with one long garden. Team b has a short one, and moving the
+    // long Monday round of team b there would put team b over too.
+    const model = modelOf([
+      r("r10", "b", MON, 1, { onSiteMinutes: 440 }),
+      r("r11", "a", TUE, 1, { onSiteMinutes: 500 }),
+      r("r12", "b", TUE, 1),
+    ]);
+    expect(model.days.get("0:Tuesday")!.plan.overDay).toBe(true);
+    expect(evaluateMove(model, "r10", { teamId: "b", weekday: "Tuesday" })).toBeNull();
+  });
+
+  it("lets a move through when it does not make an already-over team finish later", () => {
+    // Team a is over on Tuesday already; a short round for team b fits within the day and leaves a alone.
+    const model = modelOf([
+      r("r10", "b", MON, 1),
+      r("r11", "a", TUE, 1, { onSiteMinutes: 500 }),
+      r("r12", "b", TUE, 1),
+    ]);
+    expect(model.days.get("0:Tuesday")!.plan.overDay).toBe(true);
+    expect(evaluateMove(model, "r10", { teamId: "b", weekday: "Tuesday" })).not.toBeNull();
+  });
+
   it("keeps a joint round in every team's list and never offers a team change", () => {
     const rounds = worldA({ allTeams: true });
     const model = modelOf(rounds);

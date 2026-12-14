@@ -220,9 +220,24 @@ describe.skipIf(!dbTestsEnabled)("findImprovements", () => {
     await withRollback(async (tx) => {
       const world = await setUp(tx);
       const old = new Date("2000-01-01T00:00:00.000Z");
+      // Agreed while r10 was on team B: it is on team A now, so the move no longer holds.
       const stale = await makeMove(tx, world, "r10", {
         status: "AGREED",
         effectiveDate: new Date("2099-02-01"),
+        fromTeamId: world.teamB,
+        roundUpdatedAt: old,
+      });
+      // Only the round's "last changed" time moved (Plan a day renumbering it): a contacted move stands, a
+      // suggestion goes out of date.
+      const touched = await makeMove(tx, world, "r12", {
+        status: "TO_DISCUSS",
+        fromWeekday: "Tuesday",
+        toWeekday: "Wednesday",
+        roundUpdatedAt: old,
+      });
+      const suggestedOld = await makeMove(tx, world, "r11", {
+        fromWeekday: "Tuesday",
+        toWeekday: "Wednesday",
         roundUpdatedAt: old,
       });
       const fresh = await makeMove(tx, world, "r50", {
@@ -238,6 +253,8 @@ describe.skipIf(!dbTestsEnabled)("findImprovements", () => {
       const status = async (id: string) =>
         (await tx.routeMove.findUniqueOrThrow({ where: { id }, select: { status: true } })).status;
       expect(await status(stale.id)).toBe("OUT_OF_DATE");
+      expect(await status(touched.id)).toBe("TO_DISCUSS");
+      expect(await status(suggestedOld.id)).toBe("OUT_OF_DATE");
       expect(await status(fresh.id)).toBe("TO_DISCUSS");
       expect(await status(declined.id)).toBe("DECLINED");
       const audit = await tx.auditLog.findMany({
@@ -279,7 +296,8 @@ describe.skipIf(!dbTestsEnabled)("listMoves", () => {
         status: "AGREED",
         effectiveDate: new Date("2099-02-01"),
         fromTeamId: world.teamB,
-        fromWeekday: "Wednesday",
+        // r50 runs on Wednesday: agreed from Thursday, it no longer holds.
+        fromWeekday: "Thursday",
         roundUpdatedAt: new Date("2000-01-01T00:00:00.000Z"),
         teamsBefore: [{ teamId: world.teamA, minutes: 60, gardens: 2 }],
         teamsAfter: [{ teamId: world.teamB, minutes: 30, gardens: 1 }],
@@ -307,7 +325,7 @@ describe.skipIf(!dbTestsEnabled)("listMoves", () => {
       const old = rows.find((row) => row.id === stale.id)!;
       expect(old.stale).toBe(true);
       expect(old.status).toBe("OUT_OF_DATE");
-      expect(old.from).toEqual({ teamId: world.teamB, weekday: "Wednesday" });
+      expect(old.from).toEqual({ teamId: world.teamB, weekday: "Thursday" });
       expect(old.teamsBefore).toEqual([
         { teamId: world.teamA, minutes: 60, gardens: 2, teamName: "ZZ E2E Team A" },
       ]);
