@@ -246,6 +246,8 @@ describe.skipIf(!dbTestsEnabled)("visits", () => {
         customerName: names.customer.displayName,
         suburb: "ZZ E2E Suburb",
         itemCount: 1,
+        joint: null,
+        leadTeamName: null,
       });
       expect(mine!.days[TODAY]![0]!.suburb).toBeNull();
 
@@ -258,6 +260,110 @@ describe.skipIf(!dbTestsEnabled)("visits", () => {
       await expect(getWeekBoard(tx, owner, "2099-02-30", NOW)).rejects.toThrow(
         "Choose a valid date.",
       );
+    });
+  });
+
+  it("shows a joint visit in every active team's column", async () => {
+    await withRollback(async (tx) => {
+      const lead = await makeTeam(tx, { name: "ZZ E2E Lead" });
+      const other = await makeTeam(tx, { name: "ZZ E2E Other" });
+      const gone = await makeTeam(tx, { name: "ZZ E2E Gone", archived: true });
+      // An agreement and a Tuesday round, so the refresh keeps the round's link to the Tuesday visit.
+      const property = await makeJobProperty(tx);
+      const { propertyId } = property;
+      await makeMonthlyAgreement(tx, property);
+      const date = "2099-06-16";
+      const visitId = await makeVisit(tx, {
+        propertyId,
+        teamId: lead,
+        date,
+        status: "PLANNED",
+        position: 1,
+      });
+      const roundId = await makeRound(tx, { propertyId, teamId: lead, dayPosition: 2 });
+      await tx.round.update({
+        where: { id: roundId },
+        data: { allTeams: true },
+        select: { id: true },
+      });
+      await tx.visitRound.create({ data: { visitId, roundId, roundDate: fromDateString(date) } });
+
+      const board = await getWeekBoard(tx, manager, "2099-06-15", NOW);
+      const cardsOf = (teamId: string) =>
+        board.teams.find((t) => t.id === teamId)?.days[date] ?? [];
+      expect(cardsOf(lead).map((c) => [c.id, c.joint, c.leadTeamName])).toEqual([
+        [visitId, "LEAD", "ZZ E2E Lead"],
+      ]);
+      expect(cardsOf(other).map((c) => [c.id, c.joint, c.leadTeamName])).toEqual([
+        [visitId, "OTHER", "ZZ E2E Lead"],
+      ]);
+      expect(cardsOf(gone)).toEqual([]);
+      expect(Object.keys(board.teams.find((t) => t.id === other)!)).toEqual(["id", "name", "days"]);
+    });
+  });
+
+  it("orders a team's own visits and a joint copy together by position, then when they were made", async () => {
+    await withRollback(async (tx) => {
+      const lead = await makeTeam(tx, { name: "ZZ E2E Lead" });
+      const other = await makeTeam(tx, { name: "ZZ E2E Other" });
+      const date = "2099-06-17";
+      const joint = await makeJobProperty(tx);
+      await makeMonthlyAgreement(tx, joint);
+      const jointId = await makeVisit(tx, {
+        propertyId: joint.propertyId,
+        teamId: lead,
+        date,
+        position: 2,
+      });
+      const roundId = await makeRound(tx, {
+        propertyId: joint.propertyId,
+        teamId: lead,
+        dayPosition: 3,
+      });
+      await tx.round.update({
+        where: { id: roundId },
+        data: { allTeams: true },
+        select: { id: true },
+      });
+      await tx.visitRound.create({
+        data: { visitId: jointId, roundId, roundDate: fromDateString(date) },
+      });
+      const { propertyId } = await makeJobProperty(tx);
+      const own = (position: number) =>
+        makeVisit(tx, { propertyId, teamId: other, date, position });
+      const last = await own(3);
+      const second = await own(1);
+      const older = await own(1);
+      // The same position as `second`, but made long before it, so it comes first.
+      await tx.visit.update({ where: { id: older }, data: { createdAt: UNTOUCHED } });
+
+      const board = await getWeekBoard(tx, manager, TODAY, NOW);
+      const column = board.teams.find((t) => t.id === other)!.days[date]!;
+      expect(column.map((c) => [c.id, c.position, c.joint])).toEqual([
+        [older, 1, null],
+        [second, 1, null],
+        [jointId, 2, "OTHER"],
+        [last, 3, null],
+      ]);
+    });
+  });
+
+  it("marks an ordinary visit as not joint", async () => {
+    await withRollback(async (tx) => {
+      const teamId = await makeTeam(tx);
+      const { propertyId } = await makeJobProperty(tx);
+      const visitId = await makeVisit(tx, {
+        propertyId,
+        teamId,
+        date: TOMORROW,
+        status: "PLANNED",
+      });
+      const board = await getWeekBoard(tx, manager, TODAY, NOW);
+      const card = board.teams
+        .find((t) => t.id === teamId)!
+        .days[TOMORROW]!.find((c) => c.id === visitId)!;
+      expect(card.joint).toBeNull();
+      expect(card.leadTeamName).toBeNull();
     });
   });
 

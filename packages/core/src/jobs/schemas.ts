@@ -153,13 +153,16 @@ export function roundSchema(today: string) {
       .int(POSITION_MESSAGE)
       .min(1, POSITION_MESSAGE)
       .max(DAY_POSITION_MAX, POSITION_MESSAGE),
+    allTeams: z.boolean().optional(),
+    bakkieStays: z.boolean().optional(),
     items: workItems,
   });
 }
 export type RoundInput = z.output<ReturnType<typeof roundSchema>>;
 
 /**
- * Boxes `name`, `teamId`, `frequency`, `startDate`, `dayPosition` and `items` (one line of work per line).
+ * Boxes `name`, `teamId`, `frequency`, `startDate`, `dayPosition`, `allTeams`, `bakkieStays` (a tick sends
+ * "on") and `items` (one line of work per line).
  * When editing, `storedStart` is the round's start date as saved: sent back unchanged it is kept even when it
  * is more than 2 years old (as `updateRound` does); only a new or changed start date must be within 2 years.
  */
@@ -178,6 +181,8 @@ export function roundInputFromForm(
     // Every other value is checked as usual; the stored start date is put back afterwards.
     startDate: unchanged ? today : startDate,
     dayPosition: /^\d+$/.test(position) ? Number(position) : null,
+    allTeams: read(values, "allTeams") === "on",
+    bakkieStays: read(values, "bakkieStays") === "on",
     items: itemLines(values.items ?? ""),
   });
   return parsed.ok && unchanged ? { ok: true, input: { ...parsed.input, startDate } } : parsed;

@@ -329,6 +329,8 @@ const ROUND: Record<string, Rule> = {
   frequency: "kept: enum (weekly, monthly...)",
   startDate: "kept: date the round started",
   dayPosition: "kept: whole number, order in the team's day",
+  allTeams: "kept: yes or no setting about the work, not about the customer",
+  bakkieStays: "kept: yes or no setting about the work, not about the customer",
   endedAt: "kept: timestamp, set by the scrub itself",
   createdById: "kept: staff id, not about the customer",
   createdAt: "kept: timestamp",

@@ -4,7 +4,13 @@ import { ROUND_FREQUENCIES, ROUND_FREQUENCY_LABELS } from "@ace/core/jobs-client
 import Link from "next/link";
 import { useActionState, useRef } from "react";
 import { buttonClass } from "@/components/auth-card";
-import { FormMessage, SelectField, TextAreaField, TextField } from "@/components/form";
+import {
+  CheckboxField,
+  FormMessage,
+  SelectField,
+  TextAreaField,
+  TextField,
+} from "@/components/form";
 import { useFocusOnFeedback } from "@ace/ui/use-focus-on-feedback";
 import { saveRoundAction } from "../../actions";
 import type { TeamOption } from "../../move-form";
@@ -102,6 +108,20 @@ export function RoundForm({
             defaultValue={values.dayPosition}
             error={errors.dayPosition}
             hint="1 is the team's first visit of the day."
+          />
+        </div>
+        <div className="space-y-3">
+          <CheckboxField
+            label="All teams work here together"
+            name="allTeams"
+            defaultChecked={values.allTeams === "on"}
+            hint="One visit, recorded by this round's team. Every other team sees it in their day."
+          />
+          <CheckboxField
+            label="The bakkie stays on site"
+            name="bakkieStays"
+            defaultChecked={values.bakkieStays === "on"}
+            hint="The bakkie waits here until the visit is finished."
           />
         </div>
         <fieldset className="space-y-2">

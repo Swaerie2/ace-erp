@@ -15,6 +15,9 @@ import { z } from "zod";
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import type { Prisma } from "../generated/prisma/client";
 import { fromDateString, isValidDateString, toDateString, todaySA } from "../quotes/reference";
+import { stepGuidance } from "../routes/guide";
+import type { PlanStore } from "../routes/plan-load";
+import { windowText } from "../routes/plan-text";
 import {
   readLiveFieldSession,
   recheckVisitAccess,
@@ -41,6 +44,7 @@ import {
   type ItemUpdateInput,
   type NotDoneInput,
 } from "./schemas";
+import { earlierStopUnfinished, isDone, isTeamActor, JOINT_VISIT } from "./sequence";
 import { signatureSchema, type SignatureStrokes } from "./signature";
 import { checked, JOB_MESSAGES, lockVisits, logJobEvent, type JobStore } from "./store";
 import { syncVisits } from "./sync";
@@ -108,6 +112,29 @@ export type DayListVisit = {
   suburb: string | null;
   mapUrl: string;
   itemCount: number;
+  teamId: string;
+  /** LEAD: this team's own joint visit. OTHER: another team's joint visit shown here. */
+  joint: "LEAD" | "OTHER" | null;
+  leadTeamName: string | null;
+  /** Not yet open: an earlier stop is not completed or Not done. Only for crew and handed-over phones. */
+  locked: boolean;
+  /** "Between 08:00 and 12:00", or null. */
+  windowText: string | null;
+};
+
+/** The stop to go to now: the first planned stop, once every stop before it is completed or Not done. */
+export type NextStop = {
+  /** Null for another team's joint visit: this phone cannot open it. */
+  visitId: string | null;
+  customerName: string;
+  propertyLabel: string;
+  address: string;
+  mapUrl: string;
+  windowText: string | null;
+  /** How to get there from the stop just finished; null when unknown. */
+  how: string | null;
+  /** For a joint visit of another team: "All teams work here together. {lead}'s phone records it."; else null. */
+  jointNote: string | null;
 };
 
 export type DayList = {
@@ -115,7 +142,12 @@ export type DayList = {
   /** "YYYY-MM-DD". */
   date: string;
   visits: DayListVisit[];
+  /** Null while a job is in progress, or when no stop is left to go to. */
+  next: NextStop | null;
 };
+
+/** `getDayList` also reads the day's plan (for the line on how to get to the next stop). */
+type DayStore = JobStore & PlanStore;
 
 /** Which team and day the job actor may see, from what they asked for. */
 async function chooseDay(
@@ -160,7 +192,8 @@ async function chooseDay(
 }
 
 /**
- * One team's day, in the order of the day: every visit except cancelled and skipped ones. A handed-over
+ * One team's day, in the order of the day: the team's own stops and every joint visit of the day (a visit
+ * every team works together), except cancelled and skipped ones. A handed-over
  * phone always gets its own team's today (the options are ignored). Crew get today for a team they belong to
  * (`teamId` picks one when they are in several; another day is refused). Owner and manager must give a
  * `teamId` and may open any day (default today). Visits of today and later are refreshed first, for the
@@ -170,7 +203,7 @@ async function chooseDay(
  * `inTx((tx) => getDayList(tx, who, opts), { timeoutMs: DAY_LIST_TIMEOUT_MS })`.
  */
 export async function getDayList(
-  store: JobStore,
+  store: DayStore,
   who: JobActor,
   opts: { teamId?: string | undefined; date?: string | undefined } = {},
   now: Date = new Date(),
@@ -191,25 +224,38 @@ export async function getDayList(
 
   const rows = await store.visit.findMany({
     where: {
-      teamId,
       date: fromDateString(date),
       status: { notIn: ["CANCELLED", "SKIPPED"] },
+      OR: [{ teamId }, JOINT_VISIT],
     },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,
       position: true,
       status: true,
+      teamId: true,
+      team: { select: { name: true } },
+      rounds: { select: { round: { select: { allTeams: true } } } },
       property: {
-        select: { label: true, ...ADDRESS_SELECT, customer: { select: { displayName: true } } },
+        select: {
+          label: true,
+          ...ADDRESS_SELECT,
+          windowStartMinute: true,
+          windowEndMinute: true,
+          customer: { select: { displayName: true } },
+        },
       },
       _count: { select: { items: true } },
     },
   });
-  return {
-    teamName: team.name,
-    date,
-    visits: rows.map((row) => ({
+  // The order of the day binds crew and handed-over phones: a stop is locked while an earlier one is unfinished.
+  const gated = isTeamActor(who);
+  let blocked = false;
+  const visits = rows.map((row): DayListVisit => {
+    const joint = row.rounds.some((link) => link.round.allTeams);
+    const locked = gated && blocked && row.status === "PLANNED";
+    if (!isDone(row.status)) blocked = true;
+    return {
       id: row.id,
       position: row.position,
       status: row.status,
@@ -219,8 +265,38 @@ export async function getDayList(
       suburb: row.property.suburb,
       mapUrl: mapUrl(row.property),
       itemCount: row._count.items,
-    })),
-  };
+      teamId: row.teamId,
+      joint: !joint ? null : row.teamId === teamId ? "LEAD" : "OTHER",
+      leadTeamName: joint ? row.team.name : null,
+      locked,
+      windowText: windowText(row.property.windowStartMinute, row.property.windowEndMinute),
+    };
+  });
+
+  // The next stop: the first planned one, once everything before it is completed or Not done.
+  let next: NextStop | null = null;
+  const at = rows.findIndex((row) => row.status === "PLANNED");
+  if (at >= 0 && rows.slice(0, at).every((row) => isDone(row.status))) {
+    const row = rows[at]!;
+    const mine = visits[at]!;
+    const previous = at > 0 ? rows[at - 1]! : null;
+    // Never throws; null when the plan cannot say (no base, a stop off the map, stops not in a row).
+    const how = previous ? await stepGuidance(store, date, teamId, previous.id, row.id, now) : null;
+    next = {
+      visitId: mine.joint === "OTHER" ? null : mine.id,
+      customerName: mine.customerName,
+      propertyLabel: mine.propertyLabel,
+      address: mine.address,
+      mapUrl: mine.mapUrl,
+      windowText: mine.windowText,
+      how,
+      jointNote:
+        mine.joint === "OTHER"
+          ? `All teams work here together. ${mine.leadTeamName}'s phone records it.`
+          : null,
+    };
+  }
+  return { teamName: team.name, date, visits, next };
 }
 
 // --- one job ----------------------------------------------------------------------------------
@@ -253,6 +329,8 @@ export type JobView = {
   /** Team first. Strokes are null when they were removed or cannot be read. */
   signOffs: { kind: SignOffKindValue; name: string; strokes: SignatureStrokes | null }[];
   corrections: { id: string; text: string; createdAt: Date }[];
+  /** Not yet open: an earlier stop of the team's day is not completed or Not done. Crew and phones only. */
+  locked: boolean;
 };
 
 const strokesOf = (value: unknown): SignatureStrokes | null => {
@@ -309,6 +387,8 @@ export async function getJob(
   });
   if (!visit) throw notFound();
   const { property } = visit;
+  const locked =
+    isTeamActor(who) && visit.status === "PLANNED" && (await earlierStopUnfinished(store, visitId));
 
   const used = [
     ...visit.photos.flatMap((p) => (p.unitId === null ? [] : [p.unitId])),
@@ -349,6 +429,7 @@ export async function getJob(
       .sort((a, b) => SIGN_OFF_KINDS.indexOf(a.kind) - SIGN_OFF_KINDS.indexOf(b.kind))
       .map((s) => ({ kind: s.kind, name: s.name, strokes: strokesOf(s.strokes) })),
     corrections: visit.corrections,
+    locked,
   };
 }
 
@@ -396,7 +477,8 @@ async function readStarted(store: Pick<JobStore, "visit">, visitId: string): Pro
 /**
  * Records the arrival: a planned job becomes in progress with `arrivedAt`. Pressing it again keeps the first
  * time and writes nothing. A job of a later day is refused by the access check, and so is one moved to another
- * team or day (for crew and a handed-over phone) while the visit lock was awaited.
+ * team or day (for crew and a handed-over phone) while the visit lock was awaited. For crew and a handed-over
+ * phone, a job cannot be started while an earlier stop of the team's day is unfinished (the office is not bound).
  */
 export async function arrive(
   store: JobStore,
@@ -411,6 +493,9 @@ export async function arrive(
     if (visit.status === "IN_PROGRESS") return null;
     if (visit.status !== "PLANNED") throw stateError(visit.status);
     requireNotAnonymised(visit);
+    if (isTeamActor(who) && (await earlierStopUnfinished(store, visitId))) {
+      throw new DomainError(JOB_MESSAGES.finishEarlierJob);
+    }
     return visit;
   };
   if (!(await check())) return;
@@ -557,6 +642,7 @@ export async function addUnitOnSite(
 /**
  * Records that a planned or started job was not done: it becomes missed with the reason and goes to the
  * Missed list. No email is sent. A photo of why, if any, is uploaded before. Already missed writes nothing.
+ * A planned job is held to the order of the day like `arrive` (crew and a handed-over phone only).
  */
 export async function markNotDone(
   store: JobStore,
@@ -575,6 +661,13 @@ export async function markNotDone(
       throw stateError(visit.status);
     }
     requireNotAnonymised(visit);
+    if (
+      visit.status === "PLANNED" &&
+      isTeamActor(who) &&
+      (await earlierStopUnfinished(store, visitId))
+    ) {
+      throw new DomainError(JOB_MESSAGES.finishEarlierJob);
+    }
     return visit;
   };
   if (!(await check())) return;

@@ -913,6 +913,10 @@ model Round {
   startDate   DateTime       @db.Date
   /// Where the round's visits go in the team's day.
   dayPosition Int            @default(1)
+  /// Every active team works this round's visit together. The visit belongs to the round's own (lead) team.
+  allTeams    Boolean        @default(false)
+  /// The bakkie stays on site for the whole visit.
+  bakkieStays Boolean        @default(false)
   endedAt     DateTime?
   createdById String
   createdAt   DateTime       @default(now())

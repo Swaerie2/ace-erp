@@ -141,6 +141,10 @@ export type VisitCard = {
   customerName: string;
   suburb: string | null;
   itemCount: number;
+  /** LEAD: the visit's own team column. OTHER: a copy in another team's column. Null: not a joint visit. */
+  joint: "LEAD" | "OTHER" | null;
+  /** The lead team's name for a joint visit. */
+  leadTeamName: string | null;
 };
 
 export type WeekBoard = {
@@ -153,6 +157,8 @@ export type WeekBoard = {
 /**
  * The week (Monday to Sunday) holding `weekStart`, for every team: each day's visits in the order of the day
  * (position, then when they were made). Cancelled visits are left out. The visits are refreshed first.
+ * A joint visit (one whose round is for all teams) shows in every active team's column: as LEAD in its own
+ * team's column and as an OTHER copy (the same `id`) in each other active team's column.
  *
  * Run it in a transaction with a longer time limit than the usual one, because the refresh may write many
  * rows: `inTx((tx) => getWeekBoard(tx, actor, week), { timeoutMs: WEEK_BOARD_TIMEOUT_MS })`.
@@ -183,6 +189,8 @@ export async function getWeekBoard(
       status: true,
       source: true,
       adjusted: true,
+      team: { select: { name: true } },
+      rounds: { select: { round: { select: { allTeams: true } } } },
       property: {
         select: { label: true, suburb: true, customer: { select: { displayName: true } } },
       },
@@ -194,16 +202,21 @@ export async function getWeekBoard(
       OR: [{ archivedAt: null }, { id: { in: [...new Set(visits.map((v) => v.teamId))] } }],
     },
     orderBy: [{ name: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, name: true },
+    select: { id: true, name: true, archivedAt: true },
   });
+  const activeIds = new Set(
+    teams.filter((team) => team.archivedAt === null).map((team) => team.id),
+  );
   const board = teams.map((team) => ({
-    ...team,
+    id: team.id,
+    name: team.name,
     days: Object.fromEntries(days.map((day) => [day, [] as VisitCard[]])),
   }));
   const byId = new Map(board.map((team) => [team.id, team]));
   for (const visit of visits) {
     const date = toDateString(visit.date);
-    byId.get(visit.teamId)?.days[date]?.push({
+    const isJoint = visit.rounds.some((link) => link.round.allTeams);
+    const card = {
       id: visit.id,
       date,
       position: visit.position,
@@ -214,7 +227,18 @@ export async function getWeekBoard(
       customerName: visit.property.customer.displayName,
       suburb: visit.property.suburb,
       itemCount: visit._count.items,
+    };
+    byId.get(visit.teamId)?.days[date]?.push({
+      ...card,
+      joint: isJoint ? "LEAD" : null,
+      leadTeamName: isJoint ? visit.team.name : null,
     });
+    if (!isJoint) continue;
+    for (const other of board) {
+      if (other.id !== visit.teamId && activeIds.has(other.id)) {
+        other.days[date]?.push({ ...card, joint: "OTHER", leadTeamName: visit.team.name });
+      }
+    }
   }
   return { days, teams: board };
 }

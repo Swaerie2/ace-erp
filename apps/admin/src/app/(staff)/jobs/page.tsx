@@ -26,6 +26,7 @@ import {
   skipVisitAction,
   unskipVisitAction,
 } from "./actions";
+import { ownPlaces } from "./board-place";
 import { MoveForm } from "./move-form";
 import { jobNotice } from "./notices";
 import { formatFullDay, formatShortDay, primaryLinkClass, smallButtonClass } from "./ui";
@@ -73,6 +74,27 @@ function Card({
   today: string;
   place: { first: boolean; last: boolean };
 }) {
+  if (card.joint === "OTHER") {
+    // A copy of another team's joint visit: look only, the lead team's card has the buttons.
+    return (
+      <li className="rounded-xl bg-charcoal/5 p-2 ring-1 ring-charcoal/10">
+        <Link
+          href={`/jobs/visits/${card.id}`}
+          className="flex min-h-10 items-center break-words text-sm font-semibold text-forest hover:underline"
+        >
+          {card.propertyLabel}
+        </Link>
+        <p className="break-words text-xs text-charcoal">
+          {card.customerName}
+          {card.suburb ? `, ${card.suburb}` : ""}
+        </p>
+        <p className="mt-1 text-xs text-charcoal/60">
+          Joint stop, led by {card.leadTeamName}
+          {card.status === "PLANNED" ? "" : ` · ${VISIT_STATUS_LABELS[card.status]}`}
+        </p>
+      </li>
+    );
+  }
   const can = cardActions(card, today, place);
   const facts = [
     plural(card.itemCount, "line") + " of work",
@@ -95,6 +117,13 @@ function Card({
         {card.customerName}
         {card.suburb ? `, ${card.suburb}` : ""}
       </p>
+      {card.joint === "LEAD" ? (
+        <p className="mt-1">
+          <span className="rounded-full bg-forest/10 px-2 py-0.5 text-xs font-semibold text-forest">
+            All teams
+          </span>
+        </p>
+      ) : null}
       <p className="mt-1 text-xs text-charcoal/60">{facts.join(" · ")}</p>
       {can.move || can.up || can.down || can.skip || can.putBack ? (
         <div className="mt-2 flex flex-wrap gap-1">
@@ -192,7 +221,8 @@ export default async function JobsPage({
   for (const team of board.teams) {
     for (const day of board.days) {
       const cards = team.days[day] ?? [];
-      const card = cards.find((c) => c.id === moveId);
+      // A joint visit's copy in another team's column is not the visit's own place.
+      const card = cards.find((c) => c.id === moveId && c.joint !== "OTHER");
       if (card && cardActions(card, today, { first: true, last: true }).move) {
         moving = { card, teamId: team.id };
       }
@@ -218,6 +248,9 @@ export default async function JobsPage({
           </Link>
           <Link href="/jobs/routes" className={secondaryButtonClass}>
             Routes
+          </Link>
+          <Link href="/jobs/routes/day" className={secondaryButtonClass}>
+            Plan a day
           </Link>
         </div>
       </div>
@@ -289,6 +322,7 @@ export default async function JobsPage({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7 lg:gap-2">
             {board.days.map((day) => {
               const cards = team.days[day] ?? [];
+              const places = ownPlaces(cards);
               return (
                 <div
                   key={day}
@@ -302,13 +336,13 @@ export default async function JobsPage({
                     <p className="px-1 py-2 text-xs text-charcoal/50">No visits</p>
                   ) : (
                     <ol className="mt-2 space-y-2">
-                      {cards.map((card, index) => (
+                      {places.map((place, index) => (
                         <Card
-                          key={card.id}
-                          card={card}
+                          key={`${team.id}-${cards[index]!.id}`}
+                          card={cards[index]!}
                           week={week}
                           today={today}
-                          place={{ first: index === 0, last: index === cards.length - 1 }}
+                          place={place}
                         />
                       ))}
                     </ol>

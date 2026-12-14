@@ -32,6 +32,13 @@ export async function learnedOnSiteMinutes(
   actor: Actor,
 ): Promise<Map<string, number>> {
   assertRole(actor, MANAGEMENT);
+  return readLearnedOnSite(store);
+}
+
+/** The same without a role check: the day planner and the team's own phone read it. Not in the barrel. */
+export async function readLearnedOnSite(
+  store: Pick<Db, "$queryRaw">,
+): Promise<Map<string, number>> {
   const rows = await store.$queryRaw<{ propertyId: string; minutes: number }[]>`
     SELECT "propertyId", "minutes"::float8 AS "minutes"
     FROM (

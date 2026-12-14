@@ -88,6 +88,28 @@ function refusal(error: unknown, values?: Record<string, string>): DayActionStat
   throw error;
 }
 
+/**
+ * Where the day screen is after a job is closed: this phone's own day, with a line saying what happened.
+ * Owner and manager pick the team and day in the address, so they get the job's own team and day.
+ */
+async function dayAfter(who: JobActor, visitId: string, notice: string): Promise<string> {
+  if (who.kind === "staff" && MANAGEMENT.includes(who.actor.role)) {
+    try {
+      const visit = await getDb().visit.findUnique({
+        where: { id: visitId },
+        select: { teamId: true, date: true },
+      });
+      if (visit) {
+        const date = visit.date.toISOString().slice(0, 10);
+        return `/day?team=${visit.teamId}&date=${date}&notice=${notice}`;
+      }
+    } catch {
+      // The job is already saved; fall back to the plain day address below.
+    }
+  }
+  return `/day?notice=${notice}`;
+}
+
 /** Runs one change to a job as the job actor, in a transaction, then shows the job again. */
 async function changeJob(
   formData: FormData,
@@ -254,11 +276,17 @@ export async function notDoneAction(
       nonce: stamp(),
     };
   }
-  return changeJob(
+  const state = await changeJob(
     formData,
     (tx, who, visitId) => markNotDone(tx, who, visitId, parsed.input),
     values,
   );
+  if (!state?.ok) return state;
+  // Done with this job: back to the day, where the next stop is.
+  const who = await getJobActor();
+  const visitId = postedId(formData, "visitId");
+  if (!who || !visitId) return state;
+  redirect(await dayAfter(who, visitId, "not-done"), RedirectType.replace);
 }
 
 /**
@@ -290,5 +318,5 @@ export async function completeAction(
     return refusal(error, values);
   }
   deliverJobReportLater(who, visitId);
-  redirect(`/day/${visitId}?notice=completed`);
+  redirect(await dayAfter(who, visitId, "completed"), RedirectType.replace);
 }

@@ -129,8 +129,23 @@ describe("round form", () => {
       frequency: "WEEKLY",
       startDate: "2026-12-08",
       dayPosition: 2,
+      allTeams: false,
+      bakkieStays: false,
       items: ["Mow the lawn", "Trim the edges", "Blow the paths"],
     });
+  });
+  it("is off for the two ticks when the boxes are not sent", () => {
+    const parsed = input(parse());
+    expect(parsed.allTeams).toBe(false);
+    expect(parsed.bakkieStays).toBe(false);
+  });
+  it("is on for a tick that says on, each on its own", () => {
+    const both = input(parse({ allTeams: "on", bakkieStays: "on" }));
+    expect(both.allTeams).toBe(true);
+    expect(both.bakkieStays).toBe(true);
+    const one = input(parse({ bakkieStays: "on" }));
+    expect(one.allTeams).toBe(false);
+    expect(one.bakkieStays).toBe(true);
   });
   it("needs a name of 1 to 80 characters", () => {
     expect(errors(parse({ name: " " })).name).toBe("Enter a name for the round.");
