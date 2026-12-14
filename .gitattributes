@@ -1,0 +1,16 @@
+# One line-ending rule for every machine: text files are LF in the repo and
+# in working copies, whatever core.autocrlf says. Prettier expects LF too.
+* text=auto eol=lf
+
+# Binary files: never convert or diff as text.
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
