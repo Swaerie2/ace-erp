@@ -22,6 +22,7 @@ export type Store = Pick<
   | "propertyUnit"
   | "round"
   | "roundItem"
+  | "routeMove"
   | "visit"
   | "visitItem"
   | "visitPhoto"

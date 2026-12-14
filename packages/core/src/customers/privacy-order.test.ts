@@ -72,6 +72,7 @@ function fakeStore(
     propertyUnit: { updateMany: record("propertyUnit.updateMany") },
     round: { updateMany: record("round.updateMany") },
     roundItem: { updateMany: record("roundItem.updateMany") },
+    routeMove: { updateMany: record("routeMove.updateMany") },
     visit: { deleteMany: record("visit.deleteMany"), updateMany: record("visit.updateMany") },
     visitItem: { updateMany: record("visitItem.updateMany") },
     visitPhoto: {
@@ -220,6 +221,7 @@ describe("anonymiseCustomer write order", () => {
     const jobOps = [
       "round.updateMany",
       "roundItem.updateMany",
+      "routeMove.updateMany",
       "visit.deleteMany",
       "reportLink.deleteMany",
       "visitCorrection.deleteMany",

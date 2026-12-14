@@ -20,6 +20,7 @@ export type JobAnonymiseStore = Pick<
   | "propertyUnit"
   | "round"
   | "roundItem"
+  | "routeMove"
   | "visit"
   | "visitItem"
   | "visitPhoto"
@@ -43,6 +44,8 @@ export type JobAnonymiseStore = Pick<
  *   are deleted; the note and the staff's not-done note are cleared; each line of work becomes
  *   "Anonymised work" and its undone reason is cleared. Dates, times, statuses and ticks stay.
  * - Each unit's label becomes "Unit <short id>" and the unit is archived (an archived one keeps its date).
+ * - Route moves of the rounds: one still open (suggested, to discuss or agreed) becomes out of date, and the
+ *   typed note is cleared on every move. Declined and applied moves keep their status.
  *
  * Lock order (see `lockProperties`): the customer (taken by the caller), the property locks, the rounds, the
  * visits (in id order), the photos, then the photo storage keys.
@@ -70,6 +73,16 @@ export async function scrubJobsForAnonymise(
   await store.roundItem.updateMany({
     where: { round: ofProperties, description: { not: ANONYMISED_WORK } },
     data: { description: ANONYMISED_WORK },
+  });
+  // A suggested change to an ended round can never happen: open moves are out of date, and the staff's typed
+  // note (about the client, or why they declined) goes from every move.
+  await store.routeMove.updateMany({
+    where: { round: ofProperties, status: { in: ["SUGGESTED", "TO_DISCUSS", "AGREED"] } },
+    data: { status: "OUT_OF_DATE" },
+  });
+  await store.routeMove.updateMany({
+    where: { round: ofProperties, note: { not: null } },
+    data: { note: null },
   });
 
   // Every visit of these properties, locked in id order, so nothing (a photo upload, a correction, a link)
@@ -144,10 +157,14 @@ export async function scrubJobsForAnonymise(
 
 /**
  * The job part of the customer's data export: each visit of the customer's properties (date, status, arrival
- * and completion times, and the work done) and how many private report links there are. Photos, signatures,
- * signers' names, notes and link hashes are left out.
+ * and completion times, and the work done), how many private report links there are, and the route moves of the
+ * customer's rounds (status, days and teams, minutes saved, start date, the staff note and when it was made).
+ * Photos, signatures, signers' names, visit notes and link hashes are left out.
  */
-export async function jobExportFor(store: Pick<Db, "visit" | "reportLink">, customerId: string) {
+export async function jobExportFor(
+  store: Pick<Db, "visit" | "reportLink" | "routeMove">,
+  customerId: string,
+) {
   const visits = await store.visit.findMany({
     where: { property: { customerId } },
     orderBy: [{ date: "asc" }, { id: "asc" }],
@@ -167,6 +184,22 @@ export async function jobExportFor(store: Pick<Db, "visit" | "reportLink">, cust
   const jobReportLinks = await store.reportLink.count({
     where: { visit: { property: { customerId } } },
   });
+  const moves = await store.routeMove.findMany({
+    where: { round: { property: { customerId } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      roundId: true,
+      status: true,
+      fromWeekday: true,
+      toWeekday: true,
+      fromTeamId: true,
+      toTeamId: true,
+      savedMinutes: true,
+      effectiveDate: true,
+      note: true,
+      createdAt: true,
+    },
+  });
   return {
     visits: visits.map((v) => ({
       propertyId: v.propertyId,
@@ -177,5 +210,9 @@ export async function jobExportFor(store: Pick<Db, "visit" | "reportLink">, cust
       workDone: v.items.map((i) => i.description),
     })),
     jobReportLinks,
+    routeMoves: moves.map((m) => ({
+      ...m,
+      effectiveDate: m.effectiveDate ? toDateString(m.effectiveDate) : null,
+    })),
   };
 }
