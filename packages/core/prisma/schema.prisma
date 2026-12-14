@@ -862,6 +862,8 @@ model Team {
   rounds        Round[]
   visits        Visit[]
   fieldSessions FieldSession[]
+  movesFrom     RouteMove[]    @relation("RouteMoveFrom")
+  movesTo       RouteMove[]    @relation("RouteMoveTo")
 
   @@map("teams")
 }
@@ -927,10 +929,65 @@ model Round {
   items       RoundItem[]
   visitRounds VisitRound[]
   visitItems  VisitItem[]
+  routeMoves  RouteMove[]
 
   @@index([propertyId])
   @@index([teamId])
   @@map("rounds")
+}
+
+enum RouteMoveStatus {
+  SUGGESTED
+  TO_DISCUSS
+  AGREED
+  APPLIED
+  DECLINED
+  OUT_OF_DATE
+}
+
+/// Module 7c: a suggested change of one round's weekday and/or team, and where staff got with it.
+model RouteMove {
+  id             String          @id @default(uuid()) @db.Uuid
+  roundId        String          @db.Uuid
+  status         RouteMoveStatus @default(SUGGESTED)
+  fromTeamId     String          @db.Uuid
+  fromWeekday    String
+  toTeamId       String          @db.Uuid
+  toWeekday      String
+  /// Weekly driving minutes saved (can be negative when only the balance improves).
+  savedMinutes   Float
+  /// The whole score improvement, in minutes a week.
+  scoreGain      Float
+  /// [{ teamId, minutes, gardens }] for every active team, weekly. Ids and numbers only.
+  teamsBefore    Json
+  teamsAfter     Json
+  /// The planner number the round gets in its new day.
+  newPosition    Int?
+  /// The round's `updatedAt` when the suggestion was made: a different value means out of date.
+  roundUpdatedAt DateTime
+  /// Typed by staff. Personal data: cleared on anonymise.
+  note           String?
+  /// The day the new weekday or team starts (AGREED and APPLIED).
+  effectiveDate  DateTime?       @db.Date
+  createdById    String
+  createdAt      DateTime        @default(now())
+  discussedById  String?
+  discussedAt    DateTime?
+  agreedById     String?
+  agreedAt       DateTime?
+  appliedById    String?
+  appliedAt      DateTime?
+  declinedById   String?
+  declinedAt     DateTime?
+  updatedAt      DateTime        @updatedAt
+
+  round    Round @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  fromTeam Team  @relation("RouteMoveFrom", fields: [fromTeamId], references: [id], onDelete: Restrict)
+  toTeam   Team  @relation("RouteMoveTo", fields: [toTeamId], references: [id], onDelete: Restrict)
+
+  @@index([roundId])
+  @@index([status])
+  @@map("route_moves")
 }
 
 /// Module 6: one line of the work a round covers.
