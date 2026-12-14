@@ -1127,6 +1127,17 @@ saved in 7a. 7c (moves) is still to come.
 
 - A joint stop sits in the other teams' days by its position number. Editing a round or moving a visit by hand can
   shift it, and until the day is planned again positions from different teams' boards are compared directly.
+- Up and Down on the lead team's board: `reorderVisit` renumbers that team's day from 1, which closes the gaps that
+  `numberDay` leaves for the other teams' own stops. A joint stop can then move ahead of, or tie with, other teams'
+  own stops until the day is planned again.
+- A day whose numbering would pass position 50 cannot be applied. The Plan page does not offer Apply and shows its
+  own message ("too many stops in a row to number"); `applyDayOrder` refuses with the same message.
+- A joint visit whose lead team is archived is handed to the archived teams that still own a visit that day in the
+  plan. It is not shown to archived teams on the board or the day list, and it blocks the other teams' later stops
+  until the office completes or skips it.
+- The phone's "how to get there" line is computed inside the day-list transaction. A failing guidance query is
+  swallowed, but it could abort that transaction (rare).
+- A crew member in more than one team lands on `/day?notice=...` without a team after Complete or Not done.
 - Apply order changes only this day's visits and the rounds' standing position. Other already-made days of the same
   teams keep their old order until they are planned.
 - Visits with no position on the map or no saved travel times are left out of the plan and keep their old positions.

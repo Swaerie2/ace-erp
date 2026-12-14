@@ -11,6 +11,7 @@ import {
   saveRouteSettings,
   setBaseByHand,
 } from "./settings";
+import { lockRouteTests } from "./test-helpers";
 
 const input = (over: Partial<RouteSettingsInput> = {}): RouteSettingsInput => ({
   baseAddress: "1 Made Up Yard, Testville",
@@ -25,6 +26,7 @@ const input = (over: Partial<RouteSettingsInput> = {}): RouteSettingsInput => ({
 });
 
 const clean = async (tx: Parameters<Parameters<typeof withRollback>[0]>[0]) => {
+  await lockRouteTests(tx);
   await tx.routeSettings.deleteMany({});
   await tx.mapsUsage.deleteMany({});
 };

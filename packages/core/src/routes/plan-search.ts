@@ -1,4 +1,5 @@
 // Looking for a better order, numbering a day, and the size limits. Pure and deterministic.
+import { DAY_POSITION_MAX } from "../jobs/schemas";
 import { simulateDay, type DayPlan, type PlanInput, type TeamOrder } from "./plan";
 
 export const MAX_PLAN_TEAMS = 6;
@@ -15,6 +16,14 @@ export function planSizeProblem(orders: readonly TeamOrder[]): PlanSizeProblem |
   if (inPlay.some((order) => order.stopIds.length > MAX_PLAN_STOPS_PER_TEAM))
     return "too-many-stops";
   return null;
+}
+
+/** True when numbering the day (see `numberDay`) would pass the highest position a visit can hold. */
+export function positionsTooMany(
+  orders: readonly TeamOrder[],
+  isJoint: (stopId: string) => boolean,
+): boolean {
+  return Math.max(0, ...numberDay(orders, isJoint).values()) > DAY_POSITION_MAX;
 }
 
 export type Suggestion = {

@@ -63,7 +63,10 @@ describe.skipIf(!dbTestsEnabled)("places and finding locations", () => {
       expect(await tx.mapsUsage.findFirst({ where: { kind: "GEOCODE" } })).toMatchObject({
         count: 3,
       });
-      const line = await tx.auditLog.findFirst({ where: { action: "route.locations_found" } });
+      const line = await tx.auditLog.findFirst({
+        where: { action: "route.locations_found" },
+        orderBy: { at: "desc" },
+      });
       expect(line?.after).toEqual({ found: 3, notFound: 0, capReached: false });
     });
   });

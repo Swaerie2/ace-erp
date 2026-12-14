@@ -63,5 +63,7 @@ export const ROUTE_MESSAGES = {
   planDayChanged: "The day changed. Plan it again.",
   planClosed: "That day can no longer be planned.",
   planBadDate: "Choose a date.",
-  planTooLarge: "That day is too large to plan.",
+  planTooLarge: "That day is too large to plan: at most 6 teams and 20 stops a team.",
+  planPositions:
+    "That day has too many stops in a row to number. Split the day or end some rounds.",
 } as const;

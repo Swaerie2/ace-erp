@@ -19,8 +19,18 @@ export const routeSettingsInput = (over: Partial<RouteSettingsInput> = {}): Rout
   ...over,
 });
 
+/**
+ * Route database tests empty shared tables and archive every other team and property, holding row locks until
+ * they roll back. Two of them on different workers deadlock, so each takes this one lock first (it is released
+ * when the test's transaction ends). Taking it again in the same transaction does nothing.
+ */
+export async function lockRouteTests(tx: Tx): Promise<void> {
+  await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended('ace-route-db-tests', 0))`;
+}
+
 /** Leaves only these properties active, so other rows in the development database cannot change a result. */
 export async function isolateProperties(tx: Tx, keep: readonly string[]): Promise<void> {
+  await lockRouteTests(tx);
   await tx.property.updateMany({
     where: { id: { notIn: [...keep] }, archivedAt: null },
     data: { archivedAt: new Date() },
@@ -29,6 +39,7 @@ export async function isolateProperties(tx: Tx, keep: readonly string[]): Promis
 
 /** Empties the route tables (inside the test's transaction only). */
 export async function cleanRouteTables(tx: Tx): Promise<void> {
+  await lockRouteTests(tx);
   await tx.walkOverride.deleteMany({});
   await tx.travelTime.deleteMany({});
   await tx.mapsUsage.deleteMany({});
