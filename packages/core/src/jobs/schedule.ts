@@ -25,7 +25,7 @@ const daysBetween = (a: string, b: string): number =>
   Math.round((fromDateString(b).getTime() - fromDateString(a).getTime()) / DAY_MS);
 
 /** 0 for Monday to 6 for Sunday, the order of WEEKDAYS. */
-const weekdayOf = (date: string): number => (fromDateString(date).getUTCDay() + 6) % 7;
+export const weekdayOf = (date: string): number => (fromDateString(date).getUTCDay() + 6) % 7;
 
 const dayOfMonth = (date: string): number => Number(date.slice(8, 10));
 
