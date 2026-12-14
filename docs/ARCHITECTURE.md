@@ -1197,8 +1197,9 @@ planner.
   every position of the target team's list on the new day (and into every team's list for a joint round), and the
   best insertion (fewest infeasible stops, then not over the day, then least driving, then earliest finish) is
   kept. Only the two days that change are simulated again; the cache is keyed by the day's orders. The best target
-  per round is kept, so at most one suggestion per round. Rounds that already have an open move (suggested, to
-  discuss or agreed) are skipped, and a (round, team, weekday) that was ever declined is never suggested again.
+  per round is kept, so at most one suggestion per round. Rounds that already have a move being discussed or
+  agreed (`TO_DISCUSS`, `AGREED`) are skipped; earlier `SUGGESTED` rows are replaced, so those rounds are searched
+  again. A (round, team, weekday) that was ever declined is never suggested again.
   The list is sorted by score gain and cut to `maxMoveSuggestions` in the route settings (default 10, 1 to 50).
   The search stops, with `capped`, once it has run 60,000 day simulations (`MAX_SIMULATIONS`); the page then says
   "The search stopped early on a large set of rounds."
@@ -1222,8 +1223,10 @@ planner.
     would leave no weekday is refused. On a team-only move the tick does nothing.
   - `applyMove`: `AGREED` to `APPLIED`. See below.
   - A move is out of date when its round ended, was changed since the suggestion (`updatedAt` differs), lost its
-    team, or its customer was anonymised, or the team it would go to was archived (`isStale`). Each step checks
-    this first, writes `OUT_OF_DATE` and returns "out-of-date" instead of throwing, so that write stays. The list
+    team, or its customer was anonymised, or the team it would go to was archived (`isStale`). Each step first checks
+    that it can start from the move's current status (if not, it refuses with "That step is not available for this
+    suggestion."). Only then does it check this: a move that is out of date is written `OUT_OF_DATE` and the step
+    returns "out-of-date" instead of throwing, so that write stays. The list
     (`listMoves`) also shows a stale open move as `OUT_OF_DATE` without writing it.
 - **Applying (`applyMove`).** It takes the agreed move and changes the round through `updateRound` (7b's "never
   through `updateRound`" applies only to Apply order), with the new option `rebuildFrom`: the visits from the agreed
@@ -1234,12 +1237,14 @@ planner.
   - the `dayPosition`: the planner's number for the round at its new place, worked out again from the data as it is
     now (`positionIn`, the same search as Find). When the planner has none (the move no longer fits, or the round
     is no longer modelled) the fallback is one after the highest position of the target team's open rounds on that
-    weekday, at most `DAY_POSITION_MAX` (50). The `newPosition` column holds the number found when the move was
-    suggested; Apply does not read it.
-    The move is applied even if it no longer looks best, because the client agreed to it. The status is written first
-    (conditional on the status it was read with), so a second Apply that read the old status stops before touching
-    the round. `rebuildFrom` is used only when it is later than today; the other callers of `updateRound` are
-    unchanged.
+    weekday, at most `DAY_POSITION_MAX` (50).
+
+  The `newPosition` column holds the number found when the move was suggested; Apply does not read it. The move is
+  applied even if it no longer looks best, because the client agreed to it. The status is written first
+  (conditional on the status it was read with), so a second Apply that read the old status stops before touching
+  the round. `rebuildFrom` is used only when it is later than today; the other callers of `updateRound` are
+  unchanged.
+
 - **Change made in the visit refresh (`jobs/sync.ts`) for this stage.** The refresh used to take a round off a visit
   dated before the later of the round's own start date and the agreement's start date. It now does so only when the
   visit date is before the agreement's start. A link dated before the round's own start is left alone, because only
@@ -1298,6 +1303,8 @@ planner.
 - A weekly round's new position comes from week 0 of the model, and a fortnightly round's from its own week. The
   position is one number for the round, whichever week it is in.
 - Apply sets only the moved round's `dayPosition`. The other rounds on the old and new days are not renumbered.
+- The agreed date must be today or later and at most 28 days ahead (`MOVE_AGREE_DAYS`), so every visit before it
+  already exists and stays untouched. A later date is refused.
 - An ordinary edit of a moved round (another change in the round form) rebuilds from today, not from the agreed
   date. It can drop the visits that were kept on the old weekday between today and the new start date, which only
   happens inside the 28 day window.
