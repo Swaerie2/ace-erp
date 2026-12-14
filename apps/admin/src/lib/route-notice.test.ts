@@ -1,6 +1,6 @@
 import { DomainError, ROUTE_MESSAGES } from "@ace/core";
 import { describe, expect, it } from "vitest";
-import { ROUTE_ERROR_NOTICES, routeNoticeCode } from "./route-notice";
+import { isBusyError, ROUTE_ERROR_NOTICES, routeNoticeCode } from "./route-notice";
 
 describe("plan notices", () => {
   it("maps the plan messages to fixed notice codes", () => {
@@ -62,5 +62,22 @@ describe("move notices", () => {
 
   it("has words for the no-teams refusal", () => {
     expect(ROUTE_ERROR_NOTICES["no-teams"]).toEqual({ text: "Add a team first.", ok: false });
+  });
+});
+
+describe("isBusyError", () => {
+  it("knows a transaction that timed out and a deadlock or write conflict", () => {
+    for (const code of ["P2028", "P2034", "40P01"]) {
+      expect(isBusyError(Object.assign(new Error("ZZ E2E busy"), { code }))).toBe(true);
+    }
+  });
+
+  it("is false for anything else", () => {
+    expect(isBusyError(Object.assign(new Error("ZZ E2E unique"), { code: "P2002" }))).toBe(false);
+    expect(isBusyError(Object.assign(new Error("ZZ E2E number"), { code: 2028 }))).toBe(false);
+    expect(isBusyError(new DomainError(ROUTE_MESSAGES.noBase))).toBe(false);
+    expect(isBusyError(new Error("ZZ E2E plain"))).toBe(false);
+    expect(isBusyError(null)).toBe(false);
+    expect(isBusyError("P2028")).toBe(false);
   });
 });

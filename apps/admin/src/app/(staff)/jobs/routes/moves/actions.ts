@@ -16,7 +16,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
-import { routeNoticeCode } from "@/lib/route-notice";
+import { isBusyError, routeNoticeCode } from "@/lib/route-notice";
 
 const PAGE = "/jobs/routes/moves";
 /** The core cuts notes and reasons at this length; the forms stop it earlier, and this stops a posted one. */
@@ -34,9 +34,13 @@ function moveIdOf(formData: FormData): string | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** The notice code for an error caught around a transaction: "busy" when it is worth just trying again. */
+const codeOf = (error: unknown): string => (isBusyError(error) ? "busy" : routeNoticeCode(error));
+
 /**
  * Runs one step on a move and goes back to the page with a fixed notice code. A move found out of date is
- * reported as such; a refusal the user can fix becomes its code; anything unexpected is thrown again.
+ * reported as such; a refusal the user can fix becomes its code; a transaction that timed out or clashed with
+ * another change becomes "busy"; anything unexpected is thrown again.
  */
 async function runStep(
   formData: FormData,
@@ -55,7 +59,7 @@ async function runStep(
     const result = await inTx((tx) => step(tx, actor, moveId));
     if (!result.ok) code = "move-out-of-date";
   } catch (error) {
-    code = routeNoticeCode(error);
+    code = codeOf(error);
   }
   redirect(`${PAGE}?notice=${code}`);
 }
@@ -69,7 +73,7 @@ export async function findImprovementsAction(): Promise<void> {
     // Simulating the standing week takes longer than the usual transaction limit; the page allows 120 seconds.
     result = await inTx((tx) => findImprovements(tx, actor), { timeoutMs: 100_000 });
   } catch (error) {
-    code = routeNoticeCode(error);
+    code = codeOf(error);
   }
   if (result !== null && "problem" in result) {
     redirect(`${PAGE}?notice=${result.problem === "no-base" ? "no-base" : "no-teams"}`);

@@ -1,4 +1,12 @@
-import { getCustomer, getDb, listMoves, MANAGEMENT, todaySA, type MoveRow } from "@ace/core";
+import {
+  getCustomer,
+  getDb,
+  listMoves,
+  MANAGEMENT,
+  needsAttention,
+  todaySA,
+  type MoveRow,
+} from "@ace/core";
 import Link from "next/link";
 import { Notice, noticeFor, type NoticeText } from "@/components/notice";
 import { toActor } from "@/lib/actor";
@@ -34,6 +42,10 @@ const NOTICES: Record<string, NoticeText> = {
     ok: true,
   },
   ...ROUTE_ERROR_NOTICES,
+  busy: {
+    text: "That took too long or clashed with another change. Try again in a moment.",
+    ok: false,
+  },
 };
 
 function foundNotice(n: number): NoticeText {
@@ -84,7 +96,11 @@ export default async function RouteMovesPage({
   const suggested = byStatus("SUGGESTED");
   const toDiscuss = byStatus("TO_DISCUSS");
   const agreed = byStatus("AGREED");
-  const history = byStatus("APPLIED", "DECLINED", "OUT_OF_DATE").slice(0, HISTORY_LIMIT);
+  // Out of date after staff spoke to the client: shown on its own, above History, so it is not missed.
+  const attention = moves.filter(needsAttention);
+  const history = byStatus("APPLIED", "DECLINED", "OUT_OF_DATE")
+    .filter((move) => !needsAttention(move))
+    .slice(0, HISTORY_LIMIT);
 
   // The people to call, read for staff only and only for the moves being discussed. Nothing is stored.
   const contactsOf = new Map<string, MoveContact[]>();
@@ -159,6 +175,14 @@ export default async function RouteMovesPage({
           <MoveCard key={move.id} move={move} today={today} />
         ))}
       </Section>
+
+      {attention.length > 0 ? (
+        <Section title="Needs attention" hasItems empty="">
+          {attention.map((move) => (
+            <MoveCard key={move.id} move={move} today={today} />
+          ))}
+        </Section>
+      ) : null}
 
       <details className="rounded-2xl bg-white/70 ring-1 ring-charcoal/10">
         <summary className={summaryClass}>History ({history.length})</summary>

@@ -35,6 +35,19 @@ export const ROUTE_ERROR_NOTICES: Record<string, NoticeText> = {
   cannot: { text: "That could not be done. Refresh the page and try again.", ok: false },
 };
 
+/** Prisma's codes for a transaction that ran out of time (P2028) and for a deadlock or write conflict (P2034). */
+const BUSY_CODES = new Set(["P2028", "P2034", "40P01"]);
+
+/**
+ * Whether an error is the database giving up because the work took too long or clashed with another change at
+ * the same time: worth trying again, not a fault. Read by its `code`, so no Prisma type is needed here.
+ */
+export function isBusyError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) return false;
+  const { code } = error as { code: unknown };
+  return typeof code === "string" && BUSY_CODES.has(code);
+}
+
 /**
  * For buttons that cannot show an error themselves: a refused role goes to /forbidden, a refusal the user can
  * fix becomes a fixed code, anything unexpected is thrown again. Call it from a catch block.

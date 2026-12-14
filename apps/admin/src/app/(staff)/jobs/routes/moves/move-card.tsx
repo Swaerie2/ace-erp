@@ -1,4 +1,11 @@
-import { addDays, MOVE_AGREE_DAYS, MOVE_STATUS_LABELS, nextWeekday, type MoveRow } from "@ace/core";
+import {
+  addDays,
+  MOVE_AGREE_DAYS,
+  MOVE_STATUS_LABELS,
+  needsAttention,
+  nextWeekday,
+  type MoveRow,
+} from "@ace/core";
 import { inputClass } from "@/components/auth-card";
 import { secondaryButtonClass } from "@/components/form";
 import { PendingButton } from "../../../invoices/pending-button";
@@ -236,7 +243,10 @@ export function MoveCard({
             />
             <p className="text-xs text-charcoal/60">
               Moves the round to {move.toTeamName} on {move.to.weekday}
-              {move.effectiveDate ? ` from ${formatShortDay(move.effectiveDate)}` : ""}.
+              {move.effectiveDate && move.effectiveDate > today
+                ? ` from ${formatShortDay(move.effectiveDate)}`
+                : " from today"}
+              .
             </p>
           </form>
           <DeclineForm move={move} />
@@ -244,9 +254,16 @@ export function MoveCard({
       ) : null}
 
       {move.status === "OUT_OF_DATE" ? (
-        <p className="text-sm text-charcoal/70">
-          This changed after the suggestion. Find improvements again.
-        </p>
+        needsAttention(move) ? (
+          <p className="text-sm font-medium text-charcoal">
+            This changed after you spoke to the client. Tell the client the plan has changed, then
+            run Find improvements again.
+          </p>
+        ) : (
+          <p className="text-sm text-charcoal/70">
+            This changed after the suggestion. Find improvements again.
+          </p>
+        )
       ) : null}
     </li>
   );
