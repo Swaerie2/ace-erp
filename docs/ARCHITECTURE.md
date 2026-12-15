@@ -1531,9 +1531,9 @@ nothing about rates or pay. Nothing is sent to anyone: the owner downloads the p
   no pay.
 - A frozen line keeps the worker's name and job title as they were on approval; a later rename does not change a
   paid payslip.
-- An approved or paid sheet and its payslips show the UIF percentage and reference from the settings as they are
-  today; the frozen amounts do not change. If the percentage is changed after a sheet is approved, the payslip's
-  wording would show the new percentage next to the old amounts.
+- An approved or paid sheet keeps the UIF percentages it was approved with (frozen at approval, see Module 8c), so
+  the payslip wording always matches the amounts. A sheet approved before the 8c migration has none frozen and shows
+  the current setting. The UIF reference number is still shown as it is in the settings today.
 - The day lock note on the attendance pages says a day is on an approved pay sheet, also when the sheet is paid.
 - Payslips are not sent automatically. The owner downloads and shares them.
 - The manager's commission is stage 8c. Nothing here pays or shows it.

@@ -30,7 +30,12 @@ describe("brought in by is owner only", () => {
 
   it("the customer page shows the card to the owner only", () => {
     const page = text(join(customers, "[id]", "page.tsx"));
-    expect(page).toMatch(/staff\.role === "OWNER"[^<]*[\s\S]{0,120}<BroughtByCard/);
+    // Anchored to the card's own conditional: `{staff.role === "OWNER" [&& ...] ? ( <div> <BroughtByCard`.
+    // No `||` is allowed in the condition, and the card must be rendered exactly once.
+    expect(page).toMatch(
+      /\{\s*staff\.role === "OWNER"(?:\s*&&(?:(?!\|\|)[^{}?])*)?\s*\?\s*\(\s*<div[^>]*>\s*<BroughtByCard/,
+    );
+    expect(page.match(/<BroughtByCard/g)).toHaveLength(1);
   });
 });
 
@@ -42,7 +47,6 @@ describe("commission functions are used in the owner's places only", () => {
     return (
       rel.startsWith("app/(staff)/wages/") ||
       rel === "app/(staff)/customers/actions.ts" ||
-      rel === "app/(staff)/customers/[id]/page.tsx" ||
       rel === "app/(staff)/customers/[id]/brought-by-card.tsx" ||
       rel.startsWith("lib/commission-") ||
       rel === "app/(staff)/customers/commission-owner-only.test.ts"
