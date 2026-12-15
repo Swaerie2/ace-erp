@@ -1363,6 +1363,111 @@ planner.
       deploying this stage. Apply `20261211120000_route_places` and `20261212120000_route_day_plan` (listed above)
       with it if they are not on the live database yet.
 
+## Module 8a: Attendance
+
+Stage 8a records who worked each day, with proof: the server's time, the phone's location and a selfie. It handles
+no money yet: day rates, the wages sheet and payslips come in 8b, and commission in 8c. The check in is done by the
+owner or the manager on their own phone while signed in; the worker only types a PIN on that phone. Nothing is
+tracked between check ins, and nothing is sent to anyone.
+
+- **What it does.**
+  - **PIN.** The owner sets or resets a worker's PIN on the Workers page. The manager picks the worker first, so a
+    PIN is only ever checked against that one worker. There is no PIN sign in.
+  - **Check in.** Pick the worker, type the PIN, take a selfie, and the phone reads its location. The server stamps
+    its own time and the South African date. The day's team starts as the worker's usual team and can be changed
+    for that day (a rotating worker); the day's team moves no job and changes no pay. Only today can be checked
+    in, and a worker with a row for today cannot be checked in again.
+  - **The day's team.** The board shows each worker, their usual team (and the day's team when it differs), and
+    whether they are not in, in or out, with the flags below.
+  - **Sign out all.** One button, shown when someone is checked in and not yet out. It checks out everyone open at
+    the server's time with the manager's phone location (`checkOutKind = ALL`). No PINs and no selfies.
+  - **Early sign out.** One worker: a time (now when left empty, never before the check in and never in the
+    future), the place typed in words, a required reason, and the phone's location when readable
+    (`checkOutKind = MANUAL`).
+  - **Corrections and added days.** Owner and manager can change a day to full or half, add or change the check out
+    time, or add a day nobody checked in (`source = ADDED_BY_STAFF`, a note is required, at most 400 days back).
+    Every change writes an `attendance_corrections` row with the person, the time, the note and the values before
+    and after. Corrections are only added, never edited.
+  - **Selfies are deleted after 2 months.** A daily clean-up removes the file and sets `photoState = DELETED` for
+    every selfie whose row date is before the cutoff (today minus `photoRetentionMonths`, default 2, set in
+    `wages_settings`). The row, with its times and places, stays. It runs at most once a day, after the page goes
+    to an owner or manager (the staff layout, next to the job photo clean-up), and a storage failure leaves the
+    rows for the next run.
+  - **The Workers page.** `/wages/workers`, owner only (the "Wages" link in the navigation, owners only): each
+    worker's usual team, job title and PIN state ("PIN set", "No PIN yet", "Locked for a few minutes"), a form to
+    set a new PIN and a form for the job title. The PIN is typed into a password field with `autoComplete`
+    "new-password", sent in the body of a server action only, and then forgotten: it is not stored in the clear,
+    shown, put in an address, a notice, a log line or an audit line. A PIN is set or reset, never displayed.
+- **The tables (migration `20261215120000_attendance`).**
+  - `team_members` gains `pinHash`, `pinSalt`, `pinSetAt`, `pinFailures`, `pinLockedUntil` and `jobTitle`
+    (default "Garden worker", 1 to 60 characters, printed on payslips in 8b). The member's own `teamId` stays and
+    means the usual team.
+  - `attendance`: one row per worker per South African day (unique on `memberId` and `date`): the day's `teamId`,
+    check in time, place and accuracy, `locationMissing`, `photoState` (`NONE`, `STORED`, `DELETED`), check out
+    time, kind, place, typed place and reason, `dayPart` (`FULL` or `HALF`), `source` (`CHECKED_IN` or
+    `ADDED_BY_STAFF`) and `createdById`. Database checks keep the shapes valid (a checked in row has a time and a
+    photo state, an added row has neither, a check out has both time and kind and is not before the check in, a
+    manual sign out has a place and a reason).
+  - `attendance_corrections`: the append-only notes.
+  - `wages_settings`: a singleton row (`photoRetentionMonths` 1 to 24, `lastCleanupAt`). 8b adds the wages
+    settings to it.
+  - Row level security is on for all three, `anon` and `authenticated` have nothing, and the portal login has no
+    grant (the frozen `EXPECTED_PORTAL_GRANTS` test is unchanged). The privacy coverage test classes every new
+    column as staff data, never customer data.
+  - The private storage bucket `attendance-photos` holds the selfies. Keys are built only from the attendance row
+    id, a selfie is cleaned and shrunk to a plain JPEG before it is stored (at most 600,000 bytes), and the route
+    that shows one (`/api/attendance/photo/[id]`) answers owner and manager only, with `private, no-store`.
+- **Who sees what.** The owner sees everything, including the Workers page. The manager sees the Attendance page
+  (check in, sign out all, early sign out, corrections, added days, selfies and map links) and nothing of PINs,
+  rates or wages. Crew and field sessions get nothing from this module, and the portal login has no rights on it.
+- **Audit lines (ids, dates and fixed words only; never a PIN, a place, a reason or a note).**
+  `attendance.pin_set`, `attendance.job_title_set`, `attendance.checked_in`, `attendance.signed_out_all`,
+  `attendance.signed_out_early`, `attendance.corrected`, `attendance.day_added` and `attendance.photos_removed`
+  (with the count).
+- **The PIN rules.** 4 to 6 digits. Stored as a salted `scrypt` hash, compared in constant time. Five wrong tries in
+  a row lock that worker for 10 minutes (`MAX_PIN_FAILURES`, `PIN_LOCK_MINUTES` in `attendance/config.ts`); a right
+  PIN clears the count, and the owner setting a new PIN clears the lock. A wrong PIN is saved (the count rises)
+  even though the check in is refused. A worker with no PIN cannot be checked in.
+- **Flags (shown, never blocking).** No check out (a check in counts as a full day), no location (check in or
+  check out), added by staff, early sign out.
+- **The check in route.** `/api/attendance/check-in` takes a multipart form (the worker, the PIN, the team, the
+  position when readable and the selfie). Owner and manager only, other origins refused, the size limited. The
+  phone shrinks the selfie before it is sent. Errors are logged as fixed words only.
+- **Where the code lives.** `packages/core/src/attendance/` (PIN, check in, check out, corrections, board, workers,
+  clean-up, labels, schemas, storage); the browser-safe helper `@ace/core/attendance-client`. Staff app:
+  `apps/admin/src/app/(staff)/attendance/` and `apps/admin/src/app/(staff)/wages/workers/`, with the routes in
+  `apps/admin/src/app/api/attendance/` and the notice mapping in `apps/admin/src/lib/attendance-notice.ts`.
+
+### Known limits
+
+- A crash between saving the selfie file and writing its row leaves an orphan file in the bucket. Nothing cleans
+  it up.
+- The clean-up handles at most 2,000 selfies in a run (10 batches of 200) and runs once a day, so a backlog
+  clears over several days.
+- Location is a record, not a proof. It is only as good as the phone, and nothing is compared with the garden's
+  position.
+- A day left open from an earlier date is not signed out by "Sign out all" (that is today only). Fix it with a
+  correction.
+- There is no check in without a camera: a phone with no camera, or with the permission refused, cannot check a
+  worker in. The manager adds the day afterwards as an added day.
+- The retention counts from the day's date, not from when the selfie was taken.
+- The selfie input accepts a photo picked from the gallery on some phones (the camera attribute is only a hint),
+  so a selfie is not proof of presence.
+- PINs are 4 to 6 digits. If the database were ever leaked, an attacker could guess them offline despite the
+  salted hash.
+
+### Before real customer data goes in
+
+- [ ] Apply the migration `20261215120000_attendance` on the live database (`prisma migrate deploy`) before
+      deploying this stage, together with any earlier migrations that are still waiting there.
+- [ ] Create the private `attendance-photos` bucket on the live project: `npm run storage:setup -w @ace/core`.
+- [ ] Enter every worker's PIN and job title on the Workers page, and tell each worker their PIN yourself.
+- [ ] Tell the workers in writing what is recorded (a selfie and the phone's location are recorded at check in
+      and sign out; the selfie is deleted after 2 months; the times and places are kept with the payroll
+      records) and that nothing is tracked in between.
+- [ ] Day rates and the UIF reference are entered in stage 8b.
+- [ ] Test a check in on a real phone over https, to make sure the camera and the location permissions work.
+
 ## Working agreement
 
 - Small steps. One module at a time. Nothing goes live without the owner approving it.
