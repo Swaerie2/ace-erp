@@ -26,11 +26,11 @@ ACE pays its garden workers a fixed rate for every day worked, twice a month, an
 
 ## Stages
 
-| Stage | Delivers |
-| --- | --- |
+| Stage             | Delivers                                                                                                                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **8a Attendance** | PINs, check in and out with selfie and location, the day's team, sign out all, early sign out, corrections, the attendance page for owner and manager, photo cleanup. No money yet. |
-| **8b Wages** | Day rates, the pay sheet per half-month with UIF and extra lines, approve and mark paid, the sheet PDF, payslip PDFs, wages settings. Owner only. |
-| **8c Commission** | "Brought in by" on customers, the commission rules, monthly statements (draft, approve, paid), clawbacks, the statement PDF. Owner only. |
+| **8b Wages**      | Day rates, the pay sheet per half-month with UIF and extra lines, approve and mark paid, the sheet PDF, payslip PDFs, wages settings. Owner only.                                   |
+| **8c Commission** | "Brought in by" on customers, the commission rules, monthly statements (draft, approve, paid), clawbacks, the statement PDF. Owner only.                                            |
 
 ## Who sees what
 
