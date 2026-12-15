@@ -7,6 +7,7 @@ import {
   getDb,
   REPORT_NOTES,
 } from "@ace/core";
+import Link from "next/link";
 import { inputClass } from "@/components/auth-card";
 import { secondaryButtonClass } from "@/components/form";
 import { toActor } from "@/lib/actor";
@@ -53,6 +54,11 @@ export default async function ReportsPage({
         <h1 className="font-display text-2xl font-semibold text-forest">Reports</h1>
         <p className="text-sm text-charcoal/70">
           How the business is doing. Nothing here can be changed. Today is {formatFullDay(r.today)}.
+        </p>
+        <p className="text-sm">
+          <Link href="/reports/export" className="text-forest hover:underline">
+            Download for your accountant
+          </Link>
         </p>
         <form method="get" action="/reports" className="flex flex-wrap items-end gap-2">
           <label className="block text-sm font-medium text-charcoal">
