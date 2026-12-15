@@ -128,6 +128,11 @@ export default async function StaffLayout({ children }: { children: React.ReactN
               </Link>
             ) : null}
             {staff.role === "OWNER" ? (
+              <Link href="/reports" className="text-charcoal/80 hover:text-forest">
+                Reports
+              </Link>
+            ) : null}
+            {staff.role === "OWNER" ? (
               <Link href="/settings/quote-wording" className="text-charcoal/80 hover:text-forest">
                 Quote wording
               </Link>
