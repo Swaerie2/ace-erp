@@ -37,3 +37,10 @@ export {
   type CommissionStatementView,
 } from "./statement";
 export { approveStatement, markStatementPaid, reopenStatement } from "./lifecycle";
+export {
+  buildCommissionStatementDocument,
+  commissionPdfFilename,
+  loadCommissionStatementDocument,
+  type CommissionDocumentStore,
+  type CommissionStatementDocument,
+} from "./documents";
