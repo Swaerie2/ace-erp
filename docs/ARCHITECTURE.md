@@ -50,7 +50,7 @@ Each module is built, tested and approved before the next begins.
 | 6   | Jobs and scheduling              | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b built: proof of service in the portal (finished job reports and the next visit) |
 | 7   | Route optimization               | 7a, 7b and 7c built: route places (positions, allowed days and times, drive and walk times from Google); the day plan (one bakkie, joint visits, the Plan page, the next stop on the phone); route moves (changes of weekday or team)          |
 | 8   | Attendance, wages and commission | 8a, 8b and 8c built: daily check in and out by PIN with selfie and location (done by the manager); fortnightly pay sheets with UIF, payslips and pay lines; manager commission statements (owner only)                                         |
-| 9+  | Extras                           | 9a Reports built; card payments, accounting export, field app and WhatsApp still to do                                                                                                                                                         |
+| 9+  | Extras                           | 9a Reports and 9b accounting export built; card payments, field app and WhatsApp still to do                                                                                                                                                   |
 
 Requirements carried forward to later modules:
 
@@ -1707,7 +1707,62 @@ no migration. The manager and crew cannot open it (the page and the core both ch
 - Credit and unallocated money (a payment not allocated to an invoice) is not netted against what is owed.
 - The clients who owe the most are grouped by the invoice's bill-to customer (an agency that pays for its
   complexes shows once, with all of them).
-- No export or download yet.
+- The CSV files for the accountant are on their own page (see Module 9b).
+
+## Module 9b: Accounting export
+
+Stage 9b lets the owner download four CSV files for a date range, for the accountant, at `/reports/export`
+(linked from the Reports page as "Download for your accountant"). It is read only, adds no table and needs no
+migration. The manager and crew cannot open the page or any of the downloads.
+
+- **The range.** A small form (From and To dates and a button, no JavaScript). It starts on the previous full South
+  African calendar month. The range counts both ends and can be at most 366 days; To may not be after today; dates
+  before 2000 are not accepted. A range that cannot be read, is reversed, ends after today or is too long falls back
+  to the previous month with a plain message. Each download link carries the range; a download asked for with a
+  bad range is refused with a plain message (it is never quietly swapped for another range).
+- **The files.** Each is its own owner-only GET route under `/reports/export/` (`invoices`, `payments`, `wages`,
+  `commission`), answered as `text/csv; charset=utf-8` with `Cache-Control: no-store` and an attachment
+  filename of `ace-<kind>-<from>-to-<to>.csv`.
+  1. **Invoices** (`ace-invoices-...`): one row per ISSUED or VOID invoice whose issue date in South Africa is in
+     the range (drafts never). Columns: Reference, Issue date, Due date, Customer number, Customer name, Billed to
+     number, Billed to name, Type (Monthly or Once-off), Service month (YYYY-MM, empty for once-off), Status
+     (exactly Issued or Void; paid or overdue is not a status), Total, Paid to date (allocations from payments that
+     are not voided), Balance (Total less Paid to date; 0.00 for a void invoice).
+  2. **Payments** (`ace-payments-...`): one row per payment received in the range, voided ones included. Columns:
+     Date received, Payer number, Payer name, Amount, Reference, Applied to (the invoice references it was allocated
+     to, in number order, joined with "; "), Unapplied (Amount less those allocations), Status (Received or
+     Voided). A voided payment keeps its allocations as history, so they are still listed for it.
+  3. **Wages** (`ace-wages-...`): one row per worker per APPROVED or PAID pay sheet whose pay date is in the range,
+     from the frozen pay sheet lines only. Columns: Pay date, Period start, Period end, Worker, Job title, Days
+     worked (full days plus half days counted as a half, for example 4.5), Gross, UIF taken from worker, UIF added
+     by ACE, Other deductions, Net pay, Sheet status (Approved or Paid).
+  4. **Commission** (`ace-commission-...`): one row per APPROVED or PAID commission statement whose pay date is in
+     the range. Columns: Month (YYYY-MM, the month earned), Earner, Pay date, Payments counted (lines that are not
+     clawbacks), Total commission (all lines added up, so clawbacks net off), Status (Approved or Paid).
+- **Format.** UTF-8 with a byte order mark so Excel opens it correctly, CRLF line endings, a header row. Money is
+  plain rand built from whole cents (no floating point): a dot, two decimals, no thousands separators, no currency
+  symbol (1234.56, -12.30, 0.00). Dates are YYYY-MM-DD. Every text cell is quoted per RFC 4180 when it holds a
+  comma, quote mark or line break, and a text cell that starts with = + - @ tab or carriage return gets a leading
+  apostrophe so a spreadsheet never runs it as a formula (the money cells written from cents are left as numbers).
+  Anonymised clients show as "Anonymised client" with their customer number kept.
+- **Row limit.** A file whose range holds more than 20,000 rows is refused with "Pick a shorter range" instead of
+  being cut short.
+- **Audit.** Each download writes one audit line, `accounting.exported` (entity type `accounting_export`), with who,
+  the file, the range and the row count, never any row data. A refused download writes nothing.
+- **Safety.** Each core function (`exportInvoicesCsv`, `exportPaymentsCsv`, `exportWagesCsv`, `exportCommissionCsv`)
+  starts with `assertRole(actor, OWNER_ONLY)` before it reads anything, and reads only the columns it needs. The page
+  and every route call `requireStaff(["OWNER"])` first; the scan test `reports/owner-only.test.ts` fails if any
+  page or route under `reports/` stops doing so, and `reports/export/download.test.ts` checks the download headers.
+- **Where the code lives.** `packages/core/src/export/` (csv, range, labels, store, files), the shared response in
+  `apps/admin/src/lib/export-download.ts`, and the page and routes in `apps/admin/src/app/(staff)/reports/export/`.
+
+### Known limits
+
+- No VAT columns: ACE is not VAT registered.
+- No direct Xero, Sage or Pastel import format yet; the accountant maps the columns.
+- The wages and commission files hold staff pay details; the page says so.
+- The reasons payments were voided are not exported.
+- Paid to date, balances and statuses are as they stand at the moment of download, not as at the end of the range.
 
 ## Working agreement
 
