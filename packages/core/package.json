@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./client": "./src/customers/client.ts",
     "./jobs-client": "./src/jobs/client.ts",
+    "./attendance-client": "./src/attendance/client.ts",
     "./portal": "./src/portal/index.ts"
   },
   "scripts": {
