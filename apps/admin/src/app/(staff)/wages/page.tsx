@@ -1,6 +1,8 @@
 import {
   ensureSheets,
+  formatDateSA,
   formatZAR,
+  fromDateString,
   getDb,
   inTx,
   listSheets,
@@ -19,6 +21,9 @@ import { PendingButton } from "../invoices/pending-button";
 import { cardClass } from "../jobs/ui";
 import { openPeriodAction } from "./actions";
 import { WagesNav } from "./wages-nav";
+
+/** "2026-01-15" -> "15 Jan 2026". */
+const day = (value: string): string => formatDateSA(fromDateString(value));
 
 type Param = string | string[] | undefined;
 
@@ -54,7 +59,7 @@ export default async function WagesPage({
             >
               <span>
                 <span className="block font-semibold text-charcoal">{sheet.label}</span>
-                <span className="block text-sm text-charcoal/70">Pay date {sheet.payDate}</span>
+                <span className="block text-sm text-charcoal/70">Pay date {day(sheet.payDate)}</span>
               </span>
               <span className="text-right">
                 <span className="block text-sm font-medium text-forest">
