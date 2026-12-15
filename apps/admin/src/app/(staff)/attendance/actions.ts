@@ -69,6 +69,7 @@ function timeOn(day: string, hhmm: string): Date | null {
 async function run(
   success: string,
   step: (actor: Actor, tx: Tx) => Promise<string | void>,
+  page: string = PAGE,
 ): Promise<never> {
   const actor = await toActor(await requireStaff(MANAGEMENT));
   let code = success;
@@ -78,7 +79,7 @@ async function run(
   } catch (error) {
     code = attendanceNoticeCode(error);
   }
-  redirect(`${PAGE}?notice=${code}`);
+  redirect(`${page}${page.includes("?") ? "&" : "?"}notice=${code}`);
 }
 
 /** Signs out everyone checked in today, with the manager's phone location when it was readable. */
@@ -107,13 +108,22 @@ export async function signOutEarlyAction(formData: FormData): Promise<void> {
 /** Changes a day's full or half, or its check out time, with a note saying why. */
 export async function correctDayAction(formData: FormData): Promise<void> {
   const part = text(formData, "dayPart");
-  await run("corrected", (actor, tx) =>
-    correctDay(tx, actor, {
-      attendanceId: text(formData, "attendanceId"),
-      dayPart: part === "FULL" || part === "HALF" ? part : null,
-      checkOutAt: timeOn(text(formData, "day"), text(formData, "time")),
-      note: text(formData, "note"),
-    }),
+  const from = text(formData, "from");
+  const to = text(formData, "to");
+  const page =
+    text(formData, "back") === "days" && DAY_PATTERN.test(from) && DAY_PATTERN.test(to)
+      ? `/attendance/days?from=${from}&to=${to}`
+      : PAGE;
+  await run(
+    "corrected",
+    (actor, tx) =>
+      correctDay(tx, actor, {
+        attendanceId: text(formData, "attendanceId"),
+        dayPart: part === "FULL" || part === "HALF" ? part : null,
+        checkOutAt: timeOn(text(formData, "day"), text(formData, "time")),
+        note: text(formData, "note"),
+      }),
+    page,
   );
 }
 

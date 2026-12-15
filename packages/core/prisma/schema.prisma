@@ -891,6 +891,9 @@ model TeamMember {
   team          Team           @relation(fields: [teamId], references: [id], onDelete: Restrict)
   fieldSessions FieldSession[]
   attendance    Attendance[]
+  rates         WorkerRate[]
+  payLines      PaySheetLine[]
+  payAdjustments PayAdjustment[]
 
   @@index([teamId])
   @@index([staffUserId])
@@ -1406,9 +1409,115 @@ model WagesSettings {
   id                   String    @id @default("singleton")
   /// Selfies are removed this many months after the day.
   photoRetentionMonths Int       @default(2)
+  /// Taken from the worker's gross pay, in basis points (100 = 1%).
+  uifEmployeeBps       Int       @default(100)
+  /// Added by the employer on top, shown and never taken from the worker.
+  uifEmployerBps       Int       @default(100)
+  /// Printed on payslips when set.
+  uifReference         String?
   lastCleanupAt        DateTime?
   updatedAt            DateTime  @updatedAt
   updatedById          String?
 
   @@map("wages_settings")
+}
+
+enum PaySheetStatus {
+  DRAFT
+  APPROVED
+  PAID
+}
+
+enum PayAdjustmentKind {
+  BONUS
+  PAID_TIME_OFF
+  ADVANCE
+  LOAN_REPAYMENT
+  FINE
+}
+
+/// Module 8b: what a worker is paid per full day, from a date. The rate for a day is the latest row on or
+/// before the day. Staff pay data, owner only.
+model WorkerRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  memberId      String   @db.Uuid
+  effectiveFrom DateTime @db.Date
+  dayRateCents  Int
+  createdById   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  member TeamMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@unique([memberId, effectiveFrom])
+  @@map("worker_rates")
+}
+
+/// One half-month pay sheet. A draft is computed live; approving writes the frozen lines.
+model PaySheet {
+  id           String         @id @default(uuid()) @db.Uuid
+  periodStart  DateTime       @unique @db.Date
+  periodEnd    DateTime       @db.Date
+  payDate      DateTime       @db.Date
+  status       PaySheetStatus @default(DRAFT)
+  approvedAt   DateTime?
+  approvedById String?
+  paidOn       DateTime?      @db.Date
+  paidById     String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  lines       PaySheetLine[]
+  adjustments PayAdjustment[]
+
+  @@map("pay_sheets")
+}
+
+/// Written only when the sheet is approved (frozen): one per worker. The worker's name and title are
+/// snapshots, so a payslip never changes after the fact.
+model PaySheetLine {
+  id               String   @id @default(uuid()) @db.Uuid
+  sheetId          String   @db.Uuid
+  memberId         String   @db.Uuid
+  workerName       String
+  jobTitle         String
+  fullDays         Int
+  halfDays         Int
+  /// [{ date, part, rateCents }] in date order.
+  dayDetail        Json
+  daysPayCents     Int
+  extraGrossCents  Int
+  grossCents       Int
+  uifEmployeeCents Int
+  uifEmployerCents Int
+  deductionsCents  Int
+  netCents         Int
+  createdAt        DateTime @default(now())
+
+  sheet  PaySheet   @relation(fields: [sheetId], references: [id], onDelete: Restrict)
+  member TeamMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@unique([sheetId, memberId])
+  @@index([memberId])
+  @@map("pay_sheet_lines")
+}
+
+/// A bonus, paid time off (added to gross), or a cash advance, loan repayment or fine (taken off after UIF).
+/// Changed only while the sheet is a draft; kept after approval so payslips can list each one.
+model PayAdjustment {
+  id          String            @id @default(uuid()) @db.Uuid
+  sheetId     String            @db.Uuid
+  memberId    String            @db.Uuid
+  kind        PayAdjustmentKind
+  amountCents Int
+  note        String
+  createdById String
+  createdAt   DateTime          @default(now())
+
+  sheet  PaySheet   @relation(fields: [sheetId], references: [id], onDelete: Restrict)
+  member TeamMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@index([sheetId])
+  @@index([memberId])
+  @@map("pay_adjustments")
 }

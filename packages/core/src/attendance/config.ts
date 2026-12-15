@@ -11,3 +11,5 @@ export const REASON_MAX = 500;
 export const NOTE_MAX = 500;
 /** An added day may not be older than this many days before today. */
 export const ADD_DAY_MAX_DAYS_BACK = 400;
+/** The most days the days page shows at once. */
+export const DAYS_RANGE_MAX = 62;

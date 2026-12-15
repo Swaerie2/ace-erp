@@ -22,3 +22,5 @@ export {
 } from "./board";
 export { runAttendanceCleanup } from "./cleanup";
 export type { Location } from "./schemas";
+export { listDays, type DaysStore, type TrailDay, type TrailEntry } from "./days";
+export { describeChange, resolveDayRange } from "./trail";
