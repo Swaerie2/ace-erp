@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { buttonClass, inputClass } from "@/components/auth-card";
 import { shrinkSelfie } from "./shrink";
+import { withTimeout } from "./with-timeout";
 
 type Position = { lat: number; lng: number; accuracy: number };
 
@@ -11,8 +12,20 @@ const SIGNED_OUT = "You are signed out. Refresh the page and sign in again.";
 const FAILED = "Something went wrong. Try again.";
 const PICTURE = "That photo could not be read. Take it again.";
 
-/** The phone's position, or null when it cannot be read within 10 seconds (for any reason). */
+const noSubscription = () => () => undefined;
+
+/** The browser's own timeout only starts once the location prompt is answered, so the wait is capped here. */
+const POSITION_WAIT_MS = 12_000;
+
+/**
+ * The phone's position, or null when it cannot be read (refused, unavailable, or no answer to the prompt
+ * within 12 seconds). The check in never waits longer than that: it goes through flagged "No location".
+ */
 function readPosition(): Promise<Position | null> {
+  return withTimeout(askForPosition(), POSITION_WAIT_MS, null);
+}
+
+function askForPosition(): Promise<Position | null> {
   return new Promise((resolve) => {
     if (!("geolocation" in navigator)) return resolve(null);
     navigator.geolocation.getCurrentPosition(
@@ -41,13 +54,21 @@ export function CheckInForm({
   defaultTeamId: string;
 }) {
   const router = useRouter();
-  const pinRef = useRef<HTMLInputElement>(null);
+  const [pin, setPin] = useState("");
+  // The button stays off until this component is live, so a form sent before then cannot reach the browser's
+  // own submit (which would not run the handler below).
+  // False on the server and while hydrating, true once live in the browser.
+  const hydrated = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   function fail(text: string) {
     setMessage(text);
-    if (pinRef.current) pinRef.current.value = "";
+    setPin("");
     setBusy(false);
   }
 
@@ -56,9 +77,8 @@ export function CheckInForm({
     if (busy) return;
     const form = new FormData(event.currentTarget);
     const file = form.get("selfie");
-    const pin = form.get("pin");
     const teamId = form.get("teamId");
-    if (!(file instanceof File) || file.size === 0 || typeof pin !== "string") {
+    if (!(file instanceof File) || file.size === 0 || pin === "") {
       setMessage(PICTURE);
       return;
     }
@@ -105,15 +125,19 @@ export function CheckInForm({
   }
 
   return (
-    <form onSubmit={submit} className="mt-4 space-y-4 border-t border-charcoal/10 pt-4">
+    <form
+      method="post"
+      onSubmit={submit}
+      className="mt-4 space-y-4 border-t border-charcoal/10 pt-4"
+    >
       <p className="text-sm text-charcoal/80">
         Hand the phone to {workerName}. They type their PIN and take a selfie.
       </p>
       <label className="block text-sm font-medium text-charcoal">
         PIN
         <input
-          ref={pinRef}
-          name="pin"
+          value={pin}
+          onChange={(event) => setPin(event.target.value)}
           type="password"
           inputMode="numeric"
           autoComplete="off"
@@ -151,7 +175,12 @@ export function CheckInForm({
           {message}
         </p>
       ) : null}
-      <button type="submit" disabled={busy} aria-disabled={busy} className={buttonClass}>
+      <button
+        type="submit"
+        disabled={busy || !hydrated}
+        aria-disabled={busy || !hydrated}
+        className={buttonClass}
+      >
         {busy ? "Checking in..." : "Check in"}
       </button>
     </form>
