@@ -13,6 +13,7 @@ export type AttendanceStore = Pick<
   | "teamMember"
   | "team"
   | "wagesSettings"
+  | "paySheet"
   | "auditLog"
   | "$executeRaw"
 >;

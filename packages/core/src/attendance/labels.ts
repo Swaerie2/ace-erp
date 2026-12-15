@@ -27,6 +27,8 @@ export const ATTENDANCE_MESSAGES = {
   jobTitleRule: "A job title is 1 to 60 characters.",
   pinRule: PIN_RULE,
   badLocation: "That location is not valid.",
+  periodLocked:
+    "That day is on a pay sheet that has been approved. The owner must reopen the sheet first.",
 } as const;
 
 export type AttendanceMessageKey = keyof typeof ATTENDANCE_MESSAGES;

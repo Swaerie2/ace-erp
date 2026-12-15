@@ -4,6 +4,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { fromDateString, toDateString, todaySA } from "../quotes/reference";
 import { ADD_DAY_MAX_DAYS_BACK } from "./config";
 import { ATTENDANCE_MESSAGES as M } from "./labels";
+import { assertPeriodOpen } from "./period-lock";
 import { addDaySchema, correctDaySchema, type AddDayInput, type CorrectDayInput } from "./schemas";
 import {
   lockMember,
@@ -39,6 +40,7 @@ export async function correctDay(
     select: { date: true, dayPart: true, checkInAt: true, checkOutAt: true },
   });
   if (!day) throw new DomainError(M.dayNotFound);
+  await assertPeriodOpen(store, toDateString(day.date));
 
   const before: Record<string, string> = {};
   const after: Record<string, string> = {};
@@ -98,6 +100,7 @@ export async function addDay(
   );
   if (data.date > today || data.date < oldest) throw new DomainError(M.badDate);
   await lockMember(store, data.memberId);
+  await assertPeriodOpen(store, data.date);
   const member = await store.teamMember.findUnique({
     where: { id: data.memberId },
     select: { archivedAt: true },

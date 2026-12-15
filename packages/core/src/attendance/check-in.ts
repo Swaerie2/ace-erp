@@ -8,6 +8,7 @@ import { fromDateString, todaySA } from "../quotes/reference";
 import { ATTENDANCE_PHOTO_MAX_BYTES, MAX_PIN_FAILURES } from "./config";
 import { ATTENDANCE_MESSAGES as M } from "./labels";
 import { lockUntil, pinGate, verifyPin } from "./pin";
+import { assertPeriodOpen } from "./period-lock";
 import { checkInSchema, normaliseLocation, type Location } from "./schemas";
 import { attendanceKey } from "./storage";
 import {
@@ -139,6 +140,7 @@ export async function checkIn(
       select: { id: true },
     });
     if (existing) return "already-in";
+    await assertPeriodOpen(tx, todaySA(now));
     return verifyPinAttempt(tx, memberId, pin, now);
   });
   if (gate !== "ok") return { ok: false, reason: gate };
@@ -159,6 +161,7 @@ export async function checkIn(
         select: { id: true },
       });
       if (existing) return "already-in";
+      await assertPeriodOpen(tx, todaySA(now));
       await lockTeamForAttendance(tx, teamId);
       const team = await tx.team.findUnique({
         where: { id: teamId },
