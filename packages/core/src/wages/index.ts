@@ -21,6 +21,7 @@ export {
   previousPeriod,
   type PayPeriod,
 } from "./periods";
+export { approveSheet, markSheetPaid, reopenSheet } from "./lifecycle";
 export { listRatesByWorker, removeDayRate, setDayRate, type RateRow } from "./rates";
 export {
   getWagesSettings,
@@ -42,4 +43,11 @@ export {
   type SheetTotals,
   type SheetView,
 } from "./sheet";
+export type {
+  AdjustmentInput,
+  MarkPaidInput,
+  ReopenInput,
+  SetRateInput,
+  SettingsInput,
+} from "./schemas";
 export type { WagesStore } from "./store";
