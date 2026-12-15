@@ -123,7 +123,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
               </Link>
             ) : null}
             {staff.role === "OWNER" ? (
-              <Link href="/wages/workers" className="text-charcoal/80 hover:text-forest">
+              <Link href="/wages" className="text-charcoal/80 hover:text-forest">
                 Wages
               </Link>
             ) : null}

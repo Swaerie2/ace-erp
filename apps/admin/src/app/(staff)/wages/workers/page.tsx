@@ -1,22 +1,32 @@
-import { getDb, listWorkers, type WorkerRow } from "@ace/core";
-import Link from "next/link";
+import {
+  formatZAR,
+  getDb,
+  listRatesByWorker,
+  listWorkers,
+  todaySA,
+  type RateRow,
+  type WorkerRow,
+} from "@ace/core";
 import { inputClass } from "@/components/auth-card";
 import { secondaryButtonClass } from "@/components/form";
 import { Notice, noticeFor, type NoticeText } from "@/components/notice";
 import { toActor } from "@/lib/actor";
-import { ATTENDANCE_ERROR_NOTICES } from "@/lib/attendance-notice";
 import { requireStaff } from "@/lib/auth";
 import { first } from "@/lib/search-params";
+import { WAGES_ERROR_NOTICES } from "@/lib/wages-notice";
 import { PendingButton } from "../../invoices/pending-button";
-import { backLinkClass, cardClass } from "../../jobs/ui";
-import { setJobTitleAction, setPinAction } from "./actions";
+import { cardClass } from "../../jobs/ui";
+import { WagesNav } from "../wages-nav";
+import { removeRateAction, setJobTitleAction, setPinAction, setRateAction } from "./actions";
 
 type Param = string | string[] | undefined;
 
 const NOTICES: Record<string, NoticeText> = {
-  ...ATTENDANCE_ERROR_NOTICES,
+  ...WAGES_ERROR_NOTICES,
   pinSet: { text: "The PIN is saved.", ok: true },
   titleSaved: { text: "The job title is saved.", ok: true },
+  rateSaved: { text: "The day rate is saved.", ok: true },
+  rateRemoved: { text: "The day rate is removed.", ok: true },
 };
 
 const fieldLabel = "block text-sm font-medium text-charcoal";
@@ -26,7 +36,20 @@ function pinStatus(worker: WorkerRow): string {
   return worker.locked ? "Locked for a few minutes" : "PIN set";
 }
 
-function WorkerCard({ worker }: { worker: WorkerRow }) {
+function currentRate(rates: readonly RateRow[], today: string): RateRow | null {
+  return rates.find((r) => r.effectiveFrom <= today) ?? null;
+}
+
+function WorkerCard({
+  worker,
+  rates,
+  today,
+}: {
+  worker: WorkerRow;
+  rates: readonly RateRow[];
+  today: string;
+}) {
+  const current = currentRate(rates, today);
   return (
     <li className={`${cardClass} space-y-3`}>
       <div className="space-y-1">
@@ -78,6 +101,68 @@ function WorkerCard({ worker }: { worker: WorkerRow }) {
           className={secondaryButtonClass}
         />
       </form>
+
+      <div className="space-y-2">
+        <p className="text-sm font-medium text-charcoal">
+          Day rate:{" "}
+          {current ? (
+            <>
+              {formatZAR(current.dayRateCents)}{" "}
+              <span className="font-normal text-charcoal/70">from {current.effectiveFrom}</span>
+            </>
+          ) : (
+            <span className="text-red-800">No day rate yet</span>
+          )}
+        </p>
+        {rates.length > 0 ? (
+          <ul className="space-y-1 text-sm text-charcoal/80">
+            {rates.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3">
+                <span>
+                  From {r.effectiveFrom}: {formatZAR(r.dayRateCents)}
+                </span>
+                <form action={removeRateAction}>
+                  <input type="hidden" name="rateId" value={r.id} />
+                  <PendingButton
+                    label="Remove"
+                    pendingLabel="Removing..."
+                    className={secondaryButtonClass}
+                  />
+                </form>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <form action={setRateAction} className="space-y-2">
+          <input type="hidden" name="memberId" value={worker.memberId} />
+          <label className={fieldLabel}>
+            Rate applies from
+            <input
+              name="effectiveFrom"
+              type="date"
+              defaultValue={today}
+              required
+              className={inputClass}
+            />
+          </label>
+          <label className={fieldLabel}>
+            Day rate in rand
+            <input
+              name="rate"
+              type="text"
+              inputMode="decimal"
+              required
+              placeholder="350.00"
+              className={inputClass}
+            />
+          </label>
+          <PendingButton
+            label="Save day rate"
+            pendingLabel="Saving..."
+            className={secondaryButtonClass}
+          />
+        </form>
+      </div>
     </li>
   );
 }
@@ -91,16 +176,15 @@ export default async function WorkersPage({
   const actor = await toActor(staff);
   const sp = await searchParams;
   const workers = await listWorkers(getDb(), actor);
+  const rates = await listRatesByWorker(getDb(), actor);
+  const today = todaySA();
   const notice = noticeFor(first(sp.notice), NOTICES);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <Link href="/attendance" className={backLinkClass}>
-          Back to attendance
-        </Link>
-        <h1 className="font-display text-2xl font-semibold text-forest">Workers</h1>
-        <p className="text-sm text-charcoal/70">Day rates and pay arrive with the wages sheet.</p>
+      <div className="space-y-2">
+        <h1 className="font-display text-2xl font-semibold text-forest">Workers and rates</h1>
+        <WagesNav current="workers" />
       </div>
 
       <Notice notice={notice} />
@@ -110,7 +194,12 @@ export default async function WorkersPage({
       ) : (
         <ul className="space-y-3">
           {workers.map((worker) => (
-            <WorkerCard key={worker.memberId} worker={worker} />
+            <WorkerCard
+              key={worker.memberId}
+              worker={worker}
+              rates={rates[worker.memberId] ?? []}
+              today={today}
+            />
           ))}
         </ul>
       )}

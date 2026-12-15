@@ -1,10 +1,18 @@
 "use server";
 
-import { inTx, setJobTitle, setWorkerPin, type Actor } from "@ace/core";
+import {
+  inTx,
+  parseRandToCents,
+  removeDayRate,
+  setDayRate,
+  setJobTitle,
+  setWorkerPin,
+  type Actor,
+} from "@ace/core";
 import { redirect } from "next/navigation";
 import { toActor } from "@/lib/actor";
-import { attendanceNoticeCode } from "@/lib/attendance-notice";
 import { requireStaff } from "@/lib/auth";
+import { wagesNoticeCode } from "@/lib/wages-notice";
 
 // Owner only. Each action goes back to the page with a fixed notice code. The PIN is read from the form and
 // passed straight on: it is never logged, never put in the address bar and never shown in a notice.
@@ -28,7 +36,7 @@ async function run(success: string, step: (actor: Actor, tx: Tx) => Promise<void
   try {
     await inTx((tx) => step(actor, tx));
   } catch (error) {
-    code = attendanceNoticeCode(error);
+    code = wagesNoticeCode(error);
   }
   redirect(`${PAGE}?notice=${code}`);
 }
@@ -45,4 +53,21 @@ export async function setJobTitleAction(formData: FormData): Promise<void> {
   await run("titleSaved", (actor, tx) =>
     setJobTitle(tx, actor, text(formData, "memberId"), text(formData, "jobTitle")),
   );
+}
+
+/** Sets a worker's day rate from a date (the same date again replaces it). */
+export async function setRateAction(formData: FormData): Promise<void> {
+  const cents = parseRandToCents(text(formData, "rate")) ?? 0;
+  await run("rateSaved", (actor, tx) =>
+    setDayRate(tx, actor, {
+      memberId: text(formData, "memberId"),
+      effectiveFrom: text(formData, "effectiveFrom"),
+      dayRateCents: cents,
+    }),
+  );
+}
+
+/** Removes one rate from a worker's history. */
+export async function removeRateAction(formData: FormData): Promise<void> {
+  await run("rateRemoved", (actor, tx) => removeDayRate(tx, actor, text(formData, "rateId")));
 }
