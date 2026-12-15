@@ -32,6 +32,8 @@ const CUSTOMER: Record<string, Rule> = {
   managedById: "scrubbed",
   billsToManager: "kept: yes/no setting, who bills go to",
   billingTiming: "kept: enum (pre or post billing), not personal",
+  broughtById:
+    "kept: staff id of who brought the client in (commission), a staff fact and not personal data about the client",
   archivedAt: "kept: timestamp",
   anonymisedAt: "kept: timestamp, set by the scrub itself",
   createdById: "kept: staff id, not about the customer",
@@ -540,6 +542,12 @@ const WAGES_SETTINGS: Record<string, Rule> = {
   uifEmployeeBps: "kept: whole number setting",
   uifEmployerBps: "kept: whole number setting",
   uifReference: "kept: ACE's own UIF registration reference, a business setting",
+  managerMonthlyBps: "kept: whole number setting",
+  ownerFirstInvoiceBps: "kept: whole number setting",
+  onceOffBps: "kept: whole number setting",
+  firstYearMonths: "kept: whole number setting",
+  commissionManagerId: "kept: staff id of the manager who earns commission, a business setting",
+  commissionStartsOn: "kept: date commission starts counting, a business setting",
   lastCleanupAt: "kept: timestamp",
   updatedAt: "kept: timestamp",
   updatedById: "kept: staff id, not about the customer",
@@ -566,6 +574,8 @@ const PAY_SHEET: Record<string, Rule> = {
   approvedById: "kept: staff id, not about the customer",
   paidOn: "kept: date the sheet was paid",
   paidById: "kept: staff id, not about the customer",
+  uifEmployeeBps: "kept: whole number, the UIF percentage frozen at approval",
+  uifEmployerBps: "kept: whole number, the UIF percentage frozen at approval",
   createdAt: "kept: timestamp",
   updatedAt: "kept: timestamp",
 };
@@ -597,6 +607,37 @@ const PAY_ADJUSTMENT: Record<string, Rule> = {
   amountCents: "kept: staff pay data about a worker, never a customer's",
   note: "kept: staff pay data (a note typed by the owner), never a customer's",
   createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+};
+
+// Module 8c: commission. Staff pay data about the manager; it names a customer only through ids.
+const COMMISSION_STATEMENT: Record<string, Rule> = {
+  id: "kept: identifier",
+  staffUserId: "kept: staff id of the earner, not about the customer",
+  month: "kept: first day of the month the statement is for",
+  payDate: "kept: date the commission is paid",
+  status: "kept: enum (draft, approved, paid)",
+  approvedAt: "kept: timestamp",
+  approvedById: "kept: staff id, not about the customer",
+  paidOn: "kept: date the statement was paid",
+  paidById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
+const COMMISSION_LINE: Record<string, Rule> = {
+  id: "kept: identifier",
+  statementId: "kept: identifier",
+  rule: "kept: enum (which commission rule applied)",
+  paymentAllocationId: "kept: identifier of the payment part, no name or contact detail",
+  customerId: "kept: identifier, the name is read from the customer at display time",
+  invoiceId: "kept: identifier",
+  receivedOn: "kept: date a payment was received",
+  allocatedCents: "kept: money amount, staff pay data",
+  baseCents: "kept: money amount, staff pay data",
+  rateBps: "kept: whole number, the rate that applied",
+  commissionCents: "kept: money amount, staff pay data",
+  reversesLineId: "kept: identifier",
   createdAt: "kept: timestamp",
 };
 
@@ -670,4 +711,6 @@ describe("personal data coverage", () => {
   check("pay sheets", Prisma.PaySheetScalarFieldEnum, PAY_SHEET);
   check("pay sheet lines", Prisma.PaySheetLineScalarFieldEnum, PAY_SHEET_LINE);
   check("pay adjustments", Prisma.PayAdjustmentScalarFieldEnum, PAY_ADJUSTMENT);
+  check("commission statements", Prisma.CommissionStatementScalarFieldEnum, COMMISSION_STATEMENT);
+  check("commission lines", Prisma.CommissionLineScalarFieldEnum, COMMISSION_LINE);
 });
