@@ -67,22 +67,22 @@ describe("buildCsv", () => {
   it("starts with a byte order mark, ends every line with CRLF and has a header row", () => {
     const text = buildCsv(["Name", "Amount"], [["ZZ E2E A", { cents: 1000 }]]);
     expect(text.startsWith(CSV_BOM)).toBe(true);
-    expect(CSV_BOM).toBe("﻿");
-    expect(text).toBe("﻿Name,Amount\r\nZZ E2E A,10.00\r\n");
+    expect(CSV_BOM).toBe("\uFEFF");
+    expect(text).toBe("\uFEFFName,Amount\r\nZZ E2E A,10.00\r\n");
   });
 
   it("gives just the header when there are no rows", () => {
-    expect(buildCsv(["A", "B"], [])).toBe("﻿A,B\r\n");
+    expect(buildCsv(["A", "B"], [])).toBe("\uFEFFA,B\r\n");
   });
 
   it("does not guard negative money it wrote itself, but does guard text that looks negative", () => {
     expect(buildCsv(["Text", "Money"], [["-5", { cents: -500 }]])).toBe(
-      "﻿Text,Money\r\n'-5,-5.00\r\n",
+      "\uFEFFText,Money\r\n'-5,-5.00\r\n",
     );
   });
 
   it("escapes every text cell, the header included", () => {
     const text = buildCsv(["Name, full"], [["a\nb"], ['"q"']]);
-    expect(text).toBe('﻿"Name, full"\r\n"a\nb"\r\n"""q"""\r\n');
+    expect(text).toBe('\uFEFF"Name, full"\r\n"a\nb"\r\n"""q"""\r\n');
   });
 });

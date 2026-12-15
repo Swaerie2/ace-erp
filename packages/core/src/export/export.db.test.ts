@@ -36,7 +36,7 @@ const AUGUST: ExportInput = { from: "2099-08-01", to: "2099-08-31", now: NOW };
 
 /** The file as rows of named cells (the byte order mark checked and taken off first). */
 function parse(file: ExportFile): Record<string, string>[] {
-  expect(file.csv.startsWith("﻿")).toBe(true);
+  expect(file.csv.startsWith("\uFEFF")).toBe(true);
   const parsed = Papa.parse<Record<string, string>>(file.csv.slice(1), {
     header: true,
     skipEmptyLines: true,

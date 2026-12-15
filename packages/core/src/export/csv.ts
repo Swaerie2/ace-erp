@@ -4,7 +4,7 @@
 import { formatZAR } from "../money";
 
 /** Tells Excel the file is UTF-8. */
-export const CSV_BOM = "﻿";
+export const CSV_BOM = "\uFEFF";
 
 /** A cell: text (always escaped and guarded) or money we write ourselves from whole cents. */
 export type CsvCell = string | { cents: number };
