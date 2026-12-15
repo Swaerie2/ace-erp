@@ -44,7 +44,13 @@ export async function approveSheet(
   if (blocked !== null) throw new DomainError(blocked);
   await store.paySheet.update({
     where: { id: sheetId },
-    data: { status: "APPROVED", approvedAt: now, approvedById: actor.id },
+    data: {
+      status: "APPROVED",
+      approvedAt: now,
+      approvedById: actor.id,
+      uifEmployeeBps: view.uifEmployeeBps,
+      uifEmployerBps: view.uifEmployerBps,
+    },
     select: { id: true },
   });
   await store.paySheetLine.createMany({
@@ -125,7 +131,13 @@ export async function reopenSheet(
   mustBeApproved(sheet.status);
   await store.paySheet.update({
     where: { id: sheetId },
-    data: { status: "DRAFT", approvedAt: null, approvedById: null },
+    data: {
+      status: "DRAFT",
+      approvedAt: null,
+      approvedById: null,
+      uifEmployeeBps: null,
+      uifEmployerBps: null,
+    },
     select: { id: true },
   });
   await store.paySheetLine.deleteMany({ where: { sheetId } });
