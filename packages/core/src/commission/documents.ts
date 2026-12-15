@@ -1,5 +1,6 @@
 import { assertRole, OWNER_ONLY, type Actor } from "../customers/access";
 import type { Db } from "../db";
+import { fileNameSlug } from "../file-slug";
 import { formatZAR } from "../money";
 import { formatDateSA, fromDateString, todaySA } from "../quotes/reference";
 import { businessOf, type WagesBusiness } from "../wages/documents";
@@ -81,14 +82,7 @@ export function buildCommissionStatementDocument(
 
 /** commission-2099-03-john-smith.pdf (the month and the person, in plain letters). */
 export function commissionPdfFilename(month: string, staffName: string): string {
-  const slug = staffName
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
+  const slug = fileNameSlug(staffName);
   return `commission-${month.slice(0, 7)}-${slug === "" ? "manager" : slug}.pdf`;
 }
 

@@ -122,6 +122,9 @@ describe("commissionPdfFilename", () => {
     expect(commissionPdfFilename("2099-03-01", "ZZ E2E Manager")).toBe(
       "commission-2099-03-zz-e2e-manager.pdf",
     );
+    expect(commissionPdfFilename("2099-03-01", "Søren Łukasz")).toBe(
+      "commission-2099-03-soren-lukasz.pdf",
+    );
     expect(commissionPdfFilename("2099-03-01", "???")).toBe("commission-2099-03-manager.pdf");
   });
 });
