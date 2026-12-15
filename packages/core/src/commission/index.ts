@@ -36,3 +36,4 @@ export {
   type CommissionStatementRow,
   type CommissionStatementView,
 } from "./statement";
+export { approveStatement, markStatementPaid, reopenStatement } from "./lifecycle";
