@@ -23,8 +23,9 @@ export async function getBroughtBy(
 }
 
 /**
- * Sets who brought a customer in (null = the owner). Owner only. It decides who earns commission on that
- * customer's future payments. The audit line uses the entity type "commission_link", which the customer's
+ * Sets who brought a customer in (null = the owner). Owner only. It decides who earns commission on every
+ * payment of that customer since the commission start date that is not yet on an approved or paid statement
+ * (also payments that earned nothing before). After approval it only affects later statements. The audit line uses the entity type "commission_link", which the customer's
  * activity tab never shows, so the manager cannot see it.
  */
 export async function setBroughtBy(

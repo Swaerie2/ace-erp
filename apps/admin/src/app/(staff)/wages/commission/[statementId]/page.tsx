@@ -75,8 +75,10 @@ function Actions({ view, today }: { view: CommissionStatementView; today: string
         ) : (
           <>
             <p className="text-sm text-charcoal/80">
-              Approving fixes the lines. A payment recorded later for this month goes on next
-              month&apos;s statement. Months are approved in order.
+              Approving fixes the lines. They are worked out again at the moment you approve, so
+              they can differ slightly from what is on screen if a payment arrived in between. A
+              payment recorded later for this month goes on the earliest open statement. Months are
+              approved in order.
             </p>
             <form action={approveAction}>
               <input type="hidden" name="statementId" value={view.id} />

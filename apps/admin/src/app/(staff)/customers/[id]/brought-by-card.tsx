@@ -37,8 +37,9 @@ export async function BroughtByCard({
         Brought in by
       </h2>
       <p className="text-sm text-charcoal/80">
-        Decides who earns commission on this customer&apos;s payments. Only you can see this. Leave
-        it on the owner for clients you brought in yourself.
+        Decides who earns commission on this customer&apos;s payments. A change applies to every
+        payment since the commission start date that is not yet on an approved or paid statement.
+        Only you can see this. Leave it on the owner for clients you brought in yourself.
       </p>
       <Notice notice={noticeFor(notice, NOTICES)} />
       <form action={setBroughtByAction} className="flex flex-wrap items-end gap-3">

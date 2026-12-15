@@ -1582,8 +1582,8 @@ PDF and sends it.
     status shape checks as the pay sheets.
   - `commission_lines`: frozen when the statement is approved (rule, customer, invoice, date received, amount
     allocated, base, rate and commission). A draft is never stored as lines; it is worked out live each time.
-  - **No foreign key on the allocation id** (`paymentAllocationId`). An allocation can grow (a later payment is
-    allocated to the same invoice line) or be removed, and a frozen line must outlive that without blocking it.
+  - **No foreign key on the allocation id** (`paymentAllocationId`). An allocation can grow (more of the same
+    payment is allocated to the same invoice) or be removed, and a frozen line must outlive that without blocking it.
   - **Delta counting.** A draft counts only what is not yet counted for an allocation: the allocation's amount minus
     what earlier frozen lines already took. A grown allocation therefore adds a new line for the extra only, and
     nothing is counted twice.
@@ -1603,8 +1603,9 @@ PDF and sends it.
   - **The manager never receives `broughtById`:** `getCustomer` leaves it out, and the audit line for changing it uses
     its own entity type, `commission_link`, which the customer's activity trail does not show.
 - **Locking.** Approve, mark paid, reopen, the settings change and "brought in by" take one global advisory lock
-  (salt 11, `hashtextextended('commission', 11)`, in `commission/store.ts`). The lock is never held together with
-  another lock (not a worker's, not a pay period's), so these cannot deadlock with attendance or wages.
+  (salt 11, `hashtextextended('commission', 11)`, in `commission/store.ts`). The commission lock is taken first, then at
+  most the customer row ("brought in by"); never the reverse. It is never held together with a worker's or a pay
+  period's lock, so these cannot deadlock with attendance or wages.
 - **Lifecycle.** Draft (live) to approved (only after the month has ended, and in month order; the lines are
   frozen) to paid (the owner types the date paid). An approved, unpaid statement can be reopened to a draft with a
   reason, as long as no later month is approved (frozen lines are deleted and the reason is audited). Audit lines carry ids, counts and fixed words only:
@@ -1636,9 +1637,17 @@ PDF and sends it.
 - Money counted on an approved statement is never changed. A later correction is a minus line (clawback) or a new
   line on a later statement.
 - A voided or removed payment is noticed when the next statement is drafted, not at the moment it is voided.
-- Changing "brought in by" affects only payments that are not counted yet. Approved statements keep their lines.
+- Changing "brought in by", a rate or the first-year months applies to every payment since the commission start date
+  that is not yet on an approved or paid statement, including payments that earned nothing before. Example: an owner
+  client paid R1,500 a month from April earned nothing; set "Brought in by" to the manager in January and the next
+  draft gets nine months at 15%, R2,025. After a statement is approved, a change only affects later statements.
 - The first monthly invoice means the client's earliest ISSUED monthly invoice. Issuing an earlier month later moves
   it, and with it the first year and the owner's first invoice rule.
+- Commission follows invoices issued in this system. Nothing is live yet, so each existing client's first live monthly
+  invoice counts as their first. If the start date is set at go-live, every existing owner client's first live monthly
+  invoice earns the manager 10% (for example 40 clients at R1,500 is about R6,000 on clients he did not bring in), and
+  a long-standing client marked "Brought in by" the manager earns 15% for 12 months from its first invoice here. A
+  per-client "earns from" date could be a small later follow-up.
 - The list page works out each draft live, and shows at most 36 statements (older months roll into the first one).
 - An anonymised customer shows as "Anonymised customer" on old statements.
 - A month can be approved only after it ends, and in order (an earlier month first).
@@ -1650,7 +1659,10 @@ PDF and sends it.
 - [ ] Apply the migration `20261217120000_commission` on the live database (`prisma migrate deploy`) before deploying
       this stage, after `20261216120000_wages` and any earlier ones still waiting.
 - [ ] In Wages, Settings: choose the commission manager and the start date (commission stays off until both are set).
-- [ ] On each customer the manager brought in, set "Brought in by". Everyone else stays on the owner.
+      Choose the start date with the go-live trap in mind (see Known limits): for example set it only after the
+      existing clients' first live monthly invoices are fully paid, or accept the extra commission.
+- [ ] On each customer the manager brought in, set "Brought in by", but only where the first year should really start
+      at the first invoice issued here. Everyone else stays on the owner.
 - [ ] Check the first draft statement by hand against the payments before approving it.
 
 ## Working agreement

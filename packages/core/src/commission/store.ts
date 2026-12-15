@@ -19,8 +19,9 @@ export type CommissionStore = Pick<
 
 /**
  * Commission work takes turns (advisory lock, ends with the transaction; salt 11, one key for all of it).
- * Approve, mark paid, reopen, the settings and "brought in by" take it. Nothing else holds a lock while it
- * waits for this one, so it cannot deadlock.
+ * Approve, mark paid, reopen, the settings and "brought in by" take it. Order: the commission lock first, then at
+ * most the customer row; never the reverse. Nothing else holds a lock while it waits for this one, so it cannot
+ * deadlock.
  */
 export async function lockCommission(store: Pick<Db, "$executeRaw">): Promise<void> {
   await store.$executeRaw`select pg_advisory_xact_lock(hashtextextended('commission', 11))`;
