@@ -113,7 +113,9 @@ function WorkerCard({
           {current ? (
             <>
               {formatZAR(current.dayRateCents)}{" "}
-              <span className="font-normal text-charcoal/70">from {day(current.effectiveFrom)}</span>
+              <span className="font-normal text-charcoal/70">
+                from {day(current.effectiveFrom)}
+              </span>
             </>
           ) : (
             <span className="text-red-800">No day rate yet</span>
@@ -134,7 +136,8 @@ function WorkerCard({
                   </summary>
                   <form action={removeRateAction} className="space-y-2 pb-2">
                     <p className="text-sm text-charcoal/70">
-                      Draft pay sheets will use the earlier rate instead. Approved sheets keep their figures.
+                      Draft pay sheets will use the earlier rate instead. Approved sheets keep their
+                      figures.
                     </p>
                     <input type="hidden" name="rateId" value={r.id} />
                     <PendingButton

@@ -59,7 +59,9 @@ export default async function WagesPage({
             >
               <span>
                 <span className="block font-semibold text-charcoal">{sheet.label}</span>
-                <span className="block text-sm text-charcoal/70">Pay date {day(sheet.payDate)}</span>
+                <span className="block text-sm text-charcoal/70">
+                  Pay date {day(sheet.payDate)}
+                </span>
               </span>
               <span className="text-right">
                 <span className="block text-sm font-medium text-forest">
