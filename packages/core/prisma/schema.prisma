@@ -872,11 +872,11 @@ model Team {
 /// Module 6: a person in a team. Members who never sign in are normal; one who does is linked to a staff
 /// account (a staff id, stored like every other staff id here, checked by the app).
 model TeamMember {
-  id          String    @id @default(uuid()) @db.Uuid
-  teamId      String    @db.Uuid
-  name        String
-  staffUserId String?   @db.Uuid
-  archivedAt  DateTime?
+  id             String    @id @default(uuid()) @db.Uuid
+  teamId         String    @db.Uuid
+  name           String
+  staffUserId    String?   @db.Uuid
+  archivedAt     DateTime?
   /// Module 8: the worker's PIN (salted scrypt hash, never the PIN itself), set only by the owner.
   pinHash        String?
   pinSalt        String?
@@ -886,7 +886,7 @@ model TeamMember {
   pinLockedUntil DateTime?
   /// Printed on payslips (stage 8b).
   jobTitle       String    @default("Garden worker")
-  createdAt   DateTime  @default(now())
+  createdAt      DateTime  @default(now())
 
   team          Team           @relation(fields: [teamId], references: [id], onDelete: Restrict)
   fieldSessions FieldSession[]

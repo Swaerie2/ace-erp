@@ -131,7 +131,7 @@ ALTER TABLE "attendance" ADD CONSTRAINT "attendance_check_out_pair" CHECK (("che
 ALTER TABLE "attendance" ADD CONSTRAINT "attendance_out_after_in" CHECK ("checkInAt" IS NULL OR "checkOutAt" IS NULL OR "checkOutAt" >= "checkInAt");
 ALTER TABLE "attendance" ADD CONSTRAINT "attendance_manual_needs_words" CHECK (
   "checkOutKind" IS DISTINCT FROM 'MANUAL'
-  OR (char_length(btrim("checkOutPlace")) >= 1 AND char_length(btrim("checkOutReason")) >= 1)
+  OR (COALESCE(char_length(btrim("checkOutPlace")), 0) >= 1 AND COALESCE(char_length(btrim("checkOutReason")), 0) >= 1)
 );
 ALTER TABLE "attendance" ADD CONSTRAINT "attendance_text_length" CHECK (
   ("checkOutPlace" IS NULL OR char_length("checkOutPlace") <= 200)

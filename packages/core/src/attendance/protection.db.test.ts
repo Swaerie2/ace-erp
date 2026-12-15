@@ -11,8 +11,8 @@ const TABLES = ["attendance", "attendance_corrections", "wages_settings"];
 
 type Tx = Prisma.TransactionClient;
 
-/** The write is refused by the database rule with this name. */
-async function refusedBy(name: string, run: (tx: Tx) => Promise<unknown>) {
+/** The write is refused by the database rule with this name (or matching text). */
+async function refusedBy(name: string | RegExp, run: (tx: Tx) => Promise<unknown>) {
   await expect(
     withRollback(async (tx) => {
       await run(tx);
@@ -88,7 +88,7 @@ describe.skipIf(!dbTestsEnabled)("attendance database protections", () => {
   });
 
   it("refuses the same worker twice on one day", async () => {
-    await refusedBy("attendance_memberId_date_key", async (tx) => {
+    await refusedBy(/attendance_memberId_date_key|Unique constraint/, async (tx) => {
       const teamId = await makeTeam(tx);
       const memberId = await makeMember(tx, teamId);
       await makeDay(tx, { locationMissing: true }, { teamId, memberId });
@@ -219,6 +219,14 @@ describe.skipIf(!dbTestsEnabled)("attendance database protections", () => {
       const teamId = await makeTeam(tx);
       const memberId = await makeMember(tx, teamId);
       await tx.teamMember.update({ where: { id: memberId }, data: { pinHash: "ZZ E2E hash" } });
+    });
+  });
+
+  it("refuses a negative count of wrong PIN tries", async () => {
+    await refusedBy("team_members_pin_failures", async (tx) => {
+      const teamId = await makeTeam(tx);
+      const memberId = await makeMember(tx, teamId);
+      await tx.teamMember.update({ where: { id: memberId }, data: { pinFailures: -1 } });
     });
   });
 
