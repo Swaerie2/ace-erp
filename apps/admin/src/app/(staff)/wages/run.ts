@@ -9,12 +9,13 @@ type Tx = Parameters<Parameters<typeof inTx>[0]>[0];
 
 /**
  * Owner only. Runs one step in a transaction and goes back to `page` with a fixed notice code: `success`, or
- * the code the step returns, or the code of the refusal. `redirect()` is called outside the try block.
+ * the code the step returns, or the code of the refusal (turned into a code by `codeOf`). `redirect()` is called outside the try block.
  */
 export async function runOwner(
   page: string,
   success: string,
   step: (actor: Actor, tx: Tx) => Promise<string | void>,
+  codeOf: (error: unknown) => string = wagesNoticeCode,
 ): Promise<never> {
   const actor = await toActor(await requireStaff(["OWNER"]));
   let code = success;
@@ -22,7 +23,7 @@ export async function runOwner(
     const extra = await inTx((tx) => step(actor, tx));
     if (typeof extra === "string") code = extra;
   } catch (error) {
-    code = wagesNoticeCode(error);
+    code = codeOf(error);
   }
   redirect(`${page}${page.includes("?") ? "&" : "?"}notice=${code}`);
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 const LINKS = [
   { key: "sheets", href: "/wages", label: "Pay sheets" },
   { key: "workers", href: "/wages/workers", label: "Workers and rates" },
+  { key: "commission", href: "/wages/commission", label: "Commission" },
   { key: "settings", href: "/wages/settings", label: "Settings" },
 ] as const;
 
