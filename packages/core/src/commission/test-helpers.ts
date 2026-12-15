@@ -106,3 +106,62 @@ export async function approveRow(tx: Tx, id: string): Promise<void> {
     select: { id: true },
   });
 }
+
+/** The allocation row that links a payment to an invoice. */
+export async function allocationOf(tx: Tx, paymentId: string, invoiceId: string): Promise<string> {
+  const row = await tx.paymentAllocation.findUniqueOrThrow({
+    where: { paymentId_invoiceId: { paymentId, invoiceId } },
+    select: { id: true },
+  });
+  return row.id;
+}
+
+/**
+ * An ISSUED once-off invoice with a service line and a late-fee line (for another invoice), written straight
+ * to the database. The total is the two lines added up.
+ */
+export async function makeInvoiceWithLateFee(
+  tx: Tx,
+  input: {
+    customerId: string;
+    forInvoiceId: string;
+    serviceCents: number;
+    lateFeeCents: number;
+    dueDate: string;
+  },
+): Promise<string> {
+  const inv = await tx.invoice.create({
+    data: {
+      customerId: input.customerId,
+      billToCustomerId: input.customerId,
+      kind: "ONCE_OFF",
+      status: "ISSUED",
+      numberYear: 2099,
+      numberSeq: Math.floor(Math.random() * 2_000_000_000) + 1,
+      dueDate: fromDateString(input.dueDate),
+      issuedAt: new Date(),
+      totalCents: input.serviceCents + input.lateFeeCents,
+      recipientName: "ZZ E2E Recipient",
+      recipientAddress: "1 Test Road, Testville",
+      lines: {
+        create: [
+          {
+            sortOrder: 1,
+            kind: "ONCE_OFF",
+            description: "ZZ E2E work",
+            amountCents: input.serviceCents,
+          },
+          {
+            sortOrder: 2,
+            kind: "LATE_FEE",
+            description: "ZZ E2E late fee",
+            amountCents: input.lateFeeCents,
+            forInvoiceId: input.forInvoiceId,
+          },
+        ],
+      },
+    },
+    select: { id: true },
+  });
+  return inv.id;
+}
