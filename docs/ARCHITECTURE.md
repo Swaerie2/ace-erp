@@ -50,7 +50,7 @@ Each module is built, tested and approved before the next begins.
 | 6   | Jobs and scheduling              | 6a built: teams, rounds, the week board, missed visits, the locked field mode on a phone, photos and sign-offs, the emailed job report with a private link; 6b built: proof of service in the portal (finished job reports and the next visit) |
 | 7   | Route optimization               | 7a, 7b and 7c built: route places (positions, allowed days and times, drive and walk times from Google); the day plan (one bakkie, joint visits, the Plan page, the next stop on the phone); route moves (changes of weekday or team)          |
 | 8   | Attendance, wages and commission | 8a, 8b and 8c built: daily check in and out by PIN with selfie and location (done by the manager); fortnightly pay sheets with UIF, payslips and pay lines; manager commission statements (owner only)                                         |
-| 9+  | Extras                           | Card payments, accounting export, field app, WhatsApp, reports                                                                                                                                                                                 |
+| 9+  | Extras                           | 9a Reports built; card payments, accounting export, field app and WhatsApp still to do                                                                                                                                                         |
 
 Requirements carried forward to later modules:
 
@@ -1665,6 +1665,49 @@ PDF and sends it.
 - [ ] On each customer the manager brought in, set "Brought in by", but only where the first year should really start
       at the first invoice issued here. Everyone else stays on the owner.
 - [ ] Check the first draft statement by hand against the payments before approving it.
+
+## Module 9a: Reports
+
+Stage 9a is a read-only business dashboard for the owner at `/reports`. It changes nothing, adds no table and needs
+no migration. The manager and crew never see it: the menu link is shown to the owner only.
+
+- **The month.** A small form (a list of months and a Show button, no JavaScript) picks the month. It offers the
+  current South African month and the 35 before it. Anything else in the address bar shows the current month.
+- **What it shows.** Money is whole cents shown as rand; dates are South African dates.
+  1. **Money in the month.** Billed: the total of ISSUED invoices (not draft, not void) whose issue date in South
+     Africa falls in the month, with the count. Received: the total of payments that are not voided, by the date
+     received, with the count.
+  2. **Owed to you today** (always as at today, whatever month is picked). For every ISSUED invoice: its total less
+     what payments that are not voided allocated to it, kept only when above zero. The total, then by how late
+     against the due date: Not yet due, 1 to 30 days late, 31 to 60 days late, 61 or more days late (amount and
+     count each). Then the 10 bill-to customers owing the most, with how many days the oldest unpaid invoice is
+     late (0 when not due). A tie on the amount goes to the one with the oldest late invoice. An anonymised client
+     shows as "Anonymised client".
+  3. **Clients today.** Counts of Leads, Active, Paused and Archived (anonymised clients left out), and how many
+     clients were added in the month.
+  4. **Work in the month.** Visits done (COMPLETED) and visits missed (MISSED) with a visit date in the month.
+  5. **Staff costs in the month, by pay date.** Approved or paid pay sheets with a pay date in the month: gross
+     wages, employer UIF and net pay (added up from the frozen pay sheet lines). Approved or paid commission
+     statements with a pay date in the month: the commission (clawback lines reduce it). Drafts are not counted.
+  6. **The last 12 months**, oldest first, ending at the picked month: Billed, Received, Staff cost (gross wages,
+     employer UIF and commission, by pay date) and Left after staff costs (Received less Staff cost), with the
+     note that it is a rough guide only and leaves out other costs such as fuel, tools and the bakkie.
+- **Safety.** `getBusinessReport` starts with `assertRole(actor, OWNER_ONLY)` before it reads anything. The page
+  calls `requireStaff(["OWNER"])`, and a source scan test (`reports/owner-only.test.ts`) fails if any page, route
+  or action under `reports/` stops checking for the owner, or if the Reports menu link stops being owner only.
+- **Reads.** Grouped and narrow: payments, pay sheet lines, commission lines, customers and visits are grouped in
+  the database; invoices are read with only the few columns needed (never their lines).
+- **Where the code lives.** `packages/core/src/reports/` (math, labels, store, business) and the page in
+  `apps/admin/src/app/(staff)/reports/page.tsx`.
+
+### Known limits
+
+- Staff costs are by pay date, not by the days worked or the month the commission was earned.
+- Draft pay sheets and draft commission statements are not counted until they are approved.
+- Credit and unallocated money (a payment not allocated to an invoice) is not netted against what is owed.
+- The clients who owe the most are grouped by the invoice's bill-to customer (an agency that pays for its
+  complexes shows once, with all of them).
+- No export or download yet.
 
 ## Working agreement
 
