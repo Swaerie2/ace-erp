@@ -1,0 +1,312 @@
+# Go-live runbook for ACE Garden Services
+
+This is the one list to follow when the ACE system goes live. It is written for the owner, not a developer.
+Every step says who does it:
+
+- **You** do accounts, billing, passwords, keys and anything that needs a phone or a bank.
+- **Claude** does everything else (settings, deploys, checks) and never sees your passwords or keys.
+
+## 1. What this is and the order of work
+
+Nothing is live yet. Today there is one **development** Supabase project (in Frankfurt) that holds made-up data only.
+Real customer data must go into a **new live Supabase project**. The development project is never reused for real
+clients, because its customer numbers were used up by tests.
+
+The system is two websites that share one database:
+
+- the staff app at `app.acegardens.co.za`
+- the client portal at `portal.acegardens.co.za` (this is the address the docs use everywhere; confirm it in phase A)
+
+The order of work:
+
+1. Phase A: you create the accounts.
+2. Phase B and C: the live database and the private photo storage.
+3. Phase D and E: Claude sets the environment variables and deploys both apps.
+4. Phase F: first-run setup inside the app.
+5. Phase G: safety checks. No real client data goes in until phase G is ticked.
+6. Phase H: after go-live.
+
+Two rules that never change: passwords and keys are typed only into the provider's own page or your own terminal
+window (never into chat or a file), and the live keys are kept only in the Vercel dashboard.
+
+## 2. The runbook
+
+### Phase A: accounts you create
+
+- [ ] **You:** create a new Supabase project for live use. Choose the Cape Town region if Supabase offers it. If it
+      does not, tell Claude, because the cross-border transfer must then be recorded under POPIA section 72.
+- [ ] **You:** move that project to a paid Supabase plan before photos build up (the free 1 GB of storage is not
+      enough), and switch on backups.
+- [ ] **You:** in the live Supabase project, under Authentication: turn **off** "Allow new users to sign up", set the
+      minimum password length to 12 or more, turn on leaked password protection, and leave the rate limits on.
+- [ ] **You:** create (or log in to) a Vercel account. Claude creates two projects in it: one for the staff app, one for
+      the portal.
+- [ ] **You:** create a Resend account and add the domain `acegardens.co.za`. Resend shows DNS records (SPF and DKIM).
+- [ ] **You:** add those DNS records where the domain is managed, and wait until Resend says the domain is verified.
+- [ ] **You:** create a Resend API key. Keep it for phase D (typed into Vercel only).
+- [ ] **You:** create a Google Cloud project and turn billing on. Enable the **Geocoding API** and the **Routes API**.
+- [ ] **You:** make one API key limited to those two APIs, and set a billing budget alert (an amount you are happy to
+      spend a month, in rand).
+- [ ] **You:** at the domain's DNS, add the two website addresses when Vercel asks (phase E). The public website
+      `www.acegardens.co.za` is a separate project and is not touched.
+- [ ] **To decide:** the portal address. The docs use `portal.acegardens.co.za`; confirm that is the one you want.
+
+### Phase B: the live database
+
+All 19 migrations must be applied to the **empty** live database, in this order. One command does it, and it applies
+them in order by itself:
+
+1. `20261118000000_init`
+2. `20261118120000_customers`
+3. `20261119120000_services`
+4. `20261119140000_quotes`
+5. `20261119150000_drop_property_fee`
+6. `20261121120000_client_link`
+7. `20261123120000_client_portal`
+8. `20261127120000_invoices`
+9. `20261127150000_company_profile`
+10. `20261128120000_invoices_portal`
+11. `20261205120000_jobs`
+12. `20261208120000_portal_next_visits`
+13. `20261208150000_portal_business_contact`
+14. `20261211120000_route_places`
+15. `20261212120000_route_day_plan`
+16. `20261214120000_route_moves`
+17. `20261215120000_attendance`
+18. `20261216120000_wages`
+19. `20261217120000_commission`
+
+The database must be ready **before** either app is deployed. Your terminal window holds the live address only while
+it stays open; nothing is written to a file, and the development settings file never overrides these values.
+
+- [ ] **You:** from Supabase (Connect screen) copy the **direct** connection string (port 5432). It contains the
+      database password.
+- [ ] **You:** open a terminal in the project folder, then run this and paste the string when asked.
+
+```powershell
+$env:DIRECT_URL = Read-Host "Paste the direct connection string"
+```
+
+- [ ] **You:** apply every migration to the live database.
+
+```powershell
+npm run db:deploy
+```
+
+- [ ] **You:** tell Claude the result (success or the error text, with no passwords in it). Close the window.
+- [ ] **Claude:** gives you read-only check queries to paste in the Supabase SQL editor: all 19 migrations are
+      recorded, every table has Row Level Security on, and the `anon` and `authenticated` logins (and PUBLIC) have no
+      access to any table. You paste the results back; Claude checks them.
+- [ ] **You:** give the client portal its own database login. In the Supabase SQL editor, type this yourself with a new
+      long random password (never in chat or git):
+
+```sql
+ALTER ROLE ace_portal WITH LOGIN PASSWORD 'type-a-new-long-random-password-here';
+```
+
+- [ ] **You:** from Supabase (Connect screen) copy the **pooled** connection string (port 6543) and change its user
+      to `ace_portal` and its password to the one you just set. The pooled address normally wants the project
+      reference after the user name (`ace_portal.<project reference>`); copy the shape Supabase shows. Keep it for
+      phase D. This is `PORTAL_DATABASE_URL`.
+- [ ] **Claude:** confirms the live database has the seven starting services and no customers (customer numbers start
+      at `C-0001`).
+
+The live database starts empty, so it has no staff account. Your owner account is created in your own terminal, so
+the password never passes through anyone else. Set all three values first, otherwise a leftover development value
+could be used by mistake:
+
+```powershell
+$env:DATABASE_URL = Read-Host "Paste the pooled connection string (port 6543)"
+```
+
+```powershell
+$env:NEXT_PUBLIC_SUPABASE_URL = Read-Host "Paste the Supabase project URL"
+```
+
+```powershell
+$env:SUPABASE_SERVICE_ROLE_KEY = Read-Host "Paste the secret (service role) key"
+```
+
+- [ ] **You:** run the staff account command. It asks for your email, first name, role (OWNER) and a password typed
+      twice (hidden). Do the same later for the manager (MANAGER) and any crew (CREW).
+
+```powershell
+npm run staff:create
+```
+
+- [ ] **You:** close the terminal window so the keys are forgotten.
+
+### Phase C: private storage buckets
+
+Two private buckets are needed: `job-photos` (JPEG only, at most 1 MB a file) and `attendance-photos` (JPEG only,
+at most 600,000 bytes a file). They must never be public.
+
+- [ ] **You:** open a new terminal window, then set the two values it needs (the same project URL and secret key as
+      above):
+
+```powershell
+$env:NEXT_PUBLIC_SUPABASE_URL = Read-Host "Paste the Supabase project URL"
+```
+
+```powershell
+$env:SUPABASE_SERVICE_ROLE_KEY = Read-Host "Paste the secret (service role) key"
+```
+
+- [ ] **You:** create both buckets. The command refuses to touch a bucket that is public, and leaves an existing
+      private one alone.
+
+```powershell
+npm run storage:setup -w @ace/core
+```
+
+- [ ] **You:** close the window. (Alternative: create the two buckets by hand in the Supabase dashboard with the same
+      settings.)
+- [ ] **Claude:** checks that both buckets are private: a photo address opened without signing in must fail.
+
+### Phase D: environment variables
+
+These are set in the Vercel dashboard only, never in a file or in git. **No values are written here.** Claude enters
+every value that is not secret. You type the secret ones (marked **Secret**) into Vercel yourself. After changing a
+`NEXT_PUBLIC_` value the app must be deployed again.
+
+| Variable                        | App                          | What it is for                                                                                                                                         | Where to get it                                                       |
+| ------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Staff                        | The staff app's database connection (pooled, port 6543). Secret.                                                                                       | Supabase, Connect screen                                              |
+| `DIRECT_URL`                    | Neither (your own terminal)  | Only used to apply migrations (phase B). Do not put it in Vercel.                                                                                      | Supabase, Connect screen (port 5432)                                  |
+| `PORTAL_DATABASE_URL`           | Portal                       | The portal's own low-privilege `ace_portal` login. The portal will not start without it. Secret.                                                       | Built in phase B                                                      |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Staff                        | Staff sign-in. Public by design.                                                                                                                       | Supabase, Project Settings, API                                       |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Staff                        | Staff sign-in (the "publishable" key). Public by design.                                                                                               | Supabase, Project Settings, API Keys                                  |
+| `SUPABASE_SERVICE_ROLE_KEY`     | Staff only, never the portal | Saves and reads job photos and selfies in the private buckets. Anyone holding it bypasses every rule. Secret.                                          | Supabase, Project Settings, API Keys ("secret" key)                   |
+| `RESEND_API_KEY`                | Both                         | Sends sign-in codes, welcome emails, invoices, job reports and payment alerts. Secret.                                                                 | Resend, after the domain is verified                                  |
+| `EMAIL_FROM`                    | Both                         | The sender name and address on every email, for example `ACE Garden Services <noreply@acegardens.co.za>` (the address must match the verified domain). | You and Claude decide; the shape is in `.env.example`                 |
+| `PORTAL_URL`                    | Both                         | The portal's public https address. The staff app builds client links from it and both apps use it in emails. Not localhost.                            | Phase E                                                               |
+| `ADMIN_URL`                     | Portal (staff optional)      | The staff app's public https address. The portal fetches report photos from it. Not localhost, not a raw IP address.                                   | Phase E                                                               |
+| `REPORT_MEDIA_SECRET`           | Both, the **same** value     | Lets the portal ask the staff app for job report photos. At least 32 random characters. The staff app will not start without it. Secret.               | You make it up (a long random string) and paste it in both dashboards |
+| `GOOGLE_MAPS_API_KEY`           | Staff only                   | Finds map positions and drive times for route planning. Needs the Geocoding and Routes APIs. Secret.                                                   | Google Cloud, phase A                                                 |
+| `MAPS_PROVIDER`                 | Neither                      | Development only ("fake" maps). **Leave it unset on live.**                                                                                            | Not needed                                                            |
+
+Vercel sets `NODE_ENV` to production by itself. When the portal starts it checks its own settings and refuses to run
+if one is missing, saying which (never showing a value).
+
+- [ ] **Claude:** enters the non-secret values in each Vercel project.
+- [ ] **You:** type each secret value into the right Vercel project yourself.
+- [ ] **Claude:** reads back the list of variable **names** in each project and ticks them against the table.
+
+### Phase E: deploy both apps on Vercel
+
+- [ ] **Claude:** sets up two Vercel projects from the `ace-erp` repository: `apps/admin` (staff) and `apps/portal`
+      (portal), both in the **Cape Town** region.
+- [ ] **You:** attach `app.acegardens.co.za` to the staff project and the portal address to the portal project, and
+      add the DNS records Vercel shows.
+- [ ] **Claude:** sets `PORTAL_URL` and `ADMIN_URL` to the final https addresses, then deploys both apps.
+- [ ] **You:** open the staff address and sign in with the owner account you made in phase B. The first time, scan the
+      QR code with an authenticator app and type the 6-digit code.
+- [ ] **Claude:** confirms both sites answer over https and that neither site is indexed by search engines.
+
+### Phase F: first-run setup inside the app
+
+Sign in as the owner. The pages are in the menu or at the address shown.
+
+- [ ] **Company profile** (`/settings/company`): upload the logo and enter the company address. Documents issued before
+      the address is entered keep none.
+- [ ] **Invoice settings** (`/settings/invoices`): enter the bank details (bank, account holder, account number, branch
+      code, account type) before the first invoice is issued. Check the once-off due days (14) and the late fee
+      (R100). Enter the **alert email**, an address someone reads, so "I have paid" reports reach you. VAT stays off
+      because ACE is not VAT registered.
+- [ ] **Quote wording** (`/settings/quote-wording`): check the standard terms, the once-off terms (drafted by Claude from
+      your description), the "Every visit on record" points and the business phone, email and website that clients
+      see. Have a legal adviser read the terms once.
+- [ ] **Services** (`/services`): check the seven starting services and their wording.
+- [ ] **Customers:** import the real clients from a CSV spreadsheet (the app shows a preview first and saves nothing
+      until you confirm). Imported customers have no consent date, so record the lawful basis (an existing customer
+      relationship) first.
+- [ ] **Contacts:** tick "OK to message on WhatsApp" only for people who agreed to it (and who have a cell number).
+      Check the "Receives job reports" ticks, especially for complexes and managing agencies, before the first job is
+      completed.
+- [ ] **Teams and rounds** (Jobs, Teams): make the teams and their members, switch each complex on and add its units,
+      then add the rounds.
+- [ ] **Job settings** (`/settings/jobs`): choose how long job photos and signatures are kept (6 or 12 months).
+- [ ] **Route settings** (`/settings/routes`): check the monthly caps suit your number of properties. Then open Routes
+      and press **Find locations**.
+- [ ] **Workers** (`/wages/workers`): for every worker enter the job title, the 4 to 6 digit **PIN** (tell each worker
+      their PIN yourself), and the **day rate with the date it starts**.
+- [ ] **Wages settings** (`/wages/settings`): enter the **UIF reference number**, and check the UIF percentages (1%
+      employee, 1% employer) and how long selfies are kept (default 2 months).
+- [ ] **Commission settings** (`/wages/settings`): leave commission **off** until you have read decisions 1 and 2 in
+      section 3. It stays off until both a manager and a start date are set.
+- [ ] **Brought in by** (on each customer): set it only for clients the manager really brought in, and only where
+      their first year should start at the first invoice issued in this system. Everyone else stays on the owner.
+
+### Phase G: safety checks before real data
+
+- [ ] **Claude:** checks the secure cookies on the live https sites: the portal sets `__Host-ace-portal`, keeps it
+      after a reload and clears it on Sign out; the staff field mode sets and clears `__Host-ace-field`.
+- [ ] **Claude:** checks that Vercel overwrites the `x-forwarded-for` header (the docs say it does; the private client
+      link rate limit relies on it).
+- [ ] **You:** send one real sign-in email, one real invoice email with its PDF and one job report email to an inbox
+      you control. Check they arrive (not in spam) and the PDFs open with the logo and company address.
+- [ ] **You:** on a **real phone** over https, check: a check in with PIN, selfie and location; a job hand-over with
+      before and after photos taken by the camera, a finger signature and Complete; the report email and its private
+      link; a WhatsApp invoice link opened with no sign-in; the portal sign-in code. Try the WhatsApp link on both
+      Android and iPhone if you can.
+- [ ] **Location check:** the staff app used to send a security header that switched location off
+      (`geolocation=()`), which would make every check in read "location blocked". It is corrected in the
+      `fix-geolocation` change, which must be merged before go-live. On the real phone, the check in must ask for
+      location. The portal keeps location off on purpose.
+- [ ] **You:** check the Supabase backups are on, then do a **test restore** to confirm it works. Photo files live in
+      storage, not in the database; check what the backups cover.
+- [ ] **To decide:** error alerts. The roadmap lists "error alerts" but the docs do not say which tool. Choose one with
+      Claude before go-live, so you hear about a broken page before a client does.
+- [ ] **You:** update the privacy notice. It must say that **property addresses are sent to Google** to find map
+      positions and plan routes. The other services that handle personal data for ACE (Supabase and Vercel for the
+      database and hosting, Resend for email) are not named in the docs, so **to decide** whether to list them too.
+- [ ] **You:** tell every worker **in writing** what is recorded: a selfie and the phone's location at check in and sign
+      out, the selfie is deleted after 2 months, the times and places are kept with the payroll records, and nothing
+      is tracked in between.
+- [ ] **You:** register an Information Officer with the Information Regulator and keep the breach plan (the Regulator
+      and affected people must be told if personal information is exposed).
+- [ ] **Claude:** confirms the live keys exist only in the Vercel dashboards and no `.env.local` holds live values.
+- [ ] **Claude:** runs `npm run check` and a full build one last time on the release.
+
+### Phase H: after go-live
+
+- [ ] **Invoices:** on or after the 20th, press **Create this month's invoices** (Invoices page). It makes **drafts
+      only**. Review them, then issue. Pre clients are billed for next month (due the last day of this month), Post
+      clients for this month (due the 25th). A client who accepts a quote after the run gets a part-month catch-up
+      draft at once.
+- [ ] **Invoices:** the first time, open one issued invoice and send it to yourself, then confirm the bank details and
+      payment reference (the customer number) read correctly.
+- [ ] **Payments:** record payments as they arrive. Check the reported payments from the portal arrive by email and
+      in the Payments menu.
+- [ ] **Wages:** open the sheet for the first period that is **not yet paid** (periods are the 1st to the 15th and the
+      16th to the last day). Older paid periods do not need a sheet. Check one sheet by hand against the workers' own
+      records, then approve it, pay, and mark it paid. Payslips come after Paid.
+- [ ] **Commission** (if switched on): check the first draft statement by hand against the payments before approving.
+      Approve in month order. The pay date is the 15th of the next month.
+- [ ] **Photos:** check Job settings after a few weeks: storage used and the last clean-up. Check the Supabase storage
+      size against your plan.
+- [ ] **Google:** after the first week, check the Google Cloud bill is within your budget alert.
+
+## 3. Decisions only you can make
+
+1. **Commission start date (the go-live trap).** "First monthly invoice" means the first invoice **issued in this
+   system**. If the start date is set at go-live, every existing client's first live monthly invoice counts as their
+   first, so the manager earns 10% on clients he did not bring in (about R6,000 for 40 clients at R1,500 a month). A
+   long-standing client marked "Brought in by" the manager would also earn 15% for 12 months from its first invoice
+   here. Choose one: set the start date only after the existing clients' first live invoices are fully paid, or accept
+   the extra commission. A per-client "earns from" date could be built later.
+2. **Changing "Brought in by", a rate or the first-year months back-dates.** It applies to every payment since the
+   start date that is not yet on an approved statement, including payments that earned nothing before. Example: an
+   owner client paying R1,500 a month from April, set to the manager in January, gives the next draft nine months at
+   15%, which is R2,025. Once a statement is approved, a change only affects later statements.
+3. **Existing clients' current agreements.** The docs cover importing customers by spreadsheet and accepting quotes in
+   the app. **To decide** how each existing monthly agreement is entered (as an accepted quote), and from which month
+   the new system bills it.
+4. **Portal address.** The docs use `portal.acegardens.co.za`. Confirm.
+5. **Region.** If Supabase has no Cape Town region, record the POPIA section 72 basis for the transfer.
+6. **How long to keep photos** (job photos 6 or 12 months; selfies 2 months by default).
+7. **Error alerts:** which tool (phase G).
+8. **Privacy notice:** whether to name Supabase, Vercel and Resend as well as Google (phase G).
+9. **WhatsApp:** invoice and report links are sent by staff pressing a button (no automatic sending). Sending by
+   Meta's business service would be a later decision.
+10. **Legal reading** of the quote terms, and the lawful basis for imported customers.
