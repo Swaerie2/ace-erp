@@ -17,12 +17,14 @@ import {
   makeNamedWorker,
   makeSheetRow,
   MID_MARCH,
+  setDefaultUif,
 } from "./test-helpers";
 
 type Tx = Parameters<typeof giveRate>[0];
 
 /** A sheet for 1 to 15 March 2099 with one worker on 3 full days at R350.00, ready to approve. */
 async function readySheet(tx: Tx) {
+  await setDefaultUif(tx);
   const w = await makeNamedWorker(tx, "ZZ E2E Mia");
   await giveRate(tx, w.memberId, "2099-01-01", 35000);
   await giveDay(tx, w, "2099-03-02");

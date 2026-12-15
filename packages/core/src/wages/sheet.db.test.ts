@@ -15,11 +15,13 @@ import {
   makeNamedWorker,
   makeSheetRow,
   MID_MARCH,
+  setDefaultUif,
 } from "./test-helpers";
 
 describe.skipIf(!dbTestsEnabled)("the pay sheet", () => {
   it("computes a draft live from days, rates and extra lines", async () => {
     await withRollback(async (tx) => {
+      await setDefaultUif(tx);
       const anna = await makeNamedWorker(tx, "ZZ E2E Anna");
       const ben = await makeNamedWorker(tx, "ZZ E2E Ben");
       await giveRate(tx, anna.memberId, "2099-01-01", 35000);

@@ -92,9 +92,17 @@ describe("SheetPdf", () => {
       "R3,018.50",
       "Employer UIF",
       "ZZ-E2E-REF",
+      "Total (3 workers)",
     ]) {
       expect(text, part).toContain(squeeze(part));
     }
+  });
+
+  it("says one worker, not one workers, on a one-worker sheet", async () => {
+    const buffer = await renderToBuffer(SheetPdf({ doc: sheet(1) }));
+    const text = pdfText(buffer);
+    expect(text).toContain(squeeze("Total (1 worker)"));
+    expect(text).not.toContain(squeeze("1 workers"));
   });
 
   it("flows a long sheet over several pages", async () => {

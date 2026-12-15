@@ -13,6 +13,15 @@ export const AFTER_MARCH = new Date("2099-04-02T05:00:00.000Z");
 /** 07:00 on 10 March 2099: inside the first March 2099 period. */
 export const MID_MARCH = new Date("2099-03-10T05:00:00.000Z");
 
+/** Sets the settings row to the default UIF (1% each way, no reference), so a test does not depend on the live row. */
+export async function setDefaultUif(tx: Tx): Promise<void> {
+  await tx.wagesSettings.update({
+    where: { id: "singleton" },
+    data: { uifEmployeeBps: 100, uifEmployerBps: 100, uifReference: null },
+    select: { id: true },
+  });
+}
+
 /** A worker with a PIN in a team, with a fixed name so the sheet's order is known. */
 export async function makeNamedWorker(
   tx: Tx,

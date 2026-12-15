@@ -210,6 +210,11 @@ function Actions({ sheet, today }: { sheet: SheetView; today: string }) {
               <input type="hidden" name="sheetId" value={sheet.id} />
               <PendingButton label="Approve" pendingLabel="Approving..." className={buttonClass} />
             </form>
+            {today === sheet.periodEnd ? (
+              <p className="text-sm text-charcoal/80">
+                Approve after today&apos;s check ins are done. Approving locks today.
+              </p>
+            ) : null}
           </>
         )}
       </section>

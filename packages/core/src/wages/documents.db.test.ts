@@ -5,9 +5,17 @@ import { crew, manager, owner } from "../jobs/test-helpers";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
 import { loadPayslipDocument, loadSheetDocument } from "./documents";
 import { approveSheet, markSheetPaid } from "./lifecycle";
-import { AFTER_MARCH, giveDay, giveRate, makeNamedWorker, makeSheetRow } from "./test-helpers";
+import {
+  AFTER_MARCH,
+  giveDay,
+  giveRate,
+  makeNamedWorker,
+  makeSheetRow,
+  setDefaultUif,
+} from "./test-helpers";
 
 async function paidSheet(tx: Parameters<typeof giveRate>[0]) {
+  await setDefaultUif(tx);
   const w = await makeNamedWorker(tx, "ZZ E2E Mia");
   await giveRate(tx, w.memberId, "2099-01-01", 35000);
   await giveDay(tx, w, "2099-03-02");

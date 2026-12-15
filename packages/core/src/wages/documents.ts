@@ -193,6 +193,7 @@ export function payslipPdfFilename(periodEnd: string, workerName: string): strin
   const slug = workerName
     .toLowerCase()
     .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40)

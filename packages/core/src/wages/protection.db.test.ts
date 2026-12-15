@@ -413,11 +413,19 @@ describe.skipIf(!dbTestsEnabled)("wages database protections", () => {
         select: { id: true },
       });
     });
+    // The column defaults, read from the schema, so this does not depend on the live row.
     await withRollback(async (tx) => {
-      const row = await tx.wagesSettings.findUniqueOrThrow({ where: { id: "singleton" } });
-      expect(row.uifEmployeeBps).toBe(100);
-      expect(row.uifEmployerBps).toBe(100);
-      expect(row.uifReference).toBeNull();
+      const cols = await tx.$queryRaw<{ column_name: string; column_default: string | null }[]>`
+        SELECT column_name, column_default
+        FROM information_schema.columns
+        WHERE table_name = 'wages_settings'
+          AND column_name IN ('uifEmployeeBps', 'uifEmployerBps', 'uifReference')`;
+      const defaults = Object.fromEntries(cols.map((c) => [c.column_name, c.column_default]));
+      expect(defaults).toEqual({
+        uifEmployeeBps: "100",
+        uifEmployerBps: "100",
+        uifReference: null,
+      });
     });
   });
 });

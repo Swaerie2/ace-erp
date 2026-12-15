@@ -141,7 +141,9 @@ export function SheetPdf({ doc, logo }: { doc: SheetDocument; logo?: PdfLogo | n
           </View>
         ))}
         <View style={s.totalRow} wrap={false}>
-          <Text style={[s.strong, s.name]}>Total ({doc.totals.workers} workers)</Text>
+          <Text style={[s.strong, s.name]}>
+            Total ({doc.totals.workers} {doc.totals.workers === "1" ? "worker" : "workers"})
+          </Text>
           <Text style={s.daysCol} />
           <Text style={[s.strong, s.money]}>{doc.totals.gross}</Text>
           <Text style={[s.strong, s.money]}>{doc.totals.uifEmployee}</Text>

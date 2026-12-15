@@ -1539,6 +1539,8 @@ nothing about rates or pay. Nothing is sent to anyone: the owner downloads the p
 - The manager's commission is stage 8c. Nothing here pays or shows it.
 - A sheet cannot be deleted; a wrong approved sheet is reopened and fixed, and a wrong paid sheet is corrected with
   a pay line on the next period.
+- Approving a sheet on the last day of its period (payday) locks that same day, so a later check in or correction
+  that day is refused until the sheet is reopened. Approve after the day's check ins are done.
 
 ### Before real data goes in (wages)
 
