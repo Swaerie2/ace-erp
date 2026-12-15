@@ -3,7 +3,9 @@ import {
   getDb,
   inTx,
   MANAGEMENT,
+  runAttendanceCleanup,
   runDailyCleanup,
+  supabaseAttendanceStorage,
   supabasePhotoStorage,
   type Actor,
 } from "@ace/core";
@@ -28,8 +30,8 @@ async function waitingReportCount(actor: Actor | null): Promise<number> {
 }
 
 /**
- * Once the page has gone to an owner or manager: the daily clean-up of old job photos (it runs at most once
- * a day and is one quick read otherwise). It never breaks the page; a failure logs fixed words only (never
+ * Once the page has gone to an owner or manager: the daily clean-up of old job photos and of old attendance
+ * selfies (each runs at most once a day and is one quick read otherwise). It never breaks the page; a failure logs fixed words only (never
  * the error, which may hold a storage key).
  */
 function cleanUpLater(actor: Actor): void {
@@ -39,6 +41,11 @@ function cleanUpLater(actor: Actor): void {
         await runDailyCleanup({ runTx: inTx, storage: supabasePhotoStorage() }, actor);
       } catch {
         console.error("The daily job photo clean-up could not run.");
+      }
+      try {
+        await runAttendanceCleanup({ runTx: inTx, storage: supabaseAttendanceStorage() }, actor);
+      } catch {
+        console.error("The daily attendance selfie clean-up could not run.");
       }
     });
   } catch {
@@ -108,6 +115,16 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             {MANAGEMENT.includes(staff.role) ? (
               <Link href="/services" className="text-charcoal/80 hover:text-forest">
                 Services
+              </Link>
+            ) : null}
+            {MANAGEMENT.includes(staff.role) ? (
+              <Link href="/attendance" className="text-charcoal/80 hover:text-forest">
+                Attendance
+              </Link>
+            ) : null}
+            {staff.role === "OWNER" ? (
+              <Link href="/wages/workers" className="text-charcoal/80 hover:text-forest">
+                Wages
               </Link>
             ) : null}
             {staff.role === "OWNER" ? (
