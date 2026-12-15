@@ -183,11 +183,20 @@ export default async function StatementPage({
       <Notice notice={notice} />
 
       {view.status === "DRAFT" ? (
-        <p className="rounded-lg bg-ochre/15 px-3 py-2 text-sm text-charcoal ring-1 ring-ochre/30">
-          {view.enabled
-            ? "This is a draft. The figures change when payments, rates or who brought a client in change."
-            : "Commission is switched off, so nothing is counted. Switch it on under Settings."}
-        </p>
+        view.enabled ? (
+          <p className="rounded-lg bg-ochre/15 px-3 py-2 text-sm text-charcoal ring-1 ring-ochre/30">
+            This is a draft. The figures change when payments, rates or who brought a client in
+            change.
+          </p>
+        ) : (
+          <Link
+            href="/wages/settings"
+            className="block rounded-lg bg-ochre/15 px-3 py-2 text-sm text-charcoal ring-1 ring-ochre/30 hover:ring-ochre/60"
+          >
+            Commission is switched off, so nothing is counted. Switch it on under{" "}
+            <span className="font-semibold text-forest underline">Settings</span>.
+          </Link>
+        )
       ) : null}
 
       <section className={`${cardClass} space-y-1`}>

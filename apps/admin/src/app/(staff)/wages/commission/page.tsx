@@ -45,13 +45,13 @@ export default async function CommissionPage({
       <Notice notice={notice} />
 
       {on === null ? (
-        <p className="rounded-lg bg-ochre/15 px-3 py-2 text-sm text-charcoal ring-1 ring-ochre/30">
+        <Link
+          href="/wages/settings"
+          className="block rounded-lg bg-ochre/15 px-3 py-2 text-sm text-charcoal ring-1 ring-ochre/30 hover:ring-ochre/60"
+        >
           Commission is switched off. Choose who earns it and the start date under{" "}
-          <Link href="/wages/settings" className="font-semibold text-forest underline">
-            Settings
-          </Link>
-          .
-        </p>
+          <span className="font-semibold text-forest underline">Settings</span>.
+        </Link>
       ) : null}
 
       {rows.length === 0 && on !== null ? (
