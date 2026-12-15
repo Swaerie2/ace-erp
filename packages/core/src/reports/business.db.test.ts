@@ -126,7 +126,7 @@ describe.skipIf(!dbTestsEnabled)("the business report", () => {
       });
       await makeIssuedInvoice(tx, {
         customerId: gone.customerId,
-        totalCents: 10_000_000,
+        totalCents: 400_000_000,
         dueDate: "2099-10-05",
         issuedOn: "2099-10-01",
       });
@@ -233,8 +233,8 @@ describe.skipIf(!dbTestsEnabled)("the business report", () => {
       expect(r.thisMonth.receivedCount).toBe(1);
 
       // 2. Owed now: inv1 200,000,000 (10 days late), inv2 200,000,000 (not due), the October invoice
-      // 10,000,000 (66 days late). The voided payment does not reduce inv2; the credit is not netted.
-      expect(r.owed.totalCents - before.owed.totalCents).toBe(410_000_000);
+      // 400,000,000 (66 days late, the largest). The voided payment does not reduce inv2; the credit is not netted.
+      expect(r.owed.totalCents - before.owed.totalCents).toBe(800_000_000);
       expect(r.owed.invoiceCount - before.owed.invoiceCount).toBe(3);
       expect(bucket(r, "NOT_DUE").amountCents - bucket(before, "NOT_DUE").amountCents).toBe(
         200_000_000,
@@ -247,7 +247,7 @@ describe.skipIf(!dbTestsEnabled)("the business report", () => {
       );
       expect(
         bucket(r, "LATE_61_PLUS").amountCents - bucket(before, "LATE_61_PLUS").amountCents,
-      ).toBe(10_000_000);
+      ).toBe(400_000_000);
       const mine = r.owed.topDebtors.filter((d) =>
         [a.customerId, b.customerId].includes(d.customerId),
       );
@@ -269,7 +269,8 @@ describe.skipIf(!dbTestsEnabled)("the business report", () => {
         },
       ]);
       const goneRow = r.owed.topDebtors.find((d) => d.customerId === gone.customerId);
-      if (goneRow) expect(goneRow.name).toBe(ANONYMISED_CLIENT);
+      expect(goneRow).toBeDefined();
+      expect(goneRow?.name).toBe(ANONYMISED_CLIENT);
       expect(r.owed.topDebtors.some((d) => d.name === "ZZ E2E Report Gone")).toBe(false);
 
       // 3. Clients (the anonymised one is not counted).
@@ -295,7 +296,7 @@ describe.skipIf(!dbTestsEnabled)("the business report", () => {
       expect(r.year).toHaveLength(12);
       expect(r.year[0]?.month).toBe("2098-12");
       expect(r.year.at(-1)).toEqual(r.thisMonth);
-      expect(r.year.at(-2)).toMatchObject({ month: "2099-10", billedCents: 10_000_000 });
+      expect(r.year.at(-2)).toMatchObject({ month: "2099-10", billedCents: 400_000_000 });
     });
   });
 

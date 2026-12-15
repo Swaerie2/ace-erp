@@ -1669,7 +1669,7 @@ PDF and sends it.
 ## Module 9a: Reports
 
 Stage 9a is a read-only business dashboard for the owner at `/reports`. It changes nothing, adds no table and needs
-no migration. The manager and crew never see it: the menu link is shown to the owner only.
+no migration. The manager and crew cannot open it (the page and the core both check for the owner) and do not see the menu link.
 
 - **The month.** A small form (a list of months and a Show button, no JavaScript) picks the month. It offers the
   current South African month and the 35 before it. Anything else in the address bar shows the current month.
@@ -1684,7 +1684,7 @@ no migration. The manager and crew never see it: the menu link is shown to the o
      late (0 when not due). A tie on the amount goes to the one with the oldest late invoice. An anonymised client
      shows as "Anonymised client".
   3. **Clients today.** Counts of Leads, Active, Paused and Archived (anonymised clients left out), and how many
-     clients were added in the month.
+     clients were added in the month (anonymised ones left out).
   4. **Work in the month.** Visits done (COMPLETED) and visits missed (MISSED) with a visit date in the month.
   5. **Staff costs in the month, by pay date.** Approved or paid pay sheets with a pay date in the month: gross
      wages, employer UIF and net pay (added up from the frozen pay sheet lines). Approved or paid commission

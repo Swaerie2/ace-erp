@@ -12,7 +12,7 @@ import { secondaryButtonClass } from "@/components/form";
 import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
 import { first } from "@/lib/search-params";
-import { cardClass } from "../jobs/ui";
+import { cardClass, formatFullDay } from "../jobs/ui";
 
 type Param = string | string[] | undefined;
 
@@ -52,7 +52,7 @@ export default async function ReportsPage({
       <div className="space-y-2">
         <h1 className="font-display text-2xl font-semibold text-forest">Reports</h1>
         <p className="text-sm text-charcoal/70">
-          How the business is doing. Nothing here can be changed. Today is {r.today}.
+          How the business is doing. Nothing here can be changed. Today is {formatFullDay(r.today)}.
         </p>
         <form method="get" action="/reports" className="flex flex-wrap items-end gap-2">
           <label className="block text-sm font-medium text-charcoal">
