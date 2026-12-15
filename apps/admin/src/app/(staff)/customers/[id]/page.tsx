@@ -18,6 +18,7 @@ import { requireStaff } from "@/lib/auth";
 import { first } from "@/lib/search-params";
 import { activateCustomerAction } from "../actions";
 import { ActivityTab } from "./activity-tab";
+import { BroughtByCard } from "./brought-by-card";
 import { ContactsTab } from "./contacts-tab";
 import { CrewView } from "./crew-view";
 import { InvoicesTab } from "./invoices-tab";
@@ -36,6 +37,7 @@ type Search = {
   error?: Param;
   agencyQ?: Param;
   link?: Param;
+  brought?: Param;
   notice?: Param;
 };
 const TABS = ["overview", "contacts", "properties", "quotes", "invoices", "activity"] as const;
@@ -70,6 +72,7 @@ export default async function CustomerPage({
   const contactNotice = first(sp.error);
   const agencyQuery = (first(sp.agencyQ) ?? "").slice(0, 80);
   const linkNotice = first(sp.link);
+  const broughtNotice = first(sp.brought);
   const notice = first(sp.notice);
 
   return (
@@ -117,19 +120,26 @@ export default async function CustomerPage({
 
       <div className="mt-6">
         {tab === "overview" ? (
-          <OverviewTab
-            customer={customer}
-            editing={edit === "1"}
-            isOwner={staff.role === "OWNER"}
-            hierarchy={await getCustomerHierarchy(getDb(), actor, id)}
-            agencyQuery={agencyQuery}
-            agencyResults={
-              agencyQuery
-                ? await searchAgencies(getDb(), actor, { q: agencyQuery, excludeId: id })
-                : []
-            }
-            linkNotice={linkNotice}
-          />
+          <>
+            <OverviewTab
+              customer={customer}
+              editing={edit === "1"}
+              isOwner={staff.role === "OWNER"}
+              hierarchy={await getCustomerHierarchy(getDb(), actor, id)}
+              agencyQuery={agencyQuery}
+              agencyResults={
+                agencyQuery
+                  ? await searchAgencies(getDb(), actor, { q: agencyQuery, excludeId: id })
+                  : []
+              }
+              linkNotice={linkNotice}
+            />
+            {staff.role === "OWNER" && !customer.anonymisedAt ? (
+              <div className="mt-8">
+                <BroughtByCard customerId={id} actor={actor} notice={broughtNotice} />
+              </div>
+            ) : null}
+          </>
         ) : tab === "contacts" ? (
           <ContactsTab customer={customer} edit={edit} add={add === "1"} notice={contactNotice} />
         ) : tab === "properties" ? (

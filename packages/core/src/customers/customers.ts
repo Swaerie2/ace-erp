@@ -257,6 +257,8 @@ export async function getCustomer(store: Store, actor: Actor, id: string) {
   assertRole(actor, MANAGEMENT);
   return store.customer.findUnique({
     where: { id },
+    // broughtById is owner-only (commission): the manager never receives it.
+    omit: { broughtById: true },
     include: {
       contacts: { orderBy: { createdAt: "asc" } },
       properties: { where: { archivedAt: null }, orderBy: { createdAt: "asc" } },

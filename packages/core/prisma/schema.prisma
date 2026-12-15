@@ -67,6 +67,11 @@ model StaffUser {
   updatedAt   DateTime  @updatedAt
   lastLoginAt DateTime?
 
+  /// Module 8c: clients this person brought in (commission).
+  broughtCustomers     Customer[]            @relation("CustomerBroughtBy")
+  commissionStatements CommissionStatement[]
+  commissionSettings   WagesSettings[]       @relation("CommissionManager")
+
   @@map("staff_users")
 }
 
@@ -155,6 +160,9 @@ model Customer {
   billsToManager      Boolean         @default(true)
   /// Module 5: Pre or Post billing for the monthly run. Default Pre for every customer.
   billingTiming       BillingTiming   @default(PRE)
+  /// Module 8c: the staff member who brought this client in, for commission. Empty = the owner. Owner only:
+  /// `getCustomer` leaves it out, so the manager never receives it.
+  broughtById         String?         @db.Uuid
   archivedAt          DateTime?
   anonymisedAt        DateTime?
   createdById         String?
@@ -172,9 +180,13 @@ model Customer {
   billedInvoices Invoice[] @relation("InvoiceBillTo")
   payments       Payment[]
 
+  broughtBy       StaffUser?       @relation("CustomerBroughtBy", fields: [broughtById], references: [id], onDelete: Restrict)
+  commissionLines CommissionLine[]
+
   @@index([displayName])
   @@index([status])
   @@index([managedById])
+  @@index([broughtById])
   @@map("customers")
 }
 
@@ -219,38 +231,38 @@ model Contact {
 
 /// A place where work happens. A customer can have several.
 model Property {
-  id            String            @id @default(uuid()) @db.Uuid
-  customerId    String            @db.Uuid
-  label         String
-  addressLine1  String
-  addressLine2  String?
-  suburb        String?
-  city          String?
-  postalCode    String?
-  mapUrl        String?
+  id                String            @id @default(uuid()) @db.Uuid
+  customerId        String            @db.Uuid
+  label             String
+  addressLine1      String
+  addressLine2      String?
+  suburb            String?
+  city              String?
+  postalCode        String?
+  mapUrl            String?
   /// Gate codes, dogs, who to call. Staff only, never shown to clients.
-  accessNotes   String?
-  lawnSizeSqm   Int?
-  grassType     String?
-  hasIrrigation Boolean           @default(false)
-  terrainNotes  String?
-  frequency     ServiceFrequency?
-  preferredDay  String?
+  accessNotes       String?
+  lawnSizeSqm       Int?
+  grassType         String?
+  hasIrrigation     Boolean           @default(false)
+  terrainNotes      String?
+  frequency         ServiceFrequency?
+  preferredDay      String?
   /// Module 6: a complex with numbered units, so job photos are tagged with a unit or "Common area".
-  isComplex     Boolean           @default(false)
+  isComplex         Boolean           @default(false)
   /// Module 7: the map position, found from the address or placed by hand. Staff only. Cleared on anonymise.
   latitude          Float?
   longitude         Float?
-  locationStatus    LocationStatus @default(NONE)
+  locationStatus    LocationStatus    @default(NONE)
   locatedAt         DateTime?
   /// Module 7: weekdays visits may happen on (same names as preferredDay). Empty means any day.
-  allowedWeekdays   String[]       @default([])
+  allowedWeekdays   String[]          @default([])
   /// Module 7: no earlier than / finished by, minutes after midnight. Both or neither.
   windowStartMinute Int?
   windowEndMinute   Int?
-  archivedAt    DateTime?
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  archivedAt        DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 
   customer Customer @relation(fields: [customerId], references: [id])
   quotes   Quote[]
@@ -661,6 +673,8 @@ model Invoice {
   reports      PaymentReport[]
   links        InvoiceLink[]
 
+  commissionLines CommissionLine[]
+
   @@unique([numberYear, numberSeq])
   @@index([customerId])
   @@index([billToCustomerId])
@@ -888,11 +902,11 @@ model TeamMember {
   jobTitle       String    @default("Garden worker")
   createdAt      DateTime  @default(now())
 
-  team          Team           @relation(fields: [teamId], references: [id], onDelete: Restrict)
-  fieldSessions FieldSession[]
-  attendance    Attendance[]
-  rates         WorkerRate[]
-  payLines      PaySheetLine[]
+  team           Team            @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  fieldSessions  FieldSession[]
+  attendance     Attendance[]
+  rates          WorkerRate[]
+  payLines       PaySheetLine[]
   payAdjustments PayAdjustment[]
 
   @@index([teamId])
@@ -1415,9 +1429,21 @@ model WagesSettings {
   uifEmployerBps       Int       @default(100)
   /// Printed on payslips when set.
   uifReference         String?
+  /// Module 8c: rates in basis points (100 = 1%).
+  managerMonthlyBps    Int       @default(1500)
+  ownerFirstInvoiceBps Int       @default(1000)
+  onceOffBps           Int       @default(1000)
+  /// A manager-brought client earns the monthly rate for this many months from its first monthly invoice.
+  firstYearMonths      Int       @default(12)
+  /// The one staff member who earns commission. Empty = commission is off.
+  commissionManagerId  String?   @db.Uuid
+  /// Payments received before this date earn nothing. Empty = commission is off.
+  commissionStartsOn   DateTime? @db.Date
   lastCleanupAt        DateTime?
   updatedAt            DateTime  @updatedAt
   updatedById          String?
+
+  commissionManager StaffUser? @relation("CommissionManager", fields: [commissionManagerId], references: [id], onDelete: Restrict)
 
   @@map("wages_settings")
 }
@@ -1455,17 +1481,21 @@ model WorkerRate {
 
 /// One half-month pay sheet. A draft is computed live; approving writes the frozen lines.
 model PaySheet {
-  id           String         @id @default(uuid()) @db.Uuid
-  periodStart  DateTime       @unique @db.Date
-  periodEnd    DateTime       @db.Date
-  payDate      DateTime       @db.Date
-  status       PaySheetStatus @default(DRAFT)
-  approvedAt   DateTime?
-  approvedById String?
-  paidOn       DateTime?      @db.Date
-  paidById     String?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id             String         @id @default(uuid()) @db.Uuid
+  periodStart    DateTime       @unique @db.Date
+  periodEnd      DateTime       @db.Date
+  payDate        DateTime       @db.Date
+  status         PaySheetStatus @default(DRAFT)
+  approvedAt     DateTime?
+  approvedById   String?
+  paidOn         DateTime?      @db.Date
+  paidById       String?
+  /// UIF percentages (basis points) frozen when the sheet is approved. Empty on a draft, and on a sheet approved
+  /// before these columns existed (the current setting is shown then).
+  uifEmployeeBps Int?
+  uifEmployerBps Int?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   lines       PaySheetLine[]
   adjustments PayAdjustment[]
@@ -1520,4 +1550,75 @@ model PayAdjustment {
   @@index([sheetId])
   @@index([memberId])
   @@map("pay_adjustments")
+}
+
+enum CommissionStatementStatus {
+  DRAFT
+  APPROVED
+  PAID
+}
+
+enum CommissionRule {
+  MANAGER_MONTHLY
+  OWNER_FIRST_INVOICE
+  ONCE_OFF
+  CLAWBACK
+}
+
+/// Module 8c: one calendar month of commission for one earner. A draft is computed live; approving writes the
+/// frozen lines. Never deleted (a database trigger). The month is the first day; the pay date is the 15th of the
+/// next month (CHECKs in the SQL migration).
+model CommissionStatement {
+  id           String                    @id @default(uuid()) @db.Uuid
+  staffUserId  String                    @db.Uuid
+  month        DateTime                  @db.Date
+  payDate      DateTime                  @db.Date
+  status       CommissionStatementStatus @default(DRAFT)
+  approvedAt   DateTime?
+  approvedById String?
+  paidOn       DateTime?                 @db.Date
+  paidById     String?
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+
+  staffUser StaffUser        @relation(fields: [staffUserId], references: [id], onDelete: Restrict)
+  lines     CommissionLine[]
+
+  @@unique([staffUserId, month])
+  @@map("commission_statements")
+}
+
+/// Written only when the statement is approved (frozen). `paymentAllocationId` has no foreign key on purpose:
+/// the allocation row may later be removed (unallocated) and the line must stay. A clawback line has no
+/// allocation id and points at the line it reverses; its amounts are negative.
+model CommissionLine {
+  id                  String         @id @default(uuid()) @db.Uuid
+  statementId         String         @db.Uuid
+  rule                CommissionRule
+  paymentAllocationId String?        @db.Uuid
+  customerId          String         @db.Uuid
+  invoiceId           String         @db.Uuid
+  /// The date the payment was received (for a clawback: the date of the line it reverses).
+  receivedOn          DateTime       @db.Date
+  /// The money counted by this line (negative for a clawback).
+  allocatedCents      Int
+  /// allocatedCents scaled down to leave out late-fee lines.
+  baseCents           Int
+  rateBps             Int
+  commissionCents     Int
+  reversesLineId      String?        @unique @db.Uuid
+  createdAt           DateTime       @default(now())
+
+  statement  CommissionStatement @relation(fields: [statementId], references: [id], onDelete: Restrict)
+  customer   Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  invoice    Invoice             @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  reverses   CommissionLine?     @relation("LineReversal", fields: [reversesLineId], references: [id], onDelete: Restrict)
+  reversedBy CommissionLine?     @relation("LineReversal")
+
+  /// One line per allocation per statement (clawbacks have no allocation id, so many are allowed).
+  @@unique([statementId, paymentAllocationId])
+  @@index([paymentAllocationId])
+  @@index([customerId])
+  @@index([invoiceId])
+  @@map("commission_lines")
 }

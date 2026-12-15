@@ -1531,9 +1531,9 @@ nothing about rates or pay. Nothing is sent to anyone: the owner downloads the p
   no pay.
 - A frozen line keeps the worker's name and job title as they were on approval; a later rename does not change a
   paid payslip.
-- An approved or paid sheet and its payslips show the UIF percentage and reference from the settings as they are
-  today; the frozen amounts do not change. If the percentage is changed after a sheet is approved, the payslip's
-  wording would show the new percentage next to the old amounts.
+- An approved or paid sheet keeps the UIF percentages it was approved with (frozen at approval, see Module 8c), so
+  the payslip wording always matches the amounts. A sheet approved before the 8c migration has none frozen and shows
+  the current setting. The UIF reference number is still shown as it is in the settings today.
 - The day lock note on the attendance pages says a day is on an approved pay sheet, also when the sheet is paid.
 - Payslips are not sent automatically. The owner downloads and shares them.
 - The manager's commission is stage 8c. Nothing here pays or shows it.
@@ -1551,6 +1551,119 @@ nothing about rates or pay. Nothing is sent to anyone: the owner downloads the p
 - [ ] Open the sheet for the first period that is not yet paid. Older, already paid periods do not need a sheet.
 - [ ] Check one sheet by hand against the workers' own records before the first payday, then approve and mark it
       paid only when it matches.
+
+## Module 8c: Commission
+
+Stage 8c works out the manager's monthly commission from the payments received. It is for the owner only: the manager
+never sees it, not even which clients they brought in. Nothing is sent to anyone: the owner downloads the statement
+PDF and sends it.
+
+- **The three rules.** Commission is worked out on money actually received (never on what was invoiced), and a late fee
+  never earns commission.
+  - **Manager's own clients, monthly invoices:** 15% of each payment, for the first 12 months counted from the
+    client's first monthly invoice.
+  - **Owner's clients, first monthly invoice only:** 10% of each payment on the client's first monthly invoice.
+    Later months earn nothing. A client with no "brought in by" set is the owner's.
+  - **Once-off jobs:** 10% of each payment, to whoever brought the client in (the commission manager for an
+    owner's client).
+  - The three rates and the number of first-year months are settings (each rate between 0% and 50%, months 1 to
+    60). Changing them changes every statement that is not approved yet.
+- **The clawback.** If a payment that was already counted on an approved statement is later voided, or its invoice is
+  no longer issued, the next draft takes the money back as a minus line (a clawback line). It is shown on the
+  earliest draft month, so the owner sees it before it is approved.
+- **Which payments a statement picks.** A statement for a month picks every payment received by the end of that
+  month that is not counted yet, from the start date onwards. So a payment recorded late lands on the next statement
+  that is still a draft. The pay date for a month is the 15th of the next month.
+- **The data (migration `20261217120000_commission`).**
+  - `Customer.broughtById`: the staff member who brought the client in (empty means the owner).
+  - Six commission settings on `wages_settings`: `commissionManagerId`, `commissionStartsOn` (commission is off
+    while either is empty), `managerMonthlyBps`, `ownerFirstInvoiceBps`, `onceOffBps` and `firstYearMonths`.
+  - `commission_statements`: one per earner per month (unique), status DRAFT, APPROVED or PAID, with the same
+    status shape checks as the pay sheets.
+  - `commission_lines`: frozen when the statement is approved (rule, customer, invoice, date received, amount
+    allocated, base, rate and commission). A draft is never stored as lines; it is worked out live each time.
+  - **No foreign key on the allocation id** (`paymentAllocationId`). An allocation can grow (more of the same
+    payment is allocated to the same invoice) or be removed, and a frozen line must outlive that without blocking it.
+  - **Delta counting.** A draft counts only what is not yet counted for an allocation: the allocation's amount minus
+    what earlier frozen lines already took. A grown allocation therefore adds a new line for the extra only, and
+    nothing is counted twice.
+  - **Clawback lines** carry the rule CLAWBACK, negative amounts and `reversesLineId` (unique: a line is reversed at
+    most once). A database check keeps the two shapes apart: a normal line has an allocation and no reversal, a
+    clawback has a reversal and no allocation.
+- **Safety (owner only at three levels).**
+  - **Core:** every commission function starts with `assertRole(actor, OWNER_ONLY)`.
+  - **Admin:** every page, route and action checks `requireStaff(["OWNER"])`. Source scan tests fail if a page,
+    route or action under `wages/` stops checking (`wages/owner-only.test.ts`), if the customer "brought in by"
+    action or card stops being owner only, or if any file outside the owner's places uses a commission function
+    (`customers/commission-owner-only.test.ts`).
+  - **Database:** row level security on both tables, nothing for `anon` and `authenticated`, no grant for the portal
+    login (including on `customers."broughtById"`), and two guard triggers (`commission_statements_guard`,
+    `commission_lines_guard`) so a statement cannot be deleted, a paid statement is final, a statement cannot be paid
+    before it is approved, and frozen lines can neither be edited nor written or removed outside approve and reopen.
+  - **The manager never receives `broughtById`:** `getCustomer` leaves it out, and the audit line for changing it uses
+    its own entity type, `commission_link`, which the customer's activity trail does not show.
+- **Locking.** Approve, mark paid, reopen, the settings change and "brought in by" take one global advisory lock
+  (salt 11, `hashtextextended('commission', 11)`, in `commission/store.ts`). The commission lock is taken first, then at
+  most the customer row ("brought in by"); never the reverse. It is never held together with a worker's or a pay
+  period's lock, so these cannot deadlock with attendance or wages.
+- **Lifecycle.** Draft (live) to approved (only after the month has ended, and in month order; the lines are
+  frozen) to paid (the owner types the date paid). An approved, unpaid statement can be reopened to a draft with a
+  reason, as long as no later month is approved (frozen lines are deleted and the reason is audited). Audit lines carry ids, counts and fixed words only:
+  `commission.settings_changed` (field names only), `commission.brought_by_changed`, `commission.statement_approved`,
+  `commission.statement_paid` and `commission.statement_reopened` (the only one with free text).
+- **Documents.** The statement PDF in the same ACE style as the pay sheets. The data is built in
+  `packages/core/src/commission/documents.ts`, the layout is `packages/ui/src/commission-pdf.tsx` and it is rendered in
+  `apps/admin/src/lib/commission-pdf.ts`. The route answers the owner only, with `private, no-store`.
+- **Pages and routes.**
+  - `/wages/commission`: the statements, newest month first (at most 36 shown); opening it creates the missing
+    draft months from the start date.
+  - `/wages/commission/<id>`: one statement, with approve, mark paid, reopen and the PDF link.
+  - `/wages/commission/<id>/pdf`: the PDF.
+  - `/wages/settings`: the commission settings form (manager, start date, the three rates, first-year months).
+  - The customer page: the "Brought in by" card, shown to the owner only.
+- **Where the code lives.** `packages/core/src/commission/` (config, labels, schemas, months, math, settings,
+  brought-by, store, draft, statement, lifecycle, scene, documents), the layout in `packages/ui/src/commission-pdf.tsx`,
+  the PDF rendering in `apps/admin/src/lib/commission-pdf.ts`, the pages in
+  `apps/admin/src/app/(staff)/wages/commission/` and the notice mapping in `apps/admin/src/lib/commission-notice.ts`.
+- **Follow-up to 8b: UIF percentages frozen.** An approved pay sheet now keeps the UIF percentages it was approved
+  with (`uifEmployeeBps` and `uifEmployerBps` on `pay_sheets`), so changing the setting later no longer changes the
+  wording of an old payslip. A sheet approved before this migration has no frozen percentages and shows the current
+  setting. Reopening a sheet clears them.
+
+### Known limits
+
+- Commission tax and UIF on commission are for the accountant. Nothing here deducts or reports them.
+- The screens support one earner: the commission manager. A client brought in by anyone else is not picked up.
+- Money counted on an approved statement is never changed. A later correction is a minus line (clawback) or a new
+  line on a later statement.
+- A voided or removed payment is noticed when the next statement is drafted, not at the moment it is voided.
+- Changing "brought in by", a rate or the first-year months applies to every payment since the commission start date
+  that is not yet on an approved or paid statement, including payments that earned nothing before. Example: an owner
+  client paid R1,500 a month from April earned nothing; set "Brought in by" to the manager in January and the next
+  draft gets nine months at 15%, R2,025. After a statement is approved, a change only affects later statements.
+- The first monthly invoice means the client's earliest ISSUED monthly invoice. Issuing an earlier month later moves
+  it, and with it the first year and the owner's first invoice rule.
+- Commission follows invoices issued in this system. Nothing is live yet, so each existing client's first live monthly
+  invoice counts as their first. If the start date is set at go-live, every existing owner client's first live monthly
+  invoice earns the manager 10% (for example 40 clients at R1,500 is about R6,000 on clients he did not bring in), and
+  a long-standing client marked "Brought in by" the manager earns 15% for 12 months from its first invoice here. A
+  per-client "earns from" date could be a small later follow-up.
+- The list page works out each draft live, and shows at most 36 statements (older months roll into the first one).
+- An anonymised customer shows as "Anonymised customer" on old statements.
+- A month can be approved only after it ends, and in order (an earlier month first).
+- Payments received before the start date earn nothing.
+- The rates apply to every item that is not approved yet when they change.
+
+### Before real data goes in (commission)
+
+- [ ] Apply the migration `20261217120000_commission` on the live database (`prisma migrate deploy`) before deploying
+      this stage, after `20261216120000_wages` and any earlier ones still waiting.
+- [ ] In Wages, Settings: choose the commission manager and the start date (commission stays off until both are set).
+      Choose the start date with the go-live trap in mind (see Known limits): for example set it only after the
+      existing clients' first live monthly invoices are fully paid, or accept the extra commission.
+- [ ] On each customer the manager brought in, set "Brought in by", but only where the first year should really start
+      at the first invoice issued here. Everyone else stays on the owner.
+- [ ] Check the first draft statement by hand against the payments before approving it.
 
 ## Working agreement
 

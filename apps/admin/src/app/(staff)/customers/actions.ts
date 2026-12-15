@@ -8,6 +8,7 @@ import {
   archiveCustomer,
   archiveProperty,
   clearManagedBy,
+  COMMISSION_MESSAGES,
   contactSchema,
   createCustomer,
   customerSchema,
@@ -29,6 +30,7 @@ import {
   sendEmail,
   sendWelcomeEmails,
   setBillsToManager,
+  setBroughtBy,
   setManagedBy,
   updateContact,
   updateCustomer,
@@ -40,6 +42,7 @@ import { z } from "zod";
 import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
 import { errorsFrom, failure, formValues, withPrefix, type FormState } from "@/lib/form";
+import { isBusyError } from "@/lib/route-notice";
 
 /** Shown beside the phone box when "OK to message on WhatsApp" is ticked but no number was entered. */
 const WHATSAPP_NEEDS_NUMBER =
@@ -342,6 +345,33 @@ export async function clearManagedByAction(formData: FormData): Promise<void> {
     code = hierarchyCode(error);
   }
   redirect(`/customers/${customerId}?tab=overview&link=${code}`);
+}
+
+/** A refusal of the "brought in by" rules as a fixed code for the address bar. */
+function broughtByCode(error: unknown): string {
+  if (error instanceof ForbiddenError) redirect("/forbidden");
+  if (isBusyError(error)) return "busy";
+  if (error instanceof DomainError) {
+    const keys = Object.keys(COMMISSION_MESSAGES) as (keyof typeof COMMISSION_MESSAGES)[];
+    return keys.find((k) => COMMISSION_MESSAGES[k] === error.message) ?? "generic";
+  }
+  throw error;
+}
+
+/** Sets who brought a customer in, for commission. Owner only (the manager never sees this). */
+export async function setBroughtByAction(formData: FormData): Promise<void> {
+  const staff = await requireStaff(["OWNER"]);
+  const actor = await toActor(staff);
+  const customerId = customerIdOrList(formData);
+  const raw = formData.get("staffUserId");
+  const staffUserId = typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
+  let code = "saved";
+  try {
+    await inTx((tx) => setBroughtBy(tx, actor, { customerId, staffUserId }));
+  } catch (error) {
+    code = broughtByCode(error);
+  }
+  redirect(`/customers/${customerId}?tab=overview&brought=${code}`);
 }
 
 export async function setBillsToAction(formData: FormData): Promise<void> {

@@ -201,7 +201,10 @@ export function payslipPdfFilename(periodEnd: string, workerName: string): strin
   return `payslip-${periodEnd}-${slug === "" ? "worker" : slug}.pdf`;
 }
 
-async function businessOf(store: DocumentStore, actor: Actor): Promise<WagesBusiness> {
+export async function businessOf(
+  store: Pick<Db, "companyLogo" | "organisationSettings" | "quoteWording">,
+  actor: Actor,
+): Promise<WagesBusiness> {
   const profile = await getCompanyProfile(store, actor);
   return {
     legalName: profile.legalName,

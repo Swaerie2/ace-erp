@@ -256,6 +256,8 @@ export async function loadSheet(
       status: true,
       approvedAt: true,
       paidOn: true,
+      uifEmployeeBps: true,
+      uifEmployerBps: true,
     },
   });
   if (!sheet) return null;
@@ -287,8 +289,15 @@ export async function loadSheet(
     status: sheet.status,
     approvedAt: sheet.approvedAt,
     paidOn: sheet.paidOn === null ? null : toDateString(sheet.paidOn),
-    uifEmployeeBps: settings.uifEmployeeBps,
-    uifEmployerBps: settings.uifEmployerBps,
+    // An approved or paid sheet shows the percentages it was approved with (none stored: the setting).
+    uifEmployeeBps:
+      sheet.status !== "DRAFT" && sheet.uifEmployeeBps !== null
+        ? sheet.uifEmployeeBps
+        : settings.uifEmployeeBps,
+    uifEmployerBps:
+      sheet.status !== "DRAFT" && sheet.uifEmployerBps !== null
+        ? sheet.uifEmployerBps
+        : settings.uifEmployerBps,
     uifReference: settings.uifReference,
     lines,
     totals: totalsOf(lines),

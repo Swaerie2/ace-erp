@@ -17,8 +17,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (error instanceof DomainError) return new Response("Not found", { status: 404 });
     throw error;
   }
-  // createdById is an internal staff id, not data about the customer. undefined is left out of JSON.
-  const customer = { ...data.customer, createdById: undefined };
+  // createdById and broughtById are internal staff ids (the second is commission data), not data about the
+  // customer. undefined is left out of JSON.
+  const customer = { ...data.customer, createdById: undefined, broughtById: undefined };
   const name = formatCustomerNumber(customer.number);
   return new Response(JSON.stringify({ ...data, customer }, null, 2), {
     headers: {
