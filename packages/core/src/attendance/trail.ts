@@ -25,11 +25,13 @@ function timeWords(value: unknown): string | null {
 
 /**
  * Plain sentences for what one correction changed, from its saved before and after values. Only the two
- * things a correction can change are worded; anything else, or anything unreadable, is left out.
+ * things a correction can change are worded; anything else, or anything unreadable, is left out. A day
+ * that staff added is saved as a correction with nothing before it, so it reads "Day added".
  */
 export function describeChange(before: unknown, after: unknown): string[] {
   const b = asRecord(before);
   const a = asRecord(after);
+  if (a.source === "ADDED_BY_STAFF" && Object.keys(b).length === 0) return ["Day added"];
   const lines: string[] = [];
   if (typeof a.dayPart === "string" && PART_WORDS[a.dayPart]) {
     const was = typeof b.dayPart === "string" ? PART_WORDS[b.dayPart] : undefined;

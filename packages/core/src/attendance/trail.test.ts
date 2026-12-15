@@ -8,6 +8,21 @@ describe("describeChange", () => {
     ]);
   });
 
+  it("words a day added by staff as a day added, not a day part change", () => {
+    expect(describeChange({}, { source: "ADDED_BY_STAFF", dayPart: "FULL", teamId: "t1" })).toEqual(
+      ["Day added"],
+    );
+    expect(
+      describeChange(null, { source: "ADDED_BY_STAFF", dayPart: "HALF", teamId: "t1" }),
+    ).toEqual(["Day added"]);
+  });
+
+  it("does not call a real change a day added", () => {
+    expect(
+      describeChange({ dayPart: "FULL" }, { source: "ADDED_BY_STAFF", dayPart: "HALF" }),
+    ).toEqual(["Day part: full day to half day"]);
+  });
+
   it("words a check out time, in South African time", () => {
     expect(
       describeChange({ checkOutAt: "none" }, { checkOutAt: "2099-03-02T13:30:00.000Z" }),
