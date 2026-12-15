@@ -310,6 +310,12 @@ const TEAM_MEMBER: Record<string, Rule> = {
   name: "kept: ACE's own team member, not customer data",
   staffUserId: "kept: staff id, not about the customer",
   archivedAt: "kept: timestamp",
+  pinHash: "kept: staff data about a worker, never a customer's (salted hash)",
+  pinSalt: "kept: staff data about a worker, never a customer's",
+  pinSetAt: "kept: timestamp",
+  pinFailures: "kept: whole number",
+  pinLockedUntil: "kept: timestamp",
+  jobTitle: "kept: ACE's own worker, not customer data",
   createdAt: "kept: timestamp",
 };
 
@@ -492,6 +498,50 @@ const JOB_SETTINGS: Record<string, Rule> = {
   updatedById: "kept: staff id, not about the customer",
 };
 
+// Module 8: attendance. Staff data about ACE's own workers (time, place, selfie state), never a customer's.
+const ATTENDANCE: Record<string, Rule> = {
+  id: "kept: identifier",
+  memberId: "kept: identifier",
+  date: "kept: date the worker worked",
+  teamId: "kept: identifier",
+  source: "kept: enum (checked in or added by staff), staff data about a worker",
+  dayPart: "kept: enum (full or half day), staff data about a worker",
+  checkInAt: "kept: timestamp",
+  checkInLat: "kept: staff data about a worker (where they checked in), never a customer's",
+  checkInLng: "kept: staff data about a worker (where they checked in), never a customer's",
+  checkInAccuracy: "kept: whole number, how exact the phone's location was",
+  locationMissing: "kept: yes/no, staff data about a worker",
+  photoState: "kept: staff data about a worker (selfie state), never a customer's",
+  checkOutAt: "kept: timestamp",
+  checkOutKind: "kept: enum (all done or manual), staff data about a worker",
+  checkOutLat: "kept: staff data about a worker (where they signed out), never a customer's",
+  checkOutLng: "kept: staff data about a worker (where they signed out), never a customer's",
+  checkOutPlace: "kept: staff data about a worker (place typed by the manager), never a customer's",
+  checkOutReason:
+    "kept: staff data about a worker (reason typed by the manager), never a customer's",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
+const ATTENDANCE_CORRECTION: Record<string, Rule> = {
+  id: "kept: identifier",
+  attendanceId: "kept: identifier",
+  byId: "kept: staff id, not about the customer",
+  at: "kept: timestamp",
+  note: "kept: staff data about a worker's day, never a customer's",
+  before: "kept: JSON of changed day fields, staff data only",
+  after: "kept: JSON of changed day fields, staff data only",
+};
+
+const WAGES_SETTINGS: Record<string, Rule> = {
+  id: "kept: fixed singleton key",
+  photoRetentionMonths: "kept: whole number setting",
+  lastCleanupAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+  updatedById: "kept: staff id, not about the customer",
+};
+
 // The company logo: ACE's own image, nothing about any customer.
 const COMPANY_LOGO: Record<string, Rule> = {
   id: "kept: fixed singleton key",
@@ -551,4 +601,11 @@ describe("personal data coverage", () => {
   check("field sessions", Prisma.FieldSessionScalarFieldEnum, FIELD_SESSION);
   check("storage deletions", Prisma.StorageDeletionScalarFieldEnum, STORAGE_DELETION);
   check("job settings", Prisma.JobSettingsScalarFieldEnum, JOB_SETTINGS);
+  check("attendance", Prisma.AttendanceScalarFieldEnum, ATTENDANCE);
+  check(
+    "attendance corrections",
+    Prisma.AttendanceCorrectionScalarFieldEnum,
+    ATTENDANCE_CORRECTION,
+  );
+  check("wages settings", Prisma.WagesSettingsScalarFieldEnum, WAGES_SETTINGS);
 });
