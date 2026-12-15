@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Work out the manager's commission from real client payments, in monthly statements the owner approves, pays and sends as a PDF. Owner only.
+**Goal:** Work out the manager's commission from real client payments, in monthly statements the owner approves, pays and sends as a PDF. Owner only. The same migration also stores the UIF percentages on approved pay sheets (an 8b follow-up the owner asked for).
 
 **Architecture:** A statement is one calendar month for one earner (today the one manager). A draft is computed live from payment allocations on issued invoices, the client's "brought in by" and the commission settings. Approve freezes the lines; database triggers enforce the same rules a second time. A payment that is later voided or unallocated is paid back as a negative line on the next draft (clawback). Same shape as the 8b pay sheet.
 
@@ -36,6 +36,7 @@
 5. **Approving needs the month to be over** (today is after its last day). An empty month can be approved too (nothing to pay), so months can always be closed in order. A negative total is allowed (it means the manager owes ACE; the PDF and page say "Owed back to ACE").
 6. **"Earliest monthly invoice" means earliest issued** (`ISSUED`, not a draft and not void) monthly invoice by service month.
 7. **Paid date** must be on or after the last day of the statement's month and not in the future.
+9. **UIF percentages are frozen on approved pay sheets** (the owner asked for this 8b follow-up in the same migration). `pay_sheets` gets two nullable columns, written at approval and cleared on reopen. A sheet approved before the migration has none, so it keeps showing the current setting (nothing live had been approved yet).
 8. **Months open by themselves.** When the owner opens the commission page, every month from the start date to this month (at most the last 36) gets a draft statement for the commission manager. There is no "open an older month" form; payments from before the first opened month roll into it.
 
 ## Notes for the controller (not for the implementers)
@@ -48,7 +49,7 @@
 
 | File | Responsibility |
 |---|---|
-| `packages/core/prisma/schema.prisma` (modify) | `Customer.broughtById`, six `WagesSettings` columns, `CommissionStatement`, `CommissionLine`, two enums, back-relations on `StaffUser`, `Customer`, `Invoice` |
+| `packages/core/prisma/schema.prisma` (modify) | `Customer.broughtById`, six `WagesSettings` columns, two UIF columns on `PaySheet`, `CommissionStatement`, `CommissionLine`, two enums, back-relations on `StaffUser`, `Customer`, `Invoice` |
 | `packages/core/prisma/migrations/20261217120000_commission/migration.sql` (create) | Tables, columns, CHECKs, RLS, REVOKEs, three guard triggers |
 | `packages/core/src/commission/config.ts` (create) | Limits and defaults |
 | `packages/core/src/commission/labels.ts` (create) | Rule words, status words, message sentences (no imports) |
@@ -68,6 +69,7 @@
 | `packages/core/src/index.ts` (modify) | `export * from "./commission"` |
 | `packages/core/src/customers/customers.ts` (modify) | `getCustomer` omits `broughtById` |
 | `packages/core/src/customers/privacy-coverage.test.ts` (modify) | Classify every new column |
+| `packages/core/src/wages/sheet.ts` and `lifecycle.ts` (modify), `wages/uif-freeze.db.test.ts` (create) | Approved sheets show the UIF percentages they were approved with |
 | `packages/core/src/wages/documents.ts` (modify) | Export `businessOf` (loosened parameter type) |
 | `packages/ui/src/commission-pdf.tsx` (create) + `packages/ui/package.json` (modify) | Statement PDF layout, `./commission-pdf` export |
 | `apps/admin/src/lib/commission-notice.ts` and `.test.ts` (create) | Fixed notice codes and texts for the commission sentences |
@@ -155,7 +157,16 @@ and the relation line (after `updatedById`):
   commissionManager StaffUser? @relation("CommissionManager", fields: [commissionManagerId], references: [id], onDelete: Restrict)
 ```
 
-5. Append at the end of the file:
+5. In `model PaySheet`, add after `paidById`:
+
+```prisma
+  /// UIF percentages (basis points) frozen when the sheet is approved. Empty on a draft, and on a sheet approved
+  /// before these columns existed (the current setting is shown then).
+  uifEmployeeBps Int?
+  uifEmployerBps Int?
+```
+
+6. Append at the end of the file:
 
 ```prisma
 enum CommissionStatementStatus {
@@ -255,6 +266,10 @@ ADD COLUMN     "firstYearMonths" INTEGER NOT NULL DEFAULT 12,
 ADD COLUMN     "managerMonthlyBps" INTEGER NOT NULL DEFAULT 1500,
 ADD COLUMN     "onceOffBps" INTEGER NOT NULL DEFAULT 1000,
 ADD COLUMN     "ownerFirstInvoiceBps" INTEGER NOT NULL DEFAULT 1000;
+
+-- AlterTable
+ALTER TABLE "pay_sheets" ADD COLUMN     "uifEmployeeBps" INTEGER,
+ADD COLUMN     "uifEmployerBps" INTEGER;
 
 -- CreateTable
 CREATE TABLE "commission_statements" (
@@ -360,6 +375,11 @@ ALTER TABLE "wages_settings" ADD CONSTRAINT "wages_settings_commission_rates" CH
   "managerMonthlyBps" BETWEEN 0 AND 5000 AND "ownerFirstInvoiceBps" BETWEEN 0 AND 5000 AND "onceOffBps" BETWEEN 0 AND 5000
 );
 ALTER TABLE "wages_settings" ADD CONSTRAINT "wages_settings_first_year" CHECK ("firstYearMonths" BETWEEN 1 AND 60);
+
+ALTER TABLE "pay_sheets" ADD CONSTRAINT "pay_sheets_uif_range" CHECK (
+  ("uifEmployeeBps" IS NULL OR "uifEmployeeBps" BETWEEN 0 AND 1000)
+  AND ("uifEmployerBps" IS NULL OR "uifEmployerBps" BETWEEN 0 AND 1000)
+);
 
 ALTER TABLE "commission_statements" ADD CONSTRAINT "commission_statements_month_shape" CHECK (EXTRACT(DAY FROM "month") = 1);
 ALTER TABLE "commission_statements" ADD CONSTRAINT "commission_statements_pay_date" CHECK (
@@ -564,6 +584,7 @@ import { describe, expect, it } from "vitest";
 import { makeBillingCustomer, makeIssuedInvoice } from "../invoices/test-helpers";
 import { Prisma } from "../generated/prisma/client";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
+import { makeSheetRow } from "../wages/test-helpers";
 import { approveRow, makeLineRow, makeManagerUser, makeStatementRow } from "./test-helpers";
 
 // Database protections for Module 8 stage 8c. These need the 20261217120000_commission migration applied.
@@ -711,6 +732,25 @@ describe.skipIf(!dbTestsEnabled)("commission protections", () => {
     });
   });
 
+  it("keeps the frozen UIF percentages on a pay sheet in range", async () => {
+    await refusedBy("pay_sheets_uif_range", async (tx) => {
+      const sheet = await makeSheetRow(tx);
+      await tx.paySheet.update({
+        where: { id: sheet.id },
+        data: { uifEmployeeBps: 1001 },
+        select: { id: true },
+      });
+    });
+    await withRollback(async (tx) => {
+      const sheet = await makeSheetRow(tx);
+      await tx.paySheet.update({
+        where: { id: sheet.id },
+        data: { uifEmployeeBps: 100, uifEmployerBps: 100 },
+        select: { id: true },
+      });
+    });
+  });
+
   it("never lets one payment part be counted twice on one statement", async () => {
     await refusedBy(/commission_lines_statementId_paymentAllocationId_key|Unique constraint/, async (tx) => {
       const { statement, customerId, invoiceId } = await setup(tx);
@@ -807,6 +847,13 @@ In `packages/core/src/customers/privacy-coverage.test.ts`:
 ```ts
   broughtById:
     "kept: staff id of who brought the client in (commission), a staff fact and not personal data about the client",
+```
+
+2a. In `PAY_SHEET`, add after `paidById`:
+
+```ts
+  uifEmployeeBps: "kept: whole number, the UIF percentage frozen at approval",
+  uifEmployerBps: "kept: whole number, the UIF percentage frozen at approval",
 ```
 
 2. In `WAGES_SETTINGS`, add after `uifReference`:
@@ -4832,7 +4879,159 @@ git commit -m "feat(commission): commission list, statement page and PDF route"
 
 ---
 
-### Task 9: Owner-only guard, documentation and final checks
+### Task 9: Freeze the UIF percentages on approved pay sheets
+
+**Files:**
+- Modify: `packages/core/src/wages/sheet.ts`, `packages/core/src/wages/lifecycle.ts`
+- Create: `packages/core/src/wages/uif-freeze.db.test.ts`
+
+**Interfaces:**
+- Consumes: Task 1 columns `PaySheet.uifEmployeeBps` and `PaySheet.uifEmployerBps` (nullable). Wages helpers `readySheet`-style set-up from `packages/core/src/wages/lifecycle.db.test.ts` (read it first), `setDefaultUif`, `makeNamedWorker`, `giveRate`, `giveDay`, `makeSheetRow`, `AFTER_MARCH` (`wages/test-helpers.ts`).
+- Produces: no new names. Behaviour: approving a sheet stores the two percentages it was worked out with; `SheetView.uifEmployeeBps` / `uifEmployerBps` for an APPROVED or PAID sheet are those stored values (the current settings when a sheet has none stored); reopening clears them.
+
+This is the 8b follow-up: today a frozen sheet and its payslips show the UIF percent from the current setting, which changes if the owner edits the setting after approval. The pay amounts were always frozen; only the printed percentage moves.
+
+- [ ] **Step 1: Write the failing test**
+
+`packages/core/src/wages/uif-freeze.db.test.ts`:
+
+```ts
+import { describe, expect, it } from "vitest";
+import { owner } from "../jobs/test-helpers";
+import { dbTestsEnabled, withRollback } from "../testing/rollback";
+import { approveSheet, reopenSheet } from "./lifecycle";
+import { getSheet } from "./sheet";
+import {
+  AFTER_MARCH,
+  giveDay,
+  giveRate,
+  makeNamedWorker,
+  makeSheetRow,
+  setDefaultUif,
+} from "./test-helpers";
+
+type Tx = Parameters<typeof giveRate>[0];
+
+/** A March 2099 sheet with one worker and 3 days, ready to approve, with the UIF settings at 1.5% and 1.25%. */
+async function readySheet(tx: Tx) {
+  await setDefaultUif(tx);
+  await tx.wagesSettings.update({
+    where: { id: "singleton" },
+    data: { uifEmployeeBps: 150, uifEmployerBps: 125 },
+    select: { id: true },
+  });
+  const w = await makeNamedWorker(tx, "ZZ E2E Mia");
+  await giveRate(tx, w.memberId, "2099-01-01", 35000);
+  for (const d of ["2099-03-02", "2099-03-03", "2099-03-04"]) await giveDay(tx, w, d);
+  return makeSheetRow(tx, "2099-03-02");
+}
+
+const setUif = (tx: Tx, employee: number, employer: number) =>
+  tx.wagesSettings.update({
+    where: { id: "singleton" },
+    data: { uifEmployeeBps: employee, uifEmployerBps: employer },
+    select: { id: true },
+  });
+
+describe.skipIf(!dbTestsEnabled)("UIF percentages on an approved sheet", () => {
+  it("follows the setting while the sheet is a draft", async () => {
+    await withRollback(async (tx) => {
+      const sheet = await readySheet(tx);
+      expect(await getSheet(tx, owner, sheet.id, AFTER_MARCH)).toMatchObject({
+        uifEmployeeBps: 150,
+        uifEmployerBps: 125,
+      });
+      await setUif(tx, 200, 200);
+      expect(await getSheet(tx, owner, sheet.id, AFTER_MARCH)).toMatchObject({
+        uifEmployeeBps: 200,
+        uifEmployerBps: 200,
+      });
+    });
+  });
+
+  it("stores the percentages at approval and keeps showing them when the setting changes", async () => {
+    await withRollback(async (tx) => {
+      const sheet = await readySheet(tx);
+      await approveSheet(tx, owner, sheet.id, AFTER_MARCH);
+      const row = await tx.paySheet.findUniqueOrThrow({ where: { id: sheet.id } });
+      expect(row.uifEmployeeBps).toBe(150);
+      expect(row.uifEmployerBps).toBe(125);
+      await setUif(tx, 200, 200);
+      const view = (await getSheet(tx, owner, sheet.id, AFTER_MARCH))!;
+      expect(view.uifEmployeeBps).toBe(150);
+      expect(view.uifEmployerBps).toBe(125);
+    });
+  });
+
+  it("clears them when the sheet is reopened, so it follows the setting again", async () => {
+    await withRollback(async (tx) => {
+      const sheet = await readySheet(tx);
+      await approveSheet(tx, owner, sheet.id, AFTER_MARCH);
+      await reopenSheet(tx, owner, { sheetId: sheet.id, reason: "check" });
+      const row = await tx.paySheet.findUniqueOrThrow({ where: { id: sheet.id } });
+      expect(row.uifEmployeeBps).toBeNull();
+      expect(row.uifEmployerBps).toBeNull();
+      await setUif(tx, 200, 200);
+      expect(await getSheet(tx, owner, sheet.id, AFTER_MARCH)).toMatchObject({ uifEmployeeBps: 200 });
+    });
+  });
+
+  it("shows the current setting for a sheet approved before the percentages were stored", async () => {
+    await withRollback(async (tx) => {
+      await setDefaultUif(tx);
+      const sheet = await makeSheetRow(tx, "2099-03-02", {
+        status: "APPROVED",
+        approvedAt: new Date(),
+        approvedById: "ZZ E2E",
+      });
+      await setUif(tx, 150, 125);
+      expect(await getSheet(tx, owner, sheet.id, AFTER_MARCH)).toMatchObject({
+        uifEmployeeBps: 150,
+        uifEmployerBps: 125,
+      });
+    });
+  });
+});
+```
+
+- [ ] **Step 2: Run to see it fail**
+
+From `packages/core`: `node scripts/test-db.mjs src/wages/uif-freeze.db.test.ts` (the second test fails: the view follows the changed setting).
+
+- [ ] **Step 3: Change the code**
+
+`wages/sheet.ts`, in `loadSheet`: add `uifEmployeeBps: true, uifEmployerBps: true,` to the pay sheet `select` (next to `paidOn: true`), and replace the two view lines with:
+
+```ts
+    // An approved or paid sheet shows the percentages it was approved with (none stored: the setting).
+    uifEmployeeBps:
+      sheet.status !== "DRAFT" && sheet.uifEmployeeBps !== null
+        ? sheet.uifEmployeeBps
+        : settings.uifEmployeeBps,
+    uifEmployerBps:
+      sheet.status !== "DRAFT" && sheet.uifEmployerBps !== null
+        ? sheet.uifEmployerBps
+        : settings.uifEmployerBps,
+```
+
+`wages/lifecycle.ts`: in `approveSheet` the update data becomes `{ status: "APPROVED", approvedAt: now, approvedById: actor.id, uifEmployeeBps: view.uifEmployeeBps, uifEmployerBps: view.uifEmployerBps }` (the draft view holds the percentages the lines were worked out with); in `reopenSheet` the update data gains `uifEmployeeBps: null, uifEmployerBps: null`.
+
+- [ ] **Step 4: Run the tests**
+
+From `packages/core`: `node scripts/test-db.mjs src/wages/uif-freeze.db.test.ts src/wages/lifecycle.db.test.ts src/wages/sheet.db.test.ts src/wages/documents.db.test.ts src/wages/protection.db.test.ts` and `npx.cmd vitest run src/wages`. All must pass.
+
+- [ ] **Step 5: Checks and commit**
+
+Root: `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run format:check`.
+
+```bash
+git add packages/core/src/wages/sheet.ts packages/core/src/wages/lifecycle.ts packages/core/src/wages/uif-freeze.db.test.ts
+git commit -m "fix(wages): freeze the UIF percentages on approved pay sheets"
+```
+
+---
+
+### Task 10: Owner-only guard, documentation and final checks
 
 **Files:**
 - Create: `apps/admin/src/app/(staff)/customers/commission-owner-only.test.ts`
@@ -4924,12 +5123,13 @@ Open `docs/ARCHITECTURE.md`, read the "Module 8b" section for its length and sty
 - Locking: salt 11, one global key, taken by approve, mark paid, reopen, settings and brought-by; never held together with another lock.
 - Pages and routes (`/wages/commission`, `/wages/commission/<id>`, the PDF route, the settings form, the customer card).
 - **Known limits** (list each): commission tax and UIF are for the accountant; the screens support one earner (the commission manager); money counted on a statement is never changed after approval, so a later correction is a minus line; a voided or removed payment is noticed when the next statement is drafted, not at the moment it is voided; changing "brought in by" affects only payments not yet counted; the first monthly invoice means the earliest ISSUED monthly invoice, so issuing an earlier month later moves it; the list page works out each draft live (at most 36 statements are shown); an anonymised customer shows as "Anonymised customer" on old statements; a month is approved only after it ends and in order; payments before the start date earn nothing; the rates apply to every unapproved item when they change.
+- The 8b follow-up: approved pay sheets keep the UIF percentages they were approved with (two columns on `pay_sheets`; a sheet approved before the migration shows the current setting).
 - **Go live** list: apply the 8c migration to the live database (after the earlier waiting ones); set the commission manager and the start date in Wages, Settings; set "Brought in by" on each customer the manager brought in (everyone else stays on the owner); check the first draft before approving.
 Use no em dashes or en dashes.
 
 - [ ] **Step 3: Final checks**
 
-Run from the repo root: `npm.cmd test` (all of admin, core, ui must pass; DB tests are skipped without the flag), `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run format:check`. Then from `packages/core`: `node scripts/test-db.mjs src/commission/protection.db.test.ts src/commission/settings.db.test.ts src/commission/brought-by.db.test.ts src/commission/statement.db.test.ts src/commission/lifecycle.db.test.ts src/commission/documents.db.test.ts src/customers/privacy-coverage.test.ts src/wages/documents.db.test.ts`. Report the counts. Do not run `next build` (the controller does that with no dev server running).
+Run from the repo root: `npm.cmd test` (all of admin, core, ui must pass; DB tests are skipped without the flag), `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run format:check`. Then from `packages/core`: `node scripts/test-db.mjs src/commission/protection.db.test.ts src/commission/settings.db.test.ts src/commission/brought-by.db.test.ts src/commission/statement.db.test.ts src/commission/lifecycle.db.test.ts src/commission/documents.db.test.ts src/customers/privacy-coverage.test.ts src/wages/documents.db.test.ts src/wages/uif-freeze.db.test.ts src/wages/lifecycle.db.test.ts`. Report the counts. Do not run `next build` (the controller does that with no dev server running).
 
 - [ ] **Step 4: Commit**
 
