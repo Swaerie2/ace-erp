@@ -124,4 +124,15 @@ describe.skipIf(!dbTestsEnabled)("workers", () => {
       }
     });
   });
+
+  it("says the worker was not found for an id that is not a uuid, before any lookup", async () => {
+    await withRollback(async (tx) => {
+      await expect(setWorkerPin(tx, owner, "not-a-uuid", "2468")).rejects.toThrow(
+        ATTENDANCE_MESSAGES.workerNotFound,
+      );
+      await expect(setJobTitle(tx, owner, "not-a-uuid", "Gardener")).rejects.toThrow(
+        ATTENDANCE_MESSAGES.workerNotFound,
+      );
+    });
+  });
 });

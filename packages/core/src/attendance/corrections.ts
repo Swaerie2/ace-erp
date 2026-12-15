@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import type { Prisma } from "../generated/prisma/client";
-import { lockTeam } from "../jobs/store";
 import { fromDateString, toDateString, todaySA } from "../quotes/reference";
 import { ADD_DAY_MAX_DAYS_BACK } from "./config";
 import { ATTENDANCE_MESSAGES as M } from "./labels";
 import { addDaySchema, correctDaySchema, type AddDayInput, type CorrectDayInput } from "./schemas";
-import { lockMember, logAttendanceEvent, type AttendanceStore } from "./store";
+import {
+  lockMember,
+  lockTeamForAttendance,
+  logAttendanceEvent,
+  type AttendanceStore,
+} from "./store";
 
 const DAY_MS = 86_400_000;
 
@@ -99,9 +103,7 @@ export async function addDay(
     select: { archivedAt: true },
   });
   if (!member || member.archivedAt !== null) throw new DomainError(M.workerNotFound);
-  await lockTeam(store, data.teamId).catch(() => {
-    throw new DomainError(M.teamNotFound);
-  });
+  await lockTeamForAttendance(store, data.teamId);
   const team = await store.team.findUnique({
     where: { id: data.teamId },
     select: { archivedAt: true },

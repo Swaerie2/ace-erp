@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { assertRole, DomainError, OWNER_ONLY, type Actor } from "../customers/access";
 import { hashPin } from "./pin";
 import { ATTENDANCE_MESSAGES } from "./labels";
@@ -45,6 +46,12 @@ export async function listWorkers(
   }));
 }
 
+/** A tampered id is a plain "worker not found", never a database error. */
+function requireUuid(memberId: string): void {
+  if (!z.uuid().safeParse(memberId).success)
+    throw new DomainError(ATTENDANCE_MESSAGES.workerNotFound);
+}
+
 async function requireWorker(
   store: Pick<AttendanceStore, "teamMember">,
   memberId: string,
@@ -67,6 +74,7 @@ export async function setWorkerPin(
   assertRole(actor, OWNER_ONLY);
   const checked = pinSchema.safeParse(pin);
   if (!checked.success) throw new DomainError(checked.error.issues[0]!.message);
+  requireUuid(memberId);
   await lockMember(store, memberId);
   await requireWorker(store, memberId);
   const { hash, salt } = hashPin(checked.data);
@@ -88,6 +96,7 @@ export async function setJobTitle(
   assertRole(actor, OWNER_ONLY);
   const checked = jobTitleSchema.safeParse(title);
   if (!checked.success) throw new DomainError(checked.error.issues[0]!.message);
+  requireUuid(memberId);
   await requireWorker(store, memberId);
   await store.teamMember.update({
     where: { id: memberId },

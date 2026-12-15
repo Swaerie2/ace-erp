@@ -1451,6 +1451,10 @@ tracked between check ins, and nothing is sent to anyone.
 - There is no check in without a camera: a phone with no camera, or with the permission refused, cannot check a
   worker in. The manager adds the day afterwards as an added day.
 - The retention counts from the day's date, not from when the selfie was taken.
+- The selfie input accepts a photo picked from the gallery on some phones (the camera attribute is only a hint),
+  so a selfie is not proof of presence.
+- PINs are 4 to 6 digits. If the database were ever leaked, an attacker could guess them offline despite the
+  salted hash.
 
 ### Before real customer data goes in
 
@@ -1458,8 +1462,10 @@ tracked between check ins, and nothing is sent to anyone.
       deploying this stage, together with any earlier migrations that are still waiting there.
 - [ ] Create the private `attendance-photos` bucket on the live project: `npm run storage:setup -w @ace/core`.
 - [ ] Enter every worker's PIN and job title on the Workers page, and tell each worker their PIN yourself.
-- [ ] Tell the workers in writing what is recorded (a selfie and the phone's location at check in and sign out,
-      kept for 2 months; the times kept for payroll records) and that nothing is tracked in between.
+- [ ] Tell the workers in writing what is recorded (a selfie and the phone's location are recorded at check in
+      and sign out; the selfie is deleted after 2 months; the times and places are kept with the payroll
+      records) and that nothing is tracked in between.
+- [ ] Day rates and the UIF reference are entered in stage 8b.
 - [ ] Test a check in on a real phone over https, to make sure the camera and the location permissions work.
 
 ## Working agreement

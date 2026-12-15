@@ -3,7 +3,6 @@ import { z } from "zod";
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import { cleanJpeg } from "../jobs/jpeg";
 import type { PhotoStorage } from "../jobs/storage";
-import { lockTeam } from "../jobs/store";
 import type { TxRunner } from "../portal/access";
 import { fromDateString, todaySA } from "../quotes/reference";
 import { ATTENDANCE_PHOTO_MAX_BYTES, MAX_PIN_FAILURES } from "./config";
@@ -11,7 +10,12 @@ import { ATTENDANCE_MESSAGES as M } from "./labels";
 import { lockUntil, pinGate, verifyPin } from "./pin";
 import { checkInSchema, normaliseLocation, type Location } from "./schemas";
 import { attendanceKey } from "./storage";
-import { lockMember, logAttendanceEvent, type AttendanceStore } from "./store";
+import {
+  lockMember,
+  lockTeamForAttendance,
+  logAttendanceEvent,
+  type AttendanceStore,
+} from "./store";
 
 export type AttendanceDeps = { runTx: TxRunner; storage: PhotoStorage; now?: () => Date };
 
@@ -155,9 +159,7 @@ export async function checkIn(
         select: { id: true },
       });
       if (existing) return "already-in";
-      await lockTeam(tx, teamId).catch(() => {
-        throw new DomainError(M.teamNotFound);
-      });
+      await lockTeamForAttendance(tx, teamId);
       const team = await tx.team.findUnique({
         where: { id: teamId },
         select: { archivedAt: true },

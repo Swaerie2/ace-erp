@@ -60,7 +60,7 @@ ACE pays its garden workers a fixed rate for every day worked, twice a month, an
 - **Corrections.** Owner or manager can mark a day half or full, add a missing check out time, or add a day that has no check in (`source = ADDED_BY_STAFF`, reason required). Each is a correction note with the person's name. A day on an approved pay sheet can only be corrected after the owner reopens that sheet.
 - **Flags** (shown, never blocking): no check out, no location (check in or check out), added by staff, early sign out.
 - **Retention.** A cleanup removes selfie files and sets `photoState = DELETED` once a photo is older than the retention months. Same approach as the job photo cleanup. The rows stay.
-- **Privacy notice.** Staff are told what is recorded (selfie and location at the moment of check in and out only, kept 2 months; times kept for payroll records). Nothing is tracked between check ins. The notice text is a go-live item for the owner to give the workers.
+- **Privacy notice.** Staff are told what is recorded (a selfie and the phone's location are recorded at check in and sign out; the selfie is deleted after 2 months; the times and places are kept with the payroll records). Nothing is tracked between check ins. The notice text is a go-live item for the owner to give the workers.
 - **Time.** Always the server clock; the date is the South African date.
 
 ### Pages

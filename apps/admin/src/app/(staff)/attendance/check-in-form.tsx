@@ -106,7 +106,14 @@ export function CheckInForm({
 
     let data: { ok?: boolean; message?: string; error?: string };
     try {
-      const response = await fetch("/api/attendance/check-in", { method: "POST", body });
+      // "manual": the proxy answers a signed-out request with a redirect to /login, and following it would
+      // send the PIN and the selfie there again.
+      const response = await fetch("/api/attendance/check-in", {
+        method: "POST",
+        body,
+        redirect: "manual",
+      });
+      if (response.type === "opaqueredirect") return fail(SIGNED_OUT);
       try {
         data = (await response.json()) as typeof data;
       } catch {
