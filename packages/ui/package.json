@@ -8,6 +8,7 @@
     "./quote-pdf": "./src/quote-pdf.tsx",
     "./invoice-document": "./src/invoice-document.tsx",
     "./invoice-pdf": "./src/invoice-pdf.tsx",
+    "./wages-pdf": "./src/wages-pdf.tsx",
     "./job-report-document": "./src/job-report-document.tsx",
     "./job-report-pdf": "./src/job-report-pdf.tsx",
     "./signature-svg": "./src/signature-svg.tsx",
