@@ -537,9 +537,67 @@ const ATTENDANCE_CORRECTION: Record<string, Rule> = {
 const WAGES_SETTINGS: Record<string, Rule> = {
   id: "kept: fixed singleton key",
   photoRetentionMonths: "kept: whole number setting",
+  uifEmployeeBps: "kept: whole number setting",
+  uifEmployerBps: "kept: whole number setting",
+  uifReference: "kept: ACE's own UIF registration reference, a business setting",
   lastCleanupAt: "kept: timestamp",
   updatedAt: "kept: timestamp",
   updatedById: "kept: staff id, not about the customer",
+};
+
+// Module 8b: wages. Staff pay data about ACE's own workers, never a customer's.
+const WORKER_RATE: Record<string, Rule> = {
+  id: "kept: identifier",
+  memberId: "kept: identifier",
+  effectiveFrom: "kept: date the rate starts, staff pay data",
+  dayRateCents: "kept: staff pay data about a worker, never a customer's",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
+const PAY_SHEET: Record<string, Rule> = {
+  id: "kept: identifier",
+  periodStart: "kept: first day of the pay period",
+  periodEnd: "kept: last day of the pay period",
+  payDate: "kept: date the workers are paid",
+  status: "kept: enum (draft, approved, paid)",
+  approvedAt: "kept: timestamp",
+  approvedById: "kept: staff id, not about the customer",
+  paidOn: "kept: date the sheet was paid",
+  paidById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
+const PAY_SHEET_LINE: Record<string, Rule> = {
+  id: "kept: identifier",
+  sheetId: "kept: identifier",
+  memberId: "kept: identifier",
+  workerName: "kept: a worker's name as printed on payslips, staff data, never a customer's",
+  jobTitle: "kept: staff data about a worker, never a customer's",
+  fullDays: "kept: whole number, staff pay data",
+  halfDays: "kept: whole number, staff pay data",
+  dayDetail: "kept: JSON of days and rates, staff pay data about a worker",
+  daysPayCents: "kept: staff pay data about a worker, never a customer's",
+  extraGrossCents: "kept: staff pay data about a worker, never a customer's",
+  grossCents: "kept: staff pay data about a worker, never a customer's",
+  uifEmployeeCents: "kept: staff pay data about a worker, never a customer's",
+  uifEmployerCents: "kept: staff pay data about a worker, never a customer's",
+  deductionsCents: "kept: staff pay data about a worker, never a customer's",
+  netCents: "kept: staff pay data about a worker, never a customer's",
+  createdAt: "kept: timestamp",
+};
+
+const PAY_ADJUSTMENT: Record<string, Rule> = {
+  id: "kept: identifier",
+  sheetId: "kept: identifier",
+  memberId: "kept: identifier",
+  kind: "kept: enum (bonus, paid time off, advance, loan repayment, fine)",
+  amountCents: "kept: staff pay data about a worker, never a customer's",
+  note: "kept: staff pay data (a note typed by the owner), never a customer's",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
 };
 
 // The company logo: ACE's own image, nothing about any customer.
@@ -608,4 +666,8 @@ describe("personal data coverage", () => {
     ATTENDANCE_CORRECTION,
   );
   check("wages settings", Prisma.WagesSettingsScalarFieldEnum, WAGES_SETTINGS);
+  check("worker rates", Prisma.WorkerRateScalarFieldEnum, WORKER_RATE);
+  check("pay sheets", Prisma.PaySheetScalarFieldEnum, PAY_SHEET);
+  check("pay sheet lines", Prisma.PaySheetLineScalarFieldEnum, PAY_SHEET_LINE);
+  check("pay adjustments", Prisma.PayAdjustmentScalarFieldEnum, PAY_ADJUSTMENT);
 });
