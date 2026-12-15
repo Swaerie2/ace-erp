@@ -1468,6 +1468,88 @@ tracked between check ins, and nothing is sent to anyone.
 - [ ] Day rates and the UIF reference are entered in stage 8b.
 - [ ] Test a check in on a real phone over https, to make sure the camera and the location permissions work.
 
+## Module 8b: Wages
+
+Stage 8b turns the attendance record into pay. It is for the owner only: the manager sees the Attendance pages and
+nothing about rates or pay. Nothing is sent to anyone: the owner downloads the payslips and shares them.
+
+- **How pay is worked out.**
+  - A fixed day rate per worker, with a "from" date (a worker can have several rates over time). A full day pays the
+    rate in force on that day; a half day pays half of it, rounded up to the cent (`halfDayPay`).
+  - Bonus and paid time off are added to gross pay. UIF is a flat percentage of gross (1% from the worker, with the
+    employer adding 1% on top, shown and never deducted; no ceiling). Both percentages are settings (0% to 10%).
+    Cash advances, loan repayments and fines are taken off after UIF. There is no overtime or Saturday rate.
+  - Money is whole cents, rounded half up, in `wages/math.ts`.
+- **Pay periods.** Half months: the 1st to the 15th (paid on the 15th) and the 16th to the last day (paid on the
+  last day). One sheet per period (`pay_sheets`, unique on the period start). Opening the Wages page creates the
+  current and the previous period; older periods are opened on demand, up to 800 days back.
+- **The sheet's life.**
+  - **Draft:** worked out live from attendance, rates and pay lines every time it is opened. Pay lines can be added
+    and removed.
+  - **Approved** (only on or after the last day of the period, and only with at least one worker, every day rated
+    and no negative net pay): one frozen line per worker is written (`pay_sheet_lines`) and the period is locked.
+  - **Paid:** the owner types the date paid (not before the period starts, not in the future). Payslips can be
+    downloaded. A paid sheet is final.
+  - **Reopen:** an approved, unpaid sheet can go back to a draft; the frozen lines are deleted and the reason is
+    audited. Pay lines are kept.
+- **The period lock.** Approve, mark paid, reopen and every pay line change take a per period advisory lock (salt
+  10, `lockPeriod`), and so do the three attendance writes that can change a day (check in, correct a day, add a
+  day). A worker's own lock (salt 9) is always taken first. A day in an approved or paid period cannot be
+  corrected, added or checked in until the sheet is reopened. Signing out is never blocked (it does not change
+  pay). Database triggers (`pay_sheets_guard`, `pay_sheet_lines_guard`, `pay_adjustments_guard`) enforce the same
+  rules a second time: sheets cannot be deleted, a paid sheet cannot change, frozen lines cannot be edited,
+  and pay lines only change while the sheet is a draft.
+- **The tables (migration `20261216120000_wages`).** `worker_rates`, `pay_sheets`, `pay_sheet_lines`,
+  `pay_adjustments`; `wages_settings` gains `uifEmployeeBps`, `uifEmployerBps` and `uifReference`. Named database
+  checks keep the shapes valid (amounts, the period shape, the status shape, gross and net adding up). Row level
+  security is on, `anon` and `authenticated` have nothing, and the portal login has no grant. The privacy coverage
+  test classes every new column as staff data.
+- **Documents.** The pay sheet PDF (any status; a draft says so on it) and one payslip PDF per worker (only when the
+  sheet is paid), in the same ACE style as invoices. The data is built in `packages/core/src/wages/documents.ts`,
+  the layouts are in `packages/ui/src/wages-pdf.tsx` and they are rendered in `apps/admin/src/lib/wages-pdf.ts`.
+  The routes are `/wages/[sheetId]/pdf` and `/wages/[sheetId]/payslip/[memberId]`; both answer the owner only, with
+  `private, no-store`.
+- **Pages.** `/wages` (sheets), `/wages/[sheetId]`, `/wages/workers` (PIN, job title and day rates) and
+  `/wages/settings` (UIF rates and reference, photo retention). All four are owner only, and a source scan test
+  (`wages/owner-only.test.ts`) fails if any page, route or action file under `wages/` stops checking for the
+  owner. `/attendance/days` (owner and manager) shows any range of days with the correction trail and the lock, and
+  lets either of them correct a day of any age, today included, unless its period is approved or paid.
+- **Audit lines (ids, counts, dates and fixed words only).** `wages.rate_set`, `wages.rate_removed`,
+  `wages.settings_changed` (field names only), `wages.adjustment_added`, `wages.adjustment_removed`,
+  `wages.sheet_approved`, `wages.sheet_paid` and `wages.sheet_reopened` (the only line that carries free text: the
+  reason the owner typed).
+- **Where the code lives.** `packages/core/src/wages/` (periods, math, schemas, labels, config, store, rates,
+  settings, sheet, adjustments, lifecycle, documents), `packages/core/src/attendance/period-lock.ts` and
+  `days.ts`, the layouts in `packages/ui/src/wages-pdf.tsx`, the PDF rendering in
+  `apps/admin/src/lib/wages-pdf.ts`, the pages in `apps/admin/src/app/(staff)/wages/` and the notice mapping in
+  `apps/admin/src/lib/wages-notice.ts`.
+
+### Known limits
+
+- No PAYE, SDL, UIF ceiling, leave balances or overtime. The sheet is a pay record, not a statutory return.
+- A worker who changes team during a period still appears once, under their name on the sheet; the day's team moves
+  no pay.
+- A frozen line keeps the worker's name and job title as they were on approval; a later rename does not change a
+  paid payslip.
+- An approved or paid sheet and its payslips show the UIF percentage and reference from the settings as they are
+  today; the frozen amounts do not change. If the percentage is changed after a sheet is approved, the payslip's
+  wording would show the new percentage next to the old amounts.
+- The day lock note on the attendance pages says a day is on an approved pay sheet, also when the sheet is paid.
+- Payslips are not sent automatically. The owner downloads and shares them.
+- The manager's commission is stage 8c. Nothing here pays or shows it.
+- A sheet cannot be deleted; a wrong approved sheet is reopened and fixed, and a wrong paid sheet is corrected with
+  a pay line on the next period.
+
+### Before real data goes in (wages)
+
+- [ ] Apply the migration `20261216120000_wages` on the live database (`prisma migrate deploy`) before deploying
+      this stage, after `20261215120000_attendance` and any earlier ones still waiting.
+- [ ] Enter every worker's day rate (with the date it starts) on the Workers page, and the UIF reference number on
+      the Wages settings page.
+- [ ] Open the sheet for the first period that is not yet paid. Older, already paid periods do not need a sheet.
+- [ ] Check one sheet by hand against the workers' own records before the first payday, then approve and mark it
+      paid only when it matches.
+
 ## Working agreement
 
 - Small steps. One module at a time. Nothing goes live without the owner approving it.
