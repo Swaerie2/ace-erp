@@ -337,6 +337,35 @@ const ROUND: Record<string, Rule> = {
   updatedAt: "kept: timestamp",
 };
 
+const ROUTE_MOVE: Record<string, Rule> = {
+  id: "kept: identifier",
+  roundId: "kept: identifier (the round row itself is scrubbed)",
+  status: "kept: enum (suggested, agreed...)",
+  fromTeamId: "kept: identifier",
+  fromWeekday: "kept: weekday name, about the work, not the customer",
+  toTeamId: "kept: identifier",
+  toWeekday: "kept: weekday name, about the work, not the customer",
+  savedMinutes: "kept: number, weekly driving minutes",
+  scoreGain: "kept: number, minutes a week",
+  teamsBefore: "kept: JSON of team ids and numbers only",
+  teamsAfter: "kept: JSON of team ids and numbers only",
+  newPosition: "kept: whole number, order in the team's day",
+  roundUpdatedAt: "kept: timestamp",
+  note: "scrubbed",
+  effectiveDate: "kept: date the change starts",
+  createdById: "kept: staff id, not about the customer",
+  createdAt: "kept: timestamp",
+  discussedById: "kept: staff id, not about the customer",
+  discussedAt: "kept: timestamp",
+  agreedById: "kept: staff id, not about the customer",
+  agreedAt: "kept: timestamp",
+  appliedById: "kept: staff id, not about the customer",
+  appliedAt: "kept: timestamp",
+  declinedById: "kept: staff id, not about the customer",
+  declinedAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
 const ROUND_ITEM: Record<string, Rule> = {
   id: "kept: identifier",
   roundId: "kept: identifier",
@@ -509,6 +538,7 @@ describe("personal data coverage", () => {
   check("team members", Prisma.TeamMemberScalarFieldEnum, TEAM_MEMBER);
   check("property units", Prisma.PropertyUnitScalarFieldEnum, PROPERTY_UNIT);
   check("rounds", Prisma.RoundScalarFieldEnum, ROUND);
+  check("route moves", Prisma.RouteMoveScalarFieldEnum, ROUTE_MOVE);
   check("round items", Prisma.RoundItemScalarFieldEnum, ROUND_ITEM);
   check("visits", Prisma.VisitScalarFieldEnum, VISIT);
   check("visit rounds", Prisma.VisitRoundScalarFieldEnum, VISIT_ROUND);

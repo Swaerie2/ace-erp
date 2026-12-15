@@ -1,7 +1,9 @@
 // Made-up rows for the route tests, written inside the test's rolled-back transaction.
 
 import type { Prisma } from "../generated/prisma/client";
-import { makeJobProperty, makeTeam, makeVisit } from "../jobs/test-helpers";
+import { makeJobProperty, makeTeam, makeVisit, manager } from "../jobs/test-helpers";
+import { toDateString } from "../quotes/reference";
+import { weekdayName } from "./moves-score";
 import type { RouteSettingsInput } from "./schemas";
 import { ROUTE_SETTINGS_ID } from "./settings";
 
@@ -58,6 +60,39 @@ export async function placeAt(
     where: { id: propertyId },
     data: { latitude: lat, longitude: lng, locationStatus: "FOUND", locatedAt },
     select: { id: true },
+  });
+}
+
+/**
+ * Fresh drive times (both ways) between the base and the named properties on a straight road. `positions` is
+ * each name's distance from the base in minutes (the base is 0); time is distance x 60 seconds, meters
+ * distance x 1000. Names come from `ids` (name to property id). Fetched after the 2099 positions `placeAt` and the
+ * base use, so the times count as fresh.
+ */
+export async function seedTravel(
+  tx: Tx,
+  ids: Readonly<Record<string, string>>,
+  positions: Readonly<Record<string, number>>,
+): Promise<void> {
+  const at = new Map<string, number>([["base", 0]]);
+  for (const [name, id] of Object.entries(ids)) at.set(id, positions[name]!);
+  const nodes = [...at.keys()];
+  await tx.travelTime.createMany({
+    data: nodes.flatMap((from) =>
+      nodes
+        .filter((to) => to !== from)
+        .map((to) => {
+          const distance = Math.abs(at.get(from)! - at.get(to)!);
+          return {
+            fromNode: from,
+            toNode: to,
+            mode: "DRIVE" as const,
+            seconds: distance * 60,
+            meters: distance * 1000,
+            fetchedAt: new Date("2099-06-10T08:00:00.000Z"),
+          };
+        }),
+    ),
   });
 }
 
@@ -126,4 +161,33 @@ export async function makePlanDay(
     });
   }
   return { teamId, propertyIds, visitIds };
+}
+
+/**
+ * A route move for a round, as if suggested now: from the round's own team and weekday, with a snapshot of the
+ * round's current "last changed" time. By default it moves the round to Tuesday on the same team.
+ */
+export async function makeMove(
+  tx: Tx,
+  over: Partial<Prisma.RouteMoveUncheckedCreateInput> & { roundId: string },
+) {
+  const round = await tx.round.findUniqueOrThrow({
+    where: { id: over.roundId },
+    select: { teamId: true, startDate: true, updatedAt: true },
+  });
+  return tx.routeMove.create({
+    data: {
+      fromTeamId: round.teamId,
+      fromWeekday: weekdayName(toDateString(round.startDate)),
+      toTeamId: round.teamId,
+      toWeekday: "Tuesday",
+      savedMinutes: 10,
+      scoreGain: 10,
+      teamsBefore: [],
+      teamsAfter: [],
+      roundUpdatedAt: round.updatedAt,
+      createdById: manager.id,
+      ...over,
+    },
+  });
 }

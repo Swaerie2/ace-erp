@@ -277,7 +277,10 @@ async function readPlan(
   const from = new Map(rounds.map((r) => [r.id, runsFrom(r, agreements.get(r.propertyId))]));
   const propertyOf = new Map(rounds.map((r) => [r.id, r.propertyId]));
 
-  // Round visits to take the round off: it does not run, or the visit's round date is before it may start.
+  // Round visits to take the round off: it does not run, or the visit's round date is before the agreement's
+  // start. A link dated before the round's own start date is left alone: only `updateRound` moves a start date
+  // (and it takes the round off the visits before the new start itself), except when a route move is applied
+  // from a later date, whose visits before that date must stay.
   const linked =
     rounds.length === 0
       ? []
@@ -285,9 +288,12 @@ async function readPlan(
           where: { roundId: { in: rounds.map((r) => r.id) }, visit: unstarted },
           select: { visitId: true, roundId: true, roundDate: true },
         });
+  const agreementStart = (roundId: string) =>
+    agreements.get(propertyOf.get(roundId)!)?.startDate ?? null;
   const removals = linked.flatMap((link) => {
-    const first = from.get(link.roundId) ?? null;
-    if (first !== null && toDateString(link.roundDate) >= first) return [];
+    const runs = from.get(link.roundId) ?? null;
+    const begins = agreementStart(link.roundId);
+    if (runs !== null && (begins === null || toDateString(link.roundDate) >= begins)) return [];
     return [
       { visitId: link.visitId, roundId: link.roundId, propertyId: propertyOf.get(link.roundId)! },
     ];

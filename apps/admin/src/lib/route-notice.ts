@@ -25,8 +25,28 @@ export const ROUTE_ERROR_NOTICES: Record<string, NoticeText> = {
   "plan-too-large": { text: ROUTE_MESSAGES.planTooLarge, ok: false },
   "plan-positions": { text: ROUTE_MESSAGES.planPositions, ok: false },
   "plan-bad-date": { text: ROUTE_MESSAGES.planBadDate, ok: false },
+  "no-teams": { text: "Add a team first.", ok: false },
+  "move-out-of-date": { text: ROUTE_MESSAGES.moveOutOfDate, ok: false },
+  "move-not-found": { text: ROUTE_MESSAGES.moveNotFound, ok: false },
+  "move-wrong-step": { text: ROUTE_MESSAGES.moveWrongStep, ok: false },
+  "move-bad-date": { text: ROUTE_MESSAGES.moveBadDate, ok: false },
+  "move-note-needed": { text: ROUTE_MESSAGES.moveNoteNeeded, ok: false },
+  "move-limit-none": { text: ROUTE_MESSAGES.moveLimitNone, ok: false },
   cannot: { text: "That could not be done. Refresh the page and try again.", ok: false },
 };
+
+/** Prisma's codes for a transaction that ran out of time (P2028) and for a deadlock or write conflict (P2034). */
+const BUSY_CODES = new Set(["P2028", "P2034", "40P01"]);
+
+/**
+ * Whether an error is the database giving up because the work took too long or clashed with another change at
+ * the same time: worth trying again, not a fault. Read by its `code`, so no Prisma type is needed here.
+ */
+export function isBusyError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) return false;
+  const { code } = error as { code: unknown };
+  return typeof code === "string" && BUSY_CODES.has(code);
+}
 
 /**
  * For buttons that cannot show an error themselves: a refused role goes to /forbidden, a refusal the user can
@@ -63,6 +83,18 @@ export function routeNoticeCode(error: unknown): string {
       return "plan-positions";
     case ROUTE_MESSAGES.planBadDate:
       return "plan-bad-date";
+    case ROUTE_MESSAGES.moveOutOfDate:
+      return "move-out-of-date";
+    case ROUTE_MESSAGES.moveNotFound:
+      return "move-not-found";
+    case ROUTE_MESSAGES.moveWrongStep:
+      return "move-wrong-step";
+    case ROUTE_MESSAGES.moveBadDate:
+      return "move-bad-date";
+    case ROUTE_MESSAGES.moveNoteNeeded:
+      return "move-note-needed";
+    case ROUTE_MESSAGES.moveLimitNone:
+      return "move-limit-none";
     default:
       return "cannot";
   }

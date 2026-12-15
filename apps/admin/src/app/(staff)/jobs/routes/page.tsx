@@ -133,6 +133,9 @@ export default async function RoutesPage({
           <Link href="/jobs/routes/day" className={secondaryButtonClass}>
             Plan a day
           </Link>
+          <Link href="/jobs/routes/moves" className={secondaryButtonClass}>
+            Route moves
+          </Link>
           <Link href="/jobs" className={backLinkClass}>
             Back to jobs
           </Link>

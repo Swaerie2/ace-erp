@@ -37,6 +37,7 @@ export async function exportCustomerData(store: Store, actor: Actor, id: string)
  * Invoices keep their numbers and amounts but lose the frozen recipient, typed wording, references and notes; drafts and
  * private invoice links are deleted. Jobs keep their dates, times and statuses; rounds end, future unstarted visits
  * go, and photos (queued for deletion), signatures, typed names, notes, unit labels and report links are removed.
+ * Route moves lose their note, and the open ones become out of date.
  * Call it inside one transaction (`inTx`) so the updates succeed or fail together.
  *
  * Order matters. The customer row is what carries `anonymisedAt`, so it is written LAST: if
