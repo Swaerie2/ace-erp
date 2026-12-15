@@ -49,7 +49,7 @@ export type RecentDay = DaySummary & {
   corrections: number;
 };
 
-const daySelect = {
+export const daySelect = {
   id: true,
   date: true,
   teamId: true,
@@ -93,7 +93,7 @@ function mapFor(lat: number | null, lng: number | null): string | null {
   return typeof lat === "number" && typeof lng === "number" ? mapLink(lat, lng) : null;
 }
 
-function summarise(row: DayRow, today: string): DaySummary {
+export function summarise(row: DayRow, today: string): DaySummary {
   const date = toDateString(row.date);
   return {
     attendanceId: row.id,
