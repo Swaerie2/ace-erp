@@ -1,13 +1,11 @@
 import {
-  ATTENDANCE_FLAG_WORDS,
+  addDays,
   getDb,
   listBoard,
-  listRecentDays,
+  listDays,
   MANAGEMENT,
-  type AttendanceFlag,
   type BoardWorker,
   type DaySummary,
-  type RecentDay,
 } from "@ace/core";
 import Link from "next/link";
 import { buttonClass, inputClass } from "@/components/auth-card";
@@ -18,26 +16,21 @@ import { ATTENDANCE_ERROR_NOTICES } from "@/lib/attendance-notice";
 import { requireStaff } from "@/lib/auth";
 import { first } from "@/lib/search-params";
 import { PendingButton } from "../invoices/pending-button";
-import {
-  cardClass,
-  formatFullDay,
-  formatShortDay,
-  primaryLinkClass,
-  summaryClass,
-} from "../jobs/ui";
-import { addDayAction, correctDayAction, signOutAllAction, signOutEarlyAction } from "./actions";
+import { cardClass, formatFullDay, primaryLinkClass, summaryClass } from "../jobs/ui";
+import { addDayAction, signOutAllAction, signOutEarlyAction } from "./actions";
 import { CheckInForm } from "./check-in-form";
+import {
+  Chips,
+  DayCard,
+  fieldLabel,
+  formatTime,
+  MapLinks,
+  PART_OPTIONS,
+  Selfie,
+} from "./day-parts";
 import { LocationFields } from "./location-fields";
 
 type Param = string | string[] | undefined;
-
-const timeFormat = new Intl.DateTimeFormat("en-ZA", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-  timeZone: "Africa/Johannesburg",
-});
-const formatTime = (value: Date): string => timeFormat.format(value);
 
 /** A whole number from the address bar, or 0: nothing else is ever shown. */
 function count(value: Param): number {
@@ -58,71 +51,6 @@ function signedOutAllNotice(n: number): NoticeText {
     text: n === 0 ? "Nobody was checked in." : `Signed out ${n} ${n === 1 ? "worker" : "workers"}.`,
     ok: true,
   };
-}
-
-const PART_OPTIONS = [
-  { value: "FULL", label: "Full day" },
-  { value: "HALF", label: "Half day" },
-] as const;
-
-const fieldLabel = "block text-sm font-medium text-charcoal";
-
-function Chips({ flags }: { flags: readonly AttendanceFlag[] }) {
-  if (flags.length === 0) return null;
-  return (
-    <ul className="flex flex-wrap gap-1.5">
-      {flags.map((flag) => (
-        <li
-          key={flag}
-          className="rounded-full bg-ochre/15 px-2.5 py-0.5 text-xs font-semibold text-charcoal ring-1 ring-ochre/30"
-        >
-          {ATTENDANCE_FLAG_WORDS[flag]}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Selfie({ day }: { day: DaySummary }) {
-  if (!day.hasPhoto) return null;
-  return (
-    // eslint-disable-next-line @next/next/no-img-element -- private route, no image optimisation
-    <img
-      src={`/api/attendance/photo/${day.attendanceId}`}
-      width={56}
-      height={56}
-      alt="Selfie at check in"
-      className="h-14 w-14 rounded-lg object-cover"
-    />
-  );
-}
-
-function MapLinks({ day }: { day: DaySummary }) {
-  if (!day.checkInMap && !day.checkOutMap) return null;
-  return (
-    <p className="flex flex-wrap gap-x-4 text-sm">
-      {day.checkInMap ? (
-        <a
-          href={day.checkInMap}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-forest hover:underline"
-        >
-          Check in place
-        </a>
-      ) : null}
-      {day.checkOutMap ? (
-        <a
-          href={day.checkOutMap}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-forest hover:underline"
-        >
-          Sign out place
-        </a>
-      ) : null}
-    </p>
-  );
 }
 
 function statusOf(day: DaySummary | null): string {
@@ -227,64 +155,6 @@ function WorkerCard({
   );
 }
 
-function RecentRow({ row }: { row: RecentDay }) {
-  return (
-    <li className={cardClass}>
-      <div className="flex items-start gap-3">
-        <Selfie day={row} />
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-semibold text-charcoal">
-            {row.memberName}
-            <span className="ml-2 text-sm font-normal text-charcoal/70">
-              {formatShortDay(row.date)}
-            </span>
-          </p>
-          <p className="text-sm text-charcoal/70">
-            {row.teamName}. {row.dayPart === "HALF" ? "Half day" : "Full day"}.{" "}
-            {row.checkInAt ? `In ${formatTime(row.checkInAt)}` : "No check in"}
-            {row.checkOutAt ? `, out ${formatTime(row.checkOutAt)}` : ""}
-          </p>
-          {row.checkOutPlace ? (
-            <p className="text-sm text-charcoal/70">Left from: {row.checkOutPlace}</p>
-          ) : null}
-          <Chips flags={row.flags} />
-          <MapLinks day={row} />
-        </div>
-      </div>
-      <details className="mt-3 rounded-xl ring-1 ring-charcoal/10">
-        <summary className={summaryClass}>Correct this day</summary>
-        <form action={correctDayAction} className="space-y-3 p-4 pt-0">
-          <input type="hidden" name="attendanceId" value={row.attendanceId} />
-          <input type="hidden" name="day" value={row.date} />
-          <label className={fieldLabel}>
-            Day part
-            <select name="dayPart" defaultValue={row.dayPart} className={inputClass}>
-              {PART_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={fieldLabel}>
-            Check out time (leave empty to keep it)
-            <input name="time" type="time" className={inputClass} />
-          </label>
-          <label className={fieldLabel}>
-            Note (why is this changing?)
-            <input name="note" type="text" required maxLength={500} className={inputClass} />
-          </label>
-          <PendingButton
-            label="Save correction"
-            pendingLabel="Saving..."
-            className={secondaryButtonClass}
-          />
-        </form>
-      </details>
-    </li>
-  );
-}
-
 export default async function AttendancePage({
   searchParams,
 }: {
@@ -295,7 +165,10 @@ export default async function AttendancePage({
   const sp = await searchParams;
   const db = getDb();
   const board = await listBoard(db, actor);
-  const recent = await listRecentDays(db, actor);
+  const earlier = await listDays(db, actor, {
+    from: addDays(board.date, -14),
+    to: addDays(board.date, -1),
+  });
 
   const code = first(sp.notice);
   const notice =
@@ -345,15 +218,20 @@ export default async function AttendancePage({
       ) : null}
 
       <Section title="Earlier days">
-        {recent.length === 0 ? (
+        {earlier.length === 0 ? (
           <p className="text-sm text-charcoal/70">No earlier days in the last two weeks.</p>
         ) : (
           <ul className="space-y-3">
-            {recent.map((row) => (
-              <RecentRow key={row.attendanceId} row={row} />
+            {earlier.map((day) => (
+              <DayCard key={day.attendanceId} day={day} />
             ))}
           </ul>
         )}
+        <p>
+          <Link href="/attendance/days" className="text-sm text-forest hover:underline">
+            See all days, with corrections
+          </Link>
+        </p>
       </Section>
 
       <details className="rounded-2xl bg-white/70 ring-1 ring-charcoal/10">
