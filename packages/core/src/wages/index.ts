@@ -1,3 +1,4 @@
+export { addAdjustment, removeAdjustment } from "./adjustments";
 export * from "./labels";
 export {
   bpsToPercent,
@@ -27,4 +28,18 @@ export {
   updateWagesSettings,
   type WagesSettingsView,
 } from "./settings";
+export {
+  approveBlocker,
+  ensureSheets,
+  getSheet,
+  listSheets,
+  loadSheet,
+  openPeriod,
+  type AdjustmentRow,
+  type SheetLine,
+  type SheetProblem,
+  type SheetRow,
+  type SheetTotals,
+  type SheetView,
+} from "./sheet";
 export type { WagesStore } from "./store";
