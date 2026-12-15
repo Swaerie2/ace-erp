@@ -39,6 +39,7 @@ export * from "./routes";
 export * from "./attendance";
 export * from "./wages";
 export * from "./commission";
+export * from "./reports";
 export { recordAudit } from "./audit";
 export type { AuditEntry } from "./audit";
 export { computeTotals, formatZAR, randToCents, sumCents } from "./money";
