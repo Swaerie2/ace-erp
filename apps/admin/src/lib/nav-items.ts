@@ -110,6 +110,7 @@ export function buildNav(role: StaffRole, waitingReports: number): NavEntry[] {
             link("Company profile", "/settings/company"),
             link("Job settings", "/settings/jobs"),
             link("Route settings", "/settings/routes"),
+            link("Error alerts", "/settings/alerts"),
           ]
         : [],
     ),
