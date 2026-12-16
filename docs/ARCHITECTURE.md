@@ -51,7 +51,7 @@ Each module is built, tested and approved before the next begins.
 | 7   | Route optimization               | 7a, 7b and 7c built: route places (positions, allowed days and times, drive and walk times from Google); the day plan (one bakkie, joint visits, the Plan page, the next stop on the phone); route moves (changes of weekday or team)          |
 | 8   | Attendance, wages and commission | 8a, 8b and 8c built: daily check in and out by PIN with selfie and location (done by the manager); fortnightly pay sheets with UIF, payslips and pay lines; manager commission statements (owner only)                                         |
 | 9+  | Extras                           | 9a Reports and 9b accounting export built; card payments, field app and WhatsApp still to do                                                                                                                                                   |
-| 10a | Expenses                         | Done (branch `expenses-10a`): log with slip photo, monthly expenses, categories                                                                                                                                                                |
+| 10a | Expenses                         | 10a built: log with slip photo, monthly expenses, categories                                                                                                                                                                                   |
 
 Requirements carried forward to later modules:
 
@@ -1796,8 +1796,11 @@ voids them, and sets up monthly expenses that add themselves. Reading the slip p
   `expense_monthly.changed`, `expense_monthly.switched_off`, `expense_category.created`,
   `expense_category.changed`.
 - **Known limits:** a slip file whose row could not be written is removed on a best-effort basis; a file
-  that cannot be removed then stays as an orphan in the private bucket. Totals are per month; the profit view
-  comes in 10b.
+  that cannot be removed then stays as an orphan in the private bucket. If the connection drops exactly as a
+  slip is being saved, the database may keep the entry while the new slip file was already removed, so the
+  owner should check an entry that shows no slip after an error (very rare). `/expenses` lists the last 36
+  months; an entry dated before that is reachable only by its direct link. Totals are per month; the profit
+  view comes in 10c (the owner Dashboard).
 
 ## Staff menu
 

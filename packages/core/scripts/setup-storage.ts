@@ -72,7 +72,7 @@ async function main() {
 
   await ensureBucket(supabase, PHOTO_BUCKET, PHOTO_MAX_BYTES);
   await ensureBucket(supabase, ATTENDANCE_BUCKET, ATTENDANCE_PHOTO_MAX_BYTES);
-  // Expense slips are kept for 5 years (tax records). Nothing in the app ever removes one.
+  // Expense slips are kept for 5 years (tax records). The app never removes a kept slip.
   await ensureBucket(supabase, EXPENSE_SLIP_BUCKET, SLIP_MAX_BYTES);
 }
 

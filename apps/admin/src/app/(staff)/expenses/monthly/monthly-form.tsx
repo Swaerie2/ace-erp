@@ -31,6 +31,7 @@ export function MonthlyForm({
   const formRef = useRef<HTMLFormElement>(null);
   useFocusOnFeedback(formRef, state?.nonce);
   const values = state?.values ?? start;
+  // 28 must match MAX_DAY_OF_MONTH in @ace/core (the root entry is server code, so it is not imported here).
   const days = Array.from({ length: 28 }, (_, i) => ({
     value: String(i + 1),
     label: String(i + 1),

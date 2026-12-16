@@ -49,7 +49,8 @@ describe.skipIf(!dbTestsEnabled)("expense slips", () => {
       expect(storage.files.has(first ?? "")).toBe(true);
       expect(storage.files.has(row.slipKey ?? "")).toBe(true);
       const actions = (await auditFor(tx, "expense", mine.id)).map((l) => l.action);
-      expect(actions).toEqual(["expense.slip_added", "expense.slip_replaced"]);
+      // Both rows share one transaction timestamp, so the order is not guaranteed: compare sorted.
+      expect([...actions].sort()).toEqual(["expense.slip_added", "expense.slip_replaced"]);
     });
   });
 
