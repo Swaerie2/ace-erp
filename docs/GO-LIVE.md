@@ -243,9 +243,9 @@ Sign in as the owner. The pages are in the menu or at the address shown.
       contracts and so on) with their first month. Check the categories under Expenses, Categories.
 - [ ] **Expenses, the slip rule:** tell the manager that diesel and petrol need a photo of the slip, every time. He
       can fix his own entry only on the day he logged it; after that, the owner does.
-- [ ] **Expenses, what is not included:** the system does not read the slip photos for you yet (that is stage 10b and
-      needs an `ANTHROPIC_API_KEY`), and that is not part of this go-live. Slip photos are kept for 5 years (tax
-      records); never empty the `expense-slips` bucket.
+- [ ] **Expenses, slips are typed by hand:** the system does not read slip photos (the owner chose to keep it
+      manual), so there is no `ANTHROPIC_API_KEY` to create and nothing to add to the privacy notice for it. Slip
+      photos are kept for 5 years (tax records); never empty the `expense-slips` bucket.
 - [ ] **Dashboard:** nothing to set up. After you sign in you land on the Dashboard, your home page (it is also
       the first menu link). The manager and crew still land on Customers and cannot open it. Left over is a
       rough cash guide only: it does not include tax, assets or money owed to suppliers.

@@ -1774,8 +1774,9 @@ migration. The manager and crew cannot open the page or any of the downloads.
 ## Module 10a: Expenses
 
 The owner and the manager log business expenses from a phone; the owner sees, filters, totals, changes and
-voids them, and sets up monthly expenses that add themselves. Reading the slip photo by machine (10b, needs an
-`ANTHROPIC_API_KEY`) is not part of this module.
+voids them, and sets up monthly expenses that add themselves. Reading the slip photo by machine (the planned
+stage 10b) was dropped by the owner on 2026-12-16: slips are entered by hand and the photo is only kept as the
+record. If it is ever wanted, it is a separate stage.
 
 - **Code:** `packages/core/src/expenses/` (pure rules in `rules.ts` and `months.ts`, zod in `schemas.ts`,
   `categories.ts`, `expenses.ts`, `monthly.ts`, `slips.ts`, the bucket in `slip-bucket.ts`). Pages under
