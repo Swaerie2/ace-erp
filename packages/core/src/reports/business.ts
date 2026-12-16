@@ -1,19 +1,25 @@
 import { assertRole, OWNER_ONLY, type Actor } from "../customers/access";
-import { formatMonthLabel } from "../invoices/dates";
+import { addMonths, formatMonthLabel } from "../invoices/dates";
 import { toDateString, todaySA } from "../quotes/reference";
 import { AGEING_WORDS, ANONYMISED_CLIENT } from "./labels";
 import {
   assembleYear,
   clientCounts,
+  compareWithLastMonth,
+  expensesByCategory,
   monthDateRange,
   monthInstantRange,
   owedNow,
   pickReportMonth,
   reportMonthChoices,
+  wholePercent,
   yearMonths,
   type AgeingBucket,
   type ClientStatus,
+  type ComparedFigure,
+  type FigureChange,
   type MonthFigures,
+  type ReportExpenses,
 } from "./math";
 import type { ReportsStore } from "./store";
 
@@ -21,16 +27,27 @@ export type BusinessReport = {
   /** The month shown, "YYYY-MM". */
   month: string;
   monthLabel: string;
+  /** The month before the chosen one, for "than October 2099". */
+  lastMonthLabel: string;
   /** Today in South Africa, "YYYY-MM-DD". */
   today: string;
   /** The months the picker offers, newest first. */
   monthChoices: { value: string; label: string }[];
   /** The chosen month's figures (the last row of `year`). */
   thisMonth: MonthFigures;
+  /** The chosen month's expenses (not voided), by category, largest first. */
+  expenses: ReportExpenses;
+  /** Billed, Collected, Expenses, Staff costs and Left over against the month before. */
+  changes: Record<ComparedFigure, FigureChange>;
+  /** Collected as a whole percent of Billed (half up); null when nothing was billed. */
+  collectedPercent: number | null;
   /** What is owed today, whatever month is chosen. */
   owed: {
     totalCents: number;
     invoiceCount: number;
+    /** Balances past their due date. */
+    lateCents: number;
+    lateCount: number;
     buckets: { key: AgeingBucket; label: string; amountCents: number; count: number }[];
     topDebtors: {
       customerId: string;
@@ -82,6 +99,9 @@ export async function getBusinessReport(
     statusRows,
     newClients,
     visitRows,
+    expenseDays,
+    expenseCategories,
+    categoryNames,
   ] = await Promise.all([
     store.invoice.findMany({
       where: { status: "ISSUED", issuedAt: yearInstants },
@@ -139,6 +159,20 @@ export async function getBusinessReport(
       },
       _count: { _all: true },
     }),
+    store.expense.groupBy({
+      by: ["spentOn"],
+      where: { voidedAt: null, spentOn: yearDates },
+      _sum: { amountCents: true },
+      _count: { _all: true },
+    }),
+    store.expense.groupBy({
+      by: ["categoryId"],
+      where: { voidedAt: null, spentOn: { gte: monthDates.from, lt: monthDates.to } },
+      _sum: { amountCents: true },
+      _count: { _all: true },
+    }),
+    // About ten rows; switched-off categories included so old expenses keep their names.
+    store.expenseCategory.findMany({ select: { id: true, name: true } }),
   ]);
 
   const sheetTotals = new Map(sheetSums.map((s) => [s.sheetId, s._sum]));
@@ -167,7 +201,11 @@ export async function getBusinessReport(
       payDate: toDateString(s.payDate),
       commissionCents: statementTotals.get(s.id) ?? 0,
     })),
-    expenses: [],
+    expenses: expenseDays.map((e) => ({
+      spentOn: toDateString(e.spentOn),
+      amountCents: e._sum.amountCents ?? 0,
+      count: e._count._all,
+    })),
   });
 
   const owed = owedNow(
@@ -193,19 +231,33 @@ export async function getBusinessReport(
   const visits = new Map(visitRows.map((v) => [v.status, v._count._all]));
   const thisMonth = year.at(-1);
   if (!thisMonth) throw new Error("The report has no months.");
+  const expenses = expensesByCategory(
+    expenseCategories.map((e) => ({
+      categoryId: e.categoryId,
+      amountCents: e._sum.amountCents ?? 0,
+      count: e._count._all,
+    })),
+    new Map(categoryNames.map((c) => [c.id, c.name])),
+  );
 
   return {
     month,
     monthLabel: formatMonthLabel(month),
+    lastMonthLabel: formatMonthLabel(addMonths(month, -1)),
     today,
     monthChoices: reportMonthChoices(today).map((value) => ({
       value,
       label: formatMonthLabel(value),
     })),
     thisMonth,
+    expenses,
+    changes: compareWithLastMonth(year),
+    collectedPercent: wholePercent(thisMonth.receivedCents, thisMonth.billedCents),
     owed: {
       totalCents: owed.totalCents,
       invoiceCount: owed.invoiceCount,
+      lateCents: owed.lateCents,
+      lateCount: owed.lateCount,
       buckets: owed.buckets.map((b) => ({ ...b, label: AGEING_WORDS[b.key] })),
       topDebtors: owed.debtors.map((d) => ({
         customerId: d.customerId,

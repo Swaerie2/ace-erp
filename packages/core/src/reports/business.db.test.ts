@@ -14,6 +14,7 @@ import {
   manager,
   owner,
 } from "../invoices/test-helpers";
+import { makeCategory, makeExpenseRow, makeStaffActor } from "../expenses/test-helpers";
 import { makeVisit } from "../jobs/test-helpers";
 import { fromDateString } from "../quotes/reference";
 import { dbTestsEnabled, withRollback } from "../testing/rollback";
@@ -290,13 +291,85 @@ describe.skipIf(!dbTestsEnabled)("the business report", () => {
       expect(r.thisMonth.commissionCents).toBe(60_000);
       expect(r.thisMonth.statementCount).toBe(1);
       expect(r.thisMonth.staffCostCents).toBe(181_200);
-      expect(r.thisMonth.leftCents).toBe(120_000_000 - 181_200);
+      expect(r.thisMonth.expensesCents).toBe(before.thisMonth.expensesCents);
+      expect(r.thisMonth.leftCents).toBe(120_000_000 - 181_200 - r.thisMonth.expensesCents);
+      // Late: inv1 (10 days) and the October invoice (66 days); inv2 is not due yet.
+      expect(r.owed.lateCents - before.owed.lateCents).toBe(600_000_000);
+      expect(r.owed.lateCount - before.owed.lateCount).toBe(2);
+      expect(r.collectedPercent).toBe(24); // 120,000,000 of 500,000,000
+      expect(r.lastMonthLabel).toBe("October 2099");
 
       // 6. The twelve months end at November, oldest first; October has the anonymised client's invoice.
       expect(r.year).toHaveLength(12);
       expect(r.year[0]?.month).toBe("2098-12");
       expect(r.year.at(-1)).toEqual(r.thisMonth);
       expect(r.year.at(-2)).toMatchObject({ month: "2099-10", billedCents: 400_000_000 });
+    });
+  });
+
+  it("counts the month's expenses by the date spent, leaving voided ones out", async () => {
+    await withRollback(async (tx) => {
+      const before = await report(tx);
+      const who = await makeStaffActor(tx, "OWNER");
+      const fuel = await makeCategory(tx, { name: "ZZ E2E Report Fuel" });
+      const tools = await makeCategory(tx, { name: "ZZ E2E Report Tools" });
+      const old = await makeCategory(tx, { name: "ZZ E2E Report Old" });
+      const spend = (categoryId: string, spentOn: string, amountCents: number) =>
+        makeExpenseRow(tx, {
+          categoryId,
+          loggedById: who.id,
+          spentOn: fromDateString(spentOn),
+          amountCents,
+        });
+
+      // November 2099, both edges included.
+      await spend(fuel.id, "2099-11-01", 30_000);
+      await spend(fuel.id, "2099-11-30", 20_000);
+      await spend(tools.id, "2099-11-15", 70_000);
+      await spend(old.id, "2099-11-20", 5_000);
+      // The day before and the day after November: not in November.
+      await spend(fuel.id, "2099-10-31", 11_000);
+      await spend(fuel.id, "2099-12-01", 99_000);
+      // Voided in November: never counted.
+      const wrong = await spend(tools.id, "2099-11-16", 444_000);
+      await tx.expense.update({
+        where: { id: wrong.id },
+        data: { voidedAt: new Date(), voidedById: who.id, voidReason: "ZZ E2E typed twice" },
+        select: { id: true },
+      });
+      // A switched-off category is still named.
+      await tx.expenseCategory.update({
+        where: { id: old.id },
+        data: { active: false },
+        select: { id: true },
+      });
+
+      const r = await report(tx);
+      const prevOf = (x: BusinessReport) => x.year.at(-2);
+
+      expect(r.thisMonth.expensesCents - before.thisMonth.expensesCents).toBe(125_000);
+      expect(r.thisMonth.expenseCount - before.thisMonth.expenseCount).toBe(4);
+      expect(r.expenses.totalCents).toBe(r.thisMonth.expensesCents);
+      expect(r.expenses.count).toBe(r.thisMonth.expenseCount);
+      expect(
+        r.expenses.byCategory.filter((c) => [fuel.id, tools.id, old.id].includes(c.categoryId)),
+      ).toEqual([
+        { categoryId: tools.id, name: "ZZ E2E Report Tools", amountCents: 70_000, count: 1 },
+        { categoryId: fuel.id, name: "ZZ E2E Report Fuel", amountCents: 50_000, count: 2 },
+        { categoryId: old.id, name: "ZZ E2E Report Old", amountCents: 5_000, count: 1 },
+      ]);
+
+      // October holds the 31 October one; Left over drops by exactly November's expenses.
+      expect((prevOf(r)?.expensesCents ?? 0) - (prevOf(before)?.expensesCents ?? 0)).toBe(11_000);
+      expect(r.thisMonth.leftCents - before.thisMonth.leftCents).toBe(-125_000);
+
+      // The comparison comes from the twelve months already read.
+      expect(r.changes.expenses.nowCents).toBe(r.thisMonth.expensesCents);
+      expect(r.changes.expenses.lastMonthCents).toBe(prevOf(r)?.expensesCents);
+      expect(r.changes.expenses.differenceCents - before.changes.expenses.differenceCents).toBe(
+        125_000 - 11_000,
+      );
+      expect(r.changes.leftOver.nowCents).toBe(r.thisMonth.leftCents);
     });
   });
 

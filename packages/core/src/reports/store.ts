@@ -12,4 +12,6 @@ export type ReportsStore = Pick<
   | "paySheetLine"
   | "commissionStatement"
   | "commissionLine"
+  | "expense"
+  | "expenseCategory"
 >;
