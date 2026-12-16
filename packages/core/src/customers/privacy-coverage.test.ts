@@ -641,6 +641,56 @@ const COMMISSION_LINE: Record<string, Rule> = {
   createdAt: "kept: timestamp",
 };
 
+// Module 10a: expenses. Business costs; they never name or point at a customer.
+const EXPENSE_CATEGORY: Record<string, Rule> = {
+  id: "kept: identifier",
+  name: "kept: category word chosen by the owner, not personal",
+  slipRequired: "kept: yes/no setting",
+  asksLitres: "kept: yes/no setting",
+  active: "kept: yes/no setting",
+  sortOrder: "kept: whole number for display order",
+  createdAt: "kept: timestamp",
+};
+
+const EXPENSE: Record<string, Rule> = {
+  id: "kept: identifier",
+  categoryId: "kept: identifier",
+  amountCents: "kept: money amount, a business cost",
+  spentOn: "kept: date of a business cost",
+  supplier: "kept: the shop or business paid, never a customer",
+  paidWith: "kept: enum (cash, card, EFT)",
+  litresMilli: "kept: whole number, fuel litres",
+  note: "kept: staff note about a business cost, never about a customer",
+  slipKey: "kept: storage key built from identifiers only",
+  slipAddedAt: "kept: timestamp",
+  source: "kept: enum (by hand or monthly)",
+  monthlyExpenseId: "kept: identifier",
+  forMonth: "kept: first day of the month a monthly row is for",
+  loggedById: "kept: staff id, not about a customer",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+  voidedAt: "kept: timestamp",
+  voidReason: "kept: staff reason for voiding a business cost",
+  voidedById: "kept: staff id, not about a customer",
+};
+
+const MONTHLY_EXPENSE: Record<string, Rule> = {
+  id: "kept: identifier",
+  name: "kept: name of a fixed business cost",
+  supplier: "kept: the business paid, never a customer",
+  categoryId: "kept: identifier",
+  amountCents: "kept: money amount, a business cost",
+  paidWith: "kept: enum (cash, card, EFT)",
+  dayOfMonth: "kept: whole number, the day it goes off",
+  startsMonth: "kept: first day of the first month",
+  endsMonth: "kept: first day of the last month",
+  active: "kept: yes/no setting",
+  note: "kept: staff note about a business cost, never about a customer",
+  createdById: "kept: staff id, not about a customer",
+  createdAt: "kept: timestamp",
+  updatedAt: "kept: timestamp",
+};
+
 // The company logo: ACE's own image, nothing about any customer.
 const COMPANY_LOGO: Record<string, Rule> = {
   id: "kept: fixed singleton key",
@@ -713,4 +763,7 @@ describe("personal data coverage", () => {
   check("pay adjustments", Prisma.PayAdjustmentScalarFieldEnum, PAY_ADJUSTMENT);
   check("commission statements", Prisma.CommissionStatementScalarFieldEnum, COMMISSION_STATEMENT);
   check("commission lines", Prisma.CommissionLineScalarFieldEnum, COMMISSION_LINE);
+  check("expense categories", Prisma.ExpenseCategoryScalarFieldEnum, EXPENSE_CATEGORY);
+  check("expenses", Prisma.ExpenseScalarFieldEnum, EXPENSE);
+  check("monthly expenses", Prisma.MonthlyExpenseScalarFieldEnum, MONTHLY_EXPENSE);
 });
