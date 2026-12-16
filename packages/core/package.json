@@ -10,7 +10,8 @@
     "./client": "./src/customers/client.ts",
     "./jobs-client": "./src/jobs/client.ts",
     "./attendance-client": "./src/attendance/client.ts",
-    "./portal": "./src/portal/index.ts"
+    "./portal": "./src/portal/index.ts",
+    "./alerts": "./src/alerts/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

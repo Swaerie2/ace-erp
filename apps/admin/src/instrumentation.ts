@@ -21,3 +21,24 @@ export async function register() {
     }
   }
 }
+
+/**
+ * Runs when a page, action or route of the staff app fails on the server. Emails the owner a short alert
+ * (see @ace/core/alerts): only the route pattern, the route type and the method are passed on, never the
+ * visited address, headers or the error's message. It never throws and gives up after 3 seconds. It is
+ * awaited because Next.js waits for it and work left running after a response can be lost on Vercel.
+ */
+export async function onRequestError(
+  error: unknown,
+  request: { method: string },
+  context: { routePath: string; routeType: string },
+) {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const { reportRequestError } = await import("@ace/core/alerts");
+  await reportRequestError(
+    "admin",
+    error,
+    { method: request.method },
+    { routePath: context.routePath, routeType: context.routeType },
+  );
+}
