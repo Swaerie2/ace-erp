@@ -1764,6 +1764,30 @@ migration. The manager and crew cannot open the page or any of the downloads.
 - The reasons payments were voided are not exported.
 - Paid to date, balances and statuses are as they stand at the moment of download, not as at the end of the range.
 
+## Staff menu
+
+The top menu of the staff app is a row of plain links (My day, Customers) and drop-down groups: Sales, Work, Money,
+People, Reports and Settings. Reports has its own group because the owner asked for it that way.
+
+- **Where the rules live.** `apps/admin/src/lib/nav-items.ts` is the one place that decides who sees which link
+  (`buildNav(role, waitingReports)` returns plain data). A group with no visible items is left out, so a crew member
+  sees only My day and Customers. The menu hides links for convenience only; every page and action still checks the
+  role itself.
+- **How to add a link.** Add it to `buildNav` under the right group and the right role test, then add the href to the
+  lists in `apps/admin/src/lib/nav-items.test.ts`. That test fails if the href has no `page.tsx`, and if a manager
+  would get a link under wages, reports or settings.
+- **The component.** `apps/admin/src/app/(staff)/main-nav.tsx` is a client component that gets the finished list and
+  draws it. It never sees role names. Its pure logic (which group the current page belongs to, what is open) is in
+  `apps/admin/src/lib/nav-state.ts`, with unit tests. The Money group and Payments carry the waiting payment reports
+  badge, shown as 99+ above 99.
+- **Behaviour.** A mouse opens a group on hover (it closes 150 ms after the pointer leaves) and a click keeps it open
+  until it is clicked again, Escape is pressed, or the person clicks elsewhere. On a touch screen there is no hover:
+  a tap opens or closes the group. Sub-menus (Routes, Wages) fly out to the right on wide screens (1024 px and up) and open inline,
+  indented, on narrow ones. ArrowDown on a group opens it and moves into it; the arrow keys, Home and End move between
+  items, Right and Left enter and leave a sub-menu, Escape closes and returns to the button.
+- **Without JavaScript** the drop-downs cannot open, so the component also writes every group link as a flat list
+  inside a `noscript` block.
+
 ## Working agreement
 
 - Small steps. One module at a time. Nothing goes live without the owner approving it.

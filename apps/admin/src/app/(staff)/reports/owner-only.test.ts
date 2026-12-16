@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildNav } from "@/lib/nav-items";
+import { allHrefs } from "@/lib/nav-state";
 
 const ROOT = __dirname;
 
@@ -57,15 +59,24 @@ describe("the reports area is owner only", () => {
     });
   }
 
+  // The menu rules moved from layout.tsx to lib/nav-items.ts, so the menu checks now read the menu data.
   it("the staff menu shows the Reports link to the owner only", () => {
+    for (const role of ["OWNER", "MANAGER", "CREW"] as const) {
+      const hrefs = allHrefs(buildNav(role, 0));
+      expect(hrefs.includes("/reports")).toBe(role === "OWNER");
+      expect(hrefs.includes("/reports/export")).toBe(role === "OWNER");
+    }
+    // The layout carries no link of its own any more.
     const layout = source(join(ROOT, "..", "layout.tsx"));
-    const links = [...layout.matchAll(/href="\/reports"/g)];
-    expect(links).toHaveLength(1);
-    expect(layout).toMatch(/staff\.role === "OWNER" \? \(\s*<Link\s+href="\/reports"/);
+    expect(layout).not.toContain('"/reports"');
   });
 
-  it("the staff menu shows the Wages link to the owner only", () => {
-    const layout = source(join(ROOT, "..", "layout.tsx"));
-    expect(layout).toMatch(/staff\.role === "OWNER" \? \(\s*<Link\s+href="\/wages"/);
+  it("the staff menu shows the Wages links to the owner only", () => {
+    for (const role of ["OWNER", "MANAGER", "CREW"] as const) {
+      const hrefs = allHrefs(buildNav(role, 0));
+      expect(hrefs.some((href) => href === "/wages" || href.startsWith("/wages/"))).toBe(
+        role === "OWNER",
+      );
+    }
   });
 });
