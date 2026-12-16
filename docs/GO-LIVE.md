@@ -184,6 +184,7 @@ every value that is not secret. You type the secret ones (marked **Secret**) int
 | `SUPABASE_SERVICE_ROLE_KEY`     | Staff only, never the portal | Saves and reads job photos and selfies in the private buckets. Anyone holding it bypasses every rule. Secret.                                          | Supabase, Project Settings, API Keys ("secret" key)                   |
 | `RESEND_API_KEY`                | Both                         | Sends sign-in codes, welcome emails, invoices, job reports and payment alerts. Secret.                                                                 | Resend, after the domain is verified                                  |
 | `EMAIL_FROM`                    | Both                         | The sender name and address on every email, for example `ACE Garden Services <noreply@acegardens.co.za>` (the address must match the verified domain). | You and Claude decide; the shape is in `.env.example`                 |
+| `ERROR_ALERT_TO`                | Both, the **same** value     | The owner's address for error alert emails (a short email when a page or button fails, no client details). Not secret, but private.                    | Your own inbox                                                        |
 | `PORTAL_URL`                    | Both                         | The portal's public https address. The staff app builds client links from it and both apps use it in emails. Not localhost.                            | Phase E                                                               |
 | `ADMIN_URL`                     | Portal (staff optional)      | The staff app's public https address. The portal fetches report photos from it. Not localhost, not a raw IP address.                                   | Phase E                                                               |
 | `REPORT_MEDIA_SECRET`           | Both, the **same** value     | Lets the portal ask the staff app for job report photos. At least 32 random characters. The staff app will not start without it. Secret.               | You make it up (a long random string) and paste it in both dashboards |
@@ -270,9 +271,16 @@ Sign in as the owner. The pages are in the menu or at the address shown.
       location. The portal keeps location off on purpose.
 - [ ] **You:** check the Supabase backups are on, then do a **test restore** to confirm it works. Photo files live in
       storage, not in the database; check what the backups cover.
-- [ ] **Decided (2026-12-16): error alerts by email.** The system emails the owner when a page or action fails
-      unexpectedly (through Resend, no new service, no client details, only a few emails an hour). **Still to build
-      before go-live**, then check on the live site that a test failure produces the email.
+- [ ] **You:** error alerts (built, still to be checked live). Sign in to the live staff app as the owner, open
+      **Settings, Error alerts** (`/settings/alerts`), check it shows your address (masked), press **Send a test
+      alert** and confirm the email arrives (look in spam too, and mark it "not spam"). Alerts need `ERROR_ALERT_TO`,
+      `RESEND_API_KEY` and `EMAIL_FROM` all set (phase D). Not covered by alerts: errors in the browser itself (a
+      page script that breaks before reaching the server), an alert landing in spam, work done after the reply is
+      sent (such as a sign-in code email that fails: it is only logged), errors the app catches and shows as a
+      message, anything outside a request (a failed deploy, the site being down), and a Resend problem (then real
+      alerts fail silently and only the test button shows it). An alert for a failed page may occasionally be
+      delayed or lost. See Known limits under Error alerts in `docs/ARCHITECTURE.md`. The test checks the staff
+      app's settings; make sure `ERROR_ALERT_TO` is set to the same address in the portal project too.
 - [ ] **You:** update the privacy notice. It must say that **property addresses are sent to Google** to find map
       positions and plan routes. The other services that handle personal data for ACE (Supabase and Vercel for the
       database and hosting, Resend for email) are named in the notice too (decided 2026-12-16: name all four, with where each keeps data).
@@ -315,7 +323,8 @@ Sign in as the owner. The pages are in the menu or at the address shown.
 - **5. Region:** Cape Town if Supabase offers it when the live project is created. If not, Frankfurt (as in
   development) and the POPIA section 72 transfer is recorded in the privacy notice and the go-live records.
 - **6. Photos:** job photos and signatures kept 12 months, selfies 2 months.
-- **7. Error alerts:** an email to the owner when something breaks (see phase G). **Still to build.**
+- **7. Error alerts:** an email to the owner when something breaks (see phase G). Built: Settings, Error alerts
+  (`/settings/alerts`); still to be checked on the live site.
 - **8. Privacy notice:** names Google, Supabase, Vercel and Resend.
 - **9. WhatsApp:** staff keep pressing the send button for invoice and report links. Automatic sending stays a later
   option.
@@ -338,7 +347,7 @@ Sign in as the owner. The pages are in the menu or at the address shown.
 4. **Portal address.** The docs use `portal.acegardens.co.za`. Confirm.
 5. **Region.** If Supabase has no Cape Town region, record the POPIA section 72 basis for the transfer.
 6. **How long to keep photos** (job photos 6 or 12 months; selfies 2 months by default).
-7. **Error alerts:** which tool (phase G).
+7. **Error alerts:** decided: email through Resend (phase G).
 8. **Privacy notice:** whether to name Supabase, Vercel and Resend as well as Google (phase G).
 9. **WhatsApp:** invoice and report links are sent by staff pressing a button (no automatic sending). Sending by
    Meta's business service would be a later decision.

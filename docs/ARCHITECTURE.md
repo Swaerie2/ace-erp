@@ -41,7 +41,7 @@ Each module is built, tested and approved before the next begins.
 
 | #   | Module                           | Delivers                                                                                                                                                                                                                                       |
 | --- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | Foundation                       | Project, checks, staff sign-in and roles, audit log, backups, email, error alerts                                                                                                                                                              |
+| 0   | Foundation                       | Project, checks, staff sign-in and roles, audit log, backups, email, error alerts (error alert emails built, see Error alerts below)                                                                                                           |
 | 1   | Customers                        | Client profiles, properties, contacts, notes, import from a spreadsheet                                                                                                                                                                        |
 | 2   | Services catalogue               | The list of services quotes are built from (no prices: each client is quoted)                                                                                                                                                                  |
 | 3   | Quotes                           | 3a built (builder, PDF, accept by staff); 3b (client link) built                                                                                                                                                                               |
@@ -1853,6 +1853,74 @@ month?". It is read only, adds no table and needs no migration.
   suppliers and money owed to ACE.
 - Staff costs are by pay date and expenses by the date spent, so a month can look high or low when a pay date or a
   large purchase falls near its edge.
+
+## Error alerts
+
+When a page, button or route fails unexpectedly, the owner gets a short email. There is no new table, no new
+service and no new package: it uses the Resend email setup that already sends sign-in codes and invoices.
+
+- **What triggers an alert.** Any unexpected server error in a page, a server action, a route or the proxy of
+  either app. Each app's `src/instrumentation.ts` has an `onRequestError` hook (beside the start-up checks in
+  `register()`) that passes only the method, the route pattern and the route type on to
+  `reportRequestError` in `@ace/core/alerts`. Redirects and "not found" never alert: Next.js does not report them
+  to the hook, and `reportRequestError` also skips any error whose digest marks a redirect, a not found or a
+  similar Next.js signal. Only the Node.js runtime alerts (both apps run on it).
+- **What the email holds.** Fixed fields only: which app ("Staff app" or "Client portal"), the time in South
+  African time, the route pattern (for example `/(staff)/invoices/[id]/page`, never the address the person
+  visited), the route type in plain words, the method, the error class name and the error code. The error code
+  is the error's `digest`; search for it in the Vercel logs to find the full error. Every field is checked against
+  a safe pattern and replaced by fixed words when it does not match, so free text cannot get in. It never holds
+  the error message, the stack, the visited address or query string, headers, cookies, the request body or any
+  client details. Subjects are fixed: `ACE alert: something broke in the Staff app` and
+  `ACE alert: something broke in the Client portal`.
+- **The limits.** At most one alert per distinct error per hour (the key is the digest, else the error class and
+  route pattern) and at most 5 alerts an hour per server instance. The count is kept in the server's memory
+  (`throttle.ts`), so a restart starts it again, and on Vercel several server instances may each send a few.
+  The cost of a very bad day is therefore a few emails more than 5, never a flood.
+- **Fail-safe.** `reportRequestError` never throws and gives up after 3 seconds (`ALERT_TIMEOUT_MS`, both a timer
+  and the email request's own timeout). The hook awaits it. For route handlers and server actions Next.js waits for
+  the hook, so the email goes out before the function can be frozen. For page renders Next.js does not wait (it
+  drops the promise the hook returns), so there the email goes out after the page has been sent, and on Vercel
+  such an alert may occasionally be delayed or lost. Both hooks also wrap their whole body in a try with an empty
+  catch, so nothing here can ever break the real response. Only a request that already failed pays for this, and
+  only when an email is really sent. A throttled, skipped or not set up case returns at once. A failed send logs one
+  fixed line (`Error alert could not be sent.`) with no address and no status.
+- **Settings.** Three server settings, all needed: `ERROR_ALERT_TO` (the owner's address, the same value in both
+  apps), `RESEND_API_KEY` and `EMAIL_FROM` (as for all email). If any is missing, or `ERROR_ALERT_TO` is not shaped
+  like an email address, nothing is sent and one fixed line is logged (`ALERT_NOT_SET_UP_LOG`). Alerts never use
+  the development console printer, so in development nothing is printed or sent.
+- **The owner page.** `/settings/alerts` ("Error alerts" in the Settings menu, owner only) shows where alerts go
+  (the address masked, for example `l***@gmail.com`, or "not set up") and a **Send a test alert** button. The
+  button is a server action behind `requireStaff(["OWNER"])`. It sends one real email through the same sender
+  (the hourly limit does not apply to a test) with the subject `ACE alert test: the Staff app can send alerts`, then
+  shows a fixed sentence: sent, not set up or could not be sent. A source scan test (`owner-only.test.ts`) fails
+  if the guard moves or another role is named.
+- **Where the code lives.** `packages/core/src/alerts/`: `throttle.ts`, `format.ts` (cleans the fields, builds the
+  email, masks the address) and `report.ts` (`reportRequestError`, `sendTestAlert`, `alertSetup`). It is exported
+  as `@ace/core/alerts` and imports only the existing email sender, never the database, so the client portal
+  (which runs with a restricted database login) can use it. A scan test in the admin app
+  (`apps/admin/src/instrumentation.test.ts`) checks that neither hook passes the visited address, headers or the
+  error message on.
+
+### Known limits
+
+- Errors in the browser itself (for example a button whose page script breaks before it reaches the server) are
+  not reported. Only errors on the server are.
+- An alert can land in spam. The test alert is how to check, and marking it "not spam" helps.
+- The limit is per server instance, so a bad day can bring a few more than 5 an hour.
+- The test button checks the staff app's settings only. The portal's own copy of `ERROR_ALERT_TO` has to be set to
+  the same value by hand in the hosting dashboard.
+- Work done after the reply is sent is not alerted, it is only logged. For example the sign-in code emails in
+  `apps/portal/src/app/sign-in/actions.ts`, and the welcome emails and portal access after a quote is accepted. A
+  client who never gets a sign-in code therefore produces no alert.
+- Errors the app catches itself and shows as a message are not alerted. Only unexpected errors that escape reach
+  the hook.
+- Errors outside a request cannot alert: a start-up failure, a failed deploy, or the whole site being down.
+- If Resend itself is down, or rejects the sender domain, real alerts fail silently. The only trace is one Vercel
+  log line, `Error alert could not be sent.`, and only the test button shows the failure.
+- Errors in the Edge runtime are not alerted. There are none today.
+- For page renders Next.js does not wait for the hook, so such an alert may occasionally be delayed or lost on
+  Vercel (see Fail-safe above).
 
 ## Staff menu
 

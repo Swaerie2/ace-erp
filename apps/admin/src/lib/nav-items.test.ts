@@ -48,6 +48,7 @@ const NEW_FOR_OWNER_ONLY = [
   "/wages/workers",
   "/wages/commission",
   "/wages/settings",
+  "/settings/alerts",
 ];
 
 describe("buildNav: who sees which groups", () => {
@@ -176,6 +177,7 @@ describe("buildNav: the group contents", () => {
       "Company profile",
       "Job settings",
       "Route settings",
+      "Error alerts",
     ]);
   });
 
