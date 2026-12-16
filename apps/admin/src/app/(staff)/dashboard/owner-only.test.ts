@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildNav } from "@/lib/nav-items";
+import { allHrefs } from "@/lib/nav-state";
 
 // The Dashboard shows the owner's money figures. Every page, route and action in this folder checks for the
 // owner before it reads anything, and never names the manager.
@@ -56,6 +58,12 @@ describe("the dashboard is owner only", () => {
     expect(generate).toBeGreaterThan(-1);
     expect(code.indexOf("getBusinessReport(getDb()")).toBeGreaterThan(generate);
     expect(code).toContain("EXPENSE_ERROR_NOTICES.busy");
+  });
+
+  it("the staff menu shows the Dashboard link to the owner only", () => {
+    for (const role of ["OWNER", "MANAGER", "CREW"] as const) {
+      expect(allHrefs(buildNav(role, 0)).includes("/dashboard")).toBe(role === "OWNER");
+    }
   });
 
   it("the check bites", () => {
