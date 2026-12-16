@@ -45,3 +45,12 @@ export {
   type ExpenseTrailLine,
   type ExpenseView,
 } from "./expenses";
+export {
+  createMonthlyExpense,
+  generateDueMonthlyExpenses,
+  getMonthlyExpense,
+  listMonthlyExpenses,
+  switchOffMonthlyExpense,
+  updateMonthlyExpense,
+  type MonthlyExpenseView,
+} from "./monthly";
