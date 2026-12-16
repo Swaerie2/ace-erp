@@ -134,20 +134,20 @@ END $$;
 
 -- The portal login (ace_portal) gets NO grant on these tables: expenses are staff only.
 
--- A category name is unique among switched on categories, ignoring case and outer spaces.
-CREATE UNIQUE INDEX "expense_categories_active_name_key" ON "expense_categories" (lower(btrim("name"))) WHERE "active";
+-- A category name is unique among switched on categories, ignoring case and outer white space (spaces, tabs, line breaks).
+CREATE UNIQUE INDEX "expense_categories_active_name_key" ON "expense_categories" (lower(btrim("name", E' \t\r\n'))) WHERE "active";
 
-ALTER TABLE "expense_categories" ADD CONSTRAINT "expense_categories_name" CHECK (char_length(btrim("name")) BETWEEN 1 AND 60);
+ALTER TABLE "expense_categories" ADD CONSTRAINT "expense_categories_name" CHECK (char_length(btrim("name", E' \t\r\n')) BETWEEN 1 AND 60);
 ALTER TABLE "expense_categories" ADD CONSTRAINT "expense_categories_sort" CHECK ("sortOrder" >= 0);
 
 ALTER TABLE "expenses" ADD CONSTRAINT "expenses_amount" CHECK ("amountCents" BETWEEN 1 AND 100000000);
 ALTER TABLE "expenses" ADD CONSTRAINT "expenses_litres" CHECK ("litresMilli" IS NULL OR "litresMilli" > 0);
-ALTER TABLE "expenses" ADD CONSTRAINT "expenses_supplier" CHECK (char_length(btrim("supplier")) BETWEEN 1 AND 120);
+ALTER TABLE "expenses" ADD CONSTRAINT "expenses_supplier" CHECK (char_length(btrim("supplier", E' \t\r\n')) BETWEEN 1 AND 120);
 ALTER TABLE "expenses" ADD CONSTRAINT "expenses_note" CHECK ("note" IS NULL OR char_length("note") <= 500);
 ALTER TABLE "expenses" ADD CONSTRAINT "expenses_void_shape" CHECK (
   ("voidedAt" IS NULL AND "voidReason" IS NULL AND "voidedById" IS NULL)
   OR ("voidedAt" IS NOT NULL AND "voidedById" IS NOT NULL AND "voidReason" IS NOT NULL
-      AND char_length(btrim("voidReason")) BETWEEN 1 AND 200)
+      AND char_length(btrim("voidReason", E' \t\r\n')) BETWEEN 1 AND 200)
 );
 ALTER TABLE "expenses" ADD CONSTRAINT "expenses_slip_shape" CHECK (("slipKey" IS NULL) = ("slipAddedAt" IS NULL));
 ALTER TABLE "expenses" ADD CONSTRAINT "expenses_slip_key" CHECK (
@@ -167,8 +167,8 @@ ALTER TABLE "monthly_expenses" ADD CONSTRAINT "monthly_expenses_months" CHECK (
   AND ("endsMonth" IS NULL OR (EXTRACT(DAY FROM "endsMonth") = 1 AND "endsMonth" >= "startsMonth"))
 );
 ALTER TABLE "monthly_expenses" ADD CONSTRAINT "monthly_expenses_text" CHECK (
-  char_length(btrim("name")) BETWEEN 1 AND 80
-  AND char_length(btrim("supplier")) BETWEEN 1 AND 120
+  char_length(btrim("name", E' \t\r\n')) BETWEEN 1 AND 80
+  AND char_length(btrim("supplier", E' \t\r\n')) BETWEEN 1 AND 120
   AND ("note" IS NULL OR char_length("note") <= 500)
 );
 
@@ -181,8 +181,8 @@ CREATE TRIGGER expense_categories_guard
   BEFORE DELETE ON "expense_categories"
   FOR EACH ROW EXECUTE FUNCTION expense_categories_guard();
 
--- An expense is never deleted; who logged it and where it came from never change; a voided expense stays
--- voided, and its amount and category never change (also not in the same update that voids it).
+-- An expense is never deleted; who logged it and where it came from never change; a kept slip is never removed
+-- (it can be replaced); a voided expense stays voided, and its amount and category never change (also not in the same update that voids it).
 CREATE FUNCTION expenses_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -194,6 +194,9 @@ BEGIN
      OR NEW."loggedById" <> OLD."loggedById"
      OR NEW."createdAt" <> OLD."createdAt" THEN
     RAISE EXCEPTION 'who logged an expense and where it came from cannot change';
+  END IF;
+  IF OLD."slipKey" IS NOT NULL AND NEW."slipKey" IS NULL THEN
+    RAISE EXCEPTION 'A slip cannot be removed once it is kept';
   END IF;
   IF OLD."voidedAt" IS NOT NULL AND (
        NEW."voidedAt" IS DISTINCT FROM OLD."voidedAt"

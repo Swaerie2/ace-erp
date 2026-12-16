@@ -26,6 +26,8 @@ async function setup(tx: Tx) {
   return { owner, category, expense };
 }
 
+const TABLES = ["expense_categories", "expenses", "monthly_expenses"];
+
 const slipKey = () => `slips/${randomUUID()}/${randomUUID()}.jpg`;
 
 describe.skipIf(!dbTestsEnabled)("expense protections", () => {
@@ -33,10 +35,35 @@ describe.skipIf(!dbTestsEnabled)("expense protections", () => {
     await withRollback(async (tx) => {
       const rows = await tx.$queryRaw<{ relname: string; relrowsecurity: boolean }[]>(
         Prisma.sql`select relname, relrowsecurity from pg_class
-          where relname in ('expense_categories','expenses','monthly_expenses')`,
+          where relnamespace = 'public'::regnamespace and relname in (${Prisma.join(TABLES)})`,
       );
-      expect(rows).toHaveLength(3);
+      expect(rows.map((r) => r.relname).sort()).toEqual([...TABLES].sort());
       for (const row of rows) expect(row.relrowsecurity, row.relname).toBe(true);
+    });
+  });
+
+  it("gives the public roles and the portal login nothing on the tables", async () => {
+    await withRollback(async (tx) => {
+      for (const role of ["anon", "authenticated", "ace_portal"]) {
+        const [exists] = await tx.$queryRaw<{ found: boolean }[]>(
+          Prisma.sql`select exists (select 1 from pg_roles where rolname = ${role}) as found`,
+        );
+        if (!exists?.found) continue;
+        for (const table of TABLES) {
+          for (const p of ["select", "insert", "update", "delete"]) {
+            const [row] = await tx.$queryRaw<{ allowed: boolean }[]>(
+              Prisma.sql`select has_table_privilege(${role}, ${table}, ${p}) as allowed`,
+            );
+            expect(row?.allowed, `${role} ${p} on ${table}`).toBe(false);
+          }
+          for (const p of ["select", "insert", "update"]) {
+            const [row] = await tx.$queryRaw<{ allowed: boolean }[]>(
+              Prisma.sql`select has_any_column_privilege(${role}, ${table}, ${p}) as allowed`,
+            );
+            expect(row?.allowed, `${role} ${p} on a column of ${table}`).toBe(false);
+          }
+        }
+      }
     });
   });
 
@@ -54,7 +81,7 @@ describe.skipIf(!dbTestsEnabled)("expense protections", () => {
         "Other",
       ];
       const rows = await tx.expenseCategory.findMany({
-        where: { name: { in: names } },
+        where: { name: { in: names }, active: true },
         select: { name: true, slipRequired: true, asksLitres: true },
       });
       expect(rows.map((r) => r.name).sort()).toEqual([...names].sort());
@@ -68,7 +95,7 @@ describe.skipIf(!dbTestsEnabled)("expense protections", () => {
 
   it("keeps category names unique among switched on categories, ignoring case", async () => {
     const name = `ZZ E2E Same ${randomUUID().slice(0, 6)}`;
-    await refusedBy("expense_categories_active_name_key", async (tx) => {
+    await refusedBy(/expense_categories_active_name_key|Unique constraint/, async (tx) => {
       await makeCategory(tx, { name });
       await makeCategory(tx, { name: ` ${name.toUpperCase()} ` });
     });
@@ -152,6 +179,38 @@ describe.skipIf(!dbTestsEnabled)("expense protections", () => {
         data: { slipKey: "attendance/x.jpg", slipAddedAt: new Date() },
         select: { id: true },
       });
+    });
+  });
+
+  it("never removes a kept slip, but lets it be replaced", async () => {
+    await refusedBy("A slip cannot be removed once it is kept", async (tx) => {
+      const { expense } = await setup(tx);
+      await tx.expense.update({
+        where: { id: expense.id },
+        data: { slipKey: slipKey(), slipAddedAt: new Date() },
+        select: { id: true },
+      });
+      await tx.expense.update({
+        where: { id: expense.id },
+        data: { slipKey: null, slipAddedAt: null },
+        select: { id: true },
+      });
+    });
+    await withRollback(async (tx) => {
+      const { expense } = await setup(tx);
+      await tx.expense.update({
+        where: { id: expense.id },
+        data: { slipKey: slipKey(), slipAddedAt: new Date() },
+        select: { id: true },
+      });
+      const next = slipKey();
+      await tx.expense.update({
+        where: { id: expense.id },
+        data: { slipKey: next, slipAddedAt: new Date() },
+        select: { id: true },
+      });
+      const row = await tx.expense.findUniqueOrThrow({ where: { id: expense.id } });
+      expect(row.slipKey).toBe(next);
     });
   });
 
