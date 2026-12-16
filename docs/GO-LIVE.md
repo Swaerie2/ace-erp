@@ -275,7 +275,11 @@ Sign in as the owner. The pages are in the menu or at the address shown.
       **Settings, Error alerts** (`/settings/alerts`), check it shows your address (masked), press **Send a test
       alert** and confirm the email arrives (look in spam too, and mark it "not spam"). Alerts need `ERROR_ALERT_TO`,
       `RESEND_API_KEY` and `EMAIL_FROM` all set (phase D). Not covered by alerts: errors in the browser itself (a
-      page script that breaks before reaching the server), and an alert landing in spam. The test checks the staff
+      page script that breaks before reaching the server), an alert landing in spam, work done after the reply is
+      sent (such as a sign-in code email that fails: it is only logged), errors the app catches and shows as a
+      message, anything outside a request (a failed deploy, the site being down), and a Resend problem (then real
+      alerts fail silently and only the test button shows it). An alert for a failed page may occasionally be
+      delayed or lost. See Known limits under Error alerts in `docs/ARCHITECTURE.md`. The test checks the staff
       app's settings; make sure `ERROR_ALERT_TO` is set to the same address in the portal project too.
 - [ ] **You:** update the privacy notice. It must say that **property addresses are sent to Google** to find map
       positions and plan routes. The other services that handle personal data for ACE (Supabase and Vercel for the

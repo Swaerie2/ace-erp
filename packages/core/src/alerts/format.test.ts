@@ -150,6 +150,14 @@ describe("formatAlert content", () => {
     expect(text).toContain("Vercel");
   });
 
+  it("tells the owner to search for the code, or to use the time and page when there is none", () => {
+    expect(formatAlert(facts, TO).text).toContain("search for the error code");
+    const none = formatAlert({ ...facts, digest: "none" }, TO).text;
+    expect(none).toContain("Error code: none");
+    expect(none).toContain("look near the time and the page above");
+    expect(none).not.toContain("search for the error code");
+  });
+
   it("escapes the fields in the HTML part", () => {
     const html = formatAlert({ ...facts, routePath: "/a/<b>" }, TO).html;
     expect(html).not.toContain("<b>");

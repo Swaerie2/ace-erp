@@ -146,7 +146,10 @@ export function formatAlert(
   ];
   const outro = test
     ? "Nothing is wrong. You do not need to do anything."
-    : "To see the full details, open this app's logs in Vercel and search for the error code. " +
+    : "To see the full details, open this app's logs in Vercel and " +
+      (facts.digest === "none"
+        ? "look near the time and the page above, because there is no error code this time. "
+        : "search for the error code. ") +
       "At most a few alerts are sent an hour, so more errors may have happened.";
   const text = [intro, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", outro].join("\n");
   const html =

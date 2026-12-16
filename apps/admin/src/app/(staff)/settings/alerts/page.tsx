@@ -58,7 +58,8 @@ export default async function ErrorAlertsPage({
             Send a test alert
           </button>
           <p className="mt-2 text-sm text-charcoal/70">
-            Sends one real email to the address above, to check alerts work.
+            Sends one real email to the address above, to check alerts work. Each press sends one
+            email.
           </p>
         </form>
       </section>

@@ -1878,9 +1878,12 @@ service and no new package: it uses the Resend email setup that already sends si
   (`throttle.ts`), so a restart starts it again, and on Vercel several server instances may each send a few.
   The cost of a very bad day is therefore a few emails more than 5, never a flood.
 - **Fail-safe.** `reportRequestError` never throws and gives up after 3 seconds (`ALERT_TIMEOUT_MS`, both a timer
-  and the email request's own timeout). The hook waits for it, because Next.js waits for the hook and work left
-  running after the response may be frozen on Vercel. Only a request that already failed pays for this, and only
-  when an email is really sent. A throttled, skipped or not set up case returns at once. A failed send logs one
+  and the email request's own timeout). The hook awaits it. For route handlers and server actions Next.js waits for
+  the hook, so the email goes out before the function can be frozen. For page renders Next.js does not wait (it
+  drops the promise the hook returns), so there the email goes out after the page has been sent, and on Vercel
+  such an alert may occasionally be delayed or lost. Both hooks also wrap their whole body in a try with an empty
+  catch, so nothing here can ever break the real response. Only a request that already failed pays for this, and
+  only when an email is really sent. A throttled, skipped or not set up case returns at once. A failed send logs one
   fixed line (`Error alert could not be sent.`) with no address and no status.
 - **Settings.** Three server settings, all needed: `ERROR_ALERT_TO` (the owner's address, the same value in both
   apps), `RESEND_API_KEY` and `EMAIL_FROM` (as for all email). If any is missing, or `ERROR_ALERT_TO` is not shaped
@@ -1907,6 +1910,17 @@ service and no new package: it uses the Resend email setup that already sends si
 - The limit is per server instance, so a bad day can bring a few more than 5 an hour.
 - The test button checks the staff app's settings only. The portal's own copy of `ERROR_ALERT_TO` has to be set to
   the same value by hand in the hosting dashboard.
+- Work done after the reply is sent is not alerted, it is only logged. For example the sign-in code emails in
+  `apps/portal/src/app/sign-in/actions.ts`, and the welcome emails and portal access after a quote is accepted. A
+  client who never gets a sign-in code therefore produces no alert.
+- Errors the app catches itself and shows as a message are not alerted. Only unexpected errors that escape reach
+  the hook.
+- Errors outside a request cannot alert: a start-up failure, a failed deploy, or the whole site being down.
+- If Resend itself is down, or rejects the sender domain, real alerts fail silently. The only trace is one Vercel
+  log line, `Error alert could not be sent.`, and only the test button shows the failure.
+- Errors in the Edge runtime are not alerted. There are none today.
+- For page renders Next.js does not wait for the hook, so such an alert may occasionally be delayed or lost on
+  Vercel (see Fail-safe above).
 
 ## Staff menu
 

@@ -22,9 +22,15 @@ function hookIsSafe(text: string, app: "admin" | "portal"): boolean {
   const start = flat.indexOf("export async function onRequestError");
   if (start < 0) return false;
   const hook = flat.slice(start);
+  const guard = hook.indexOf('if (process.env.NEXT_RUNTIME !== "nodejs") return;');
+  const load = hook.indexOf('await import("@ace/core/alerts")');
   return (
-    hook.includes('if (process.env.NEXT_RUNTIME !== "nodejs") return;') &&
-    hook.includes('await import("@ace/core/alerts")') &&
+    // The Node.js guard comes first, and the import (the code that loads core) only after it.
+    guard >= 0 &&
+    load > guard &&
+    // The whole body is in a try with an empty catch, so containment does not depend on Next.js.
+    /\{ try \{ if \(process/.test(hook) &&
+    /\} catch(?: \([^)]*\))? \{ \} \}$/.test(hook.trim()) &&
     new RegExp(`await reportRequestError\\( ?"${app}", error,`).test(hook) &&
     hook.includes("{ method: request.method }") &&
     hook.includes("{ routePath: context.routePath, routeType: context.routeType }") &&
@@ -56,9 +62,13 @@ describe("the error alert hooks", () => {
   request: { method: string },
   context: { routePath: string; routeType: string },
 ) {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { reportRequestError } = await import("@ace/core/alerts");
-  await reportRequestError("admin", error, { method: request.method }, { routePath: context.routePath, routeType: context.routeType });
+  try {
+    if (process.env.NEXT_RUNTIME !== "nodejs") return;
+    const { reportRequestError } = await import("@ace/core/alerts");
+    await reportRequestError("admin", error, { method: request.method }, { routePath: context.routePath, routeType: context.routeType });
+  } catch {
+    // never break the real error
+  }
 }`;
     expect(hookIsSafe(ok, "admin")).toBe(true);
     expect(hookIsSafe(ok, "portal")).toBe(false);
@@ -74,6 +84,20 @@ describe("the error alert hooks", () => {
     expect(
       hookIsSafe(ok.replace("await reportRequestError", "void reportRequestError"), "admin"),
     ).toBe(false);
+    // The import outside the runtime guard, a missing try or a catch that does something are refused.
+    expect(
+      hookIsSafe(
+        ok.replace(
+          '    if (process.env.NEXT_RUNTIME !== "nodejs") return;\n    const { reportRequestError } = await import("@ace/core/alerts");',
+          '    const { reportRequestError } = await import("@ace/core/alerts");\n    if (process.env.NEXT_RUNTIME !== "nodejs") return;',
+        ),
+        "admin",
+      ),
+    ).toBe(false);
+    expect(hookIsSafe(ok.replace("try {", "{").replace("} catch {", "} {"), "admin")).toBe(false);
+    expect(hookIsSafe(ok.replace("// never break the real error", "throw error;"), "admin")).toBe(
+      false,
+    );
     // Hand-built facts, or formatting and sending from the hook, are refused.
     expect(
       hookIsSafe(`${ok}\nconst facts = alertFacts({ app: "admin", at: new Date() });`, "admin"),
