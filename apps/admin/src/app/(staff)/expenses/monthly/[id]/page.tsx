@@ -13,16 +13,21 @@ import {
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { dangerButtonClass } from "@/components/form";
+import { Notice } from "@/components/notice";
 import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
+import { EXPENSE_ERROR_NOTICES } from "@/lib/expense-notice";
 import { PendingButton } from "../../../invoices/pending-button";
 import { backLinkClass, cardClass } from "../../../jobs/ui";
+import { addDueMonthlyOrBusy } from "../../generate-due";
 import { switchOffMonthlyAction, updateMonthlyAction } from "../actions";
 import { MonthlyForm } from "../monthly-form";
 
 export default async function MonthlyExpensePage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await toActor(await requireStaff(["OWNER"]));
   const { id } = await params;
+  // Months that are due are added first, so the facts below and the locked first month are right.
+  const busy = await addDueMonthlyOrBusy(actor);
   let m: MonthlyExpenseView;
   try {
     m = await getMonthlyExpense(getDb(), actor, id);
@@ -44,6 +49,7 @@ export default async function MonthlyExpensePage({ params }: { params: Promise<{
         Back to monthly expenses
       </Link>
       <h1 className="font-display text-2xl font-semibold text-forest">{m.name}</h1>
+      <Notice notice={busy ? EXPENSE_ERROR_NOTICES.busy! : null} />
       <p className="text-sm text-charcoal/80">
         {m.addedCount === 0 || m.lastAddedMonth === null
           ? "No month has been added yet."

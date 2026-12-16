@@ -64,6 +64,9 @@ export default async function ExpenseCategoriesPage({
               className={`${cardClass} space-y-3 ${c.active ? "" : "opacity-70"}`}
             >
               <input type="hidden" name="categoryId" value={c.id} />
+              {c.active ? null : (
+                <p className="text-sm font-semibold text-charcoal">Switched off</p>
+              )}
               <label className="block text-sm font-medium text-charcoal">
                 Name
                 <input

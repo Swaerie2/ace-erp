@@ -1,4 +1,4 @@
-import { formatZAR, generateDueMonthlyExpenses, getDb, inTx, listMonthlyExpenses } from "@ace/core";
+import { formatZAR, getDb, listMonthlyExpenses } from "@ace/core";
 import Link from "next/link";
 import { Notice, noticeFor, type NoticeText } from "@/components/notice";
 import { toActor } from "@/lib/actor";
@@ -7,6 +7,7 @@ import { EXPENSE_ERROR_NOTICES } from "@/lib/expense-notice";
 import { first } from "@/lib/search-params";
 import { cardClass, primaryLinkClass } from "../../jobs/ui";
 import { ExpensesNav } from "../expenses-nav";
+import { addDueMonthlyOrBusy } from "../generate-due";
 import { nextChargeText } from "./next-charge";
 
 type Param = string | string[] | undefined;
@@ -28,7 +29,7 @@ export default async function MonthlyExpensesPage({
 }) {
   const actor = await toActor(await requireStaff(["OWNER"]));
   const sp = await searchParams;
-  await inTx((tx) => generateDueMonthlyExpenses(tx, actor));
+  const busy = await addDueMonthlyOrBusy(actor);
   const rows = await listMonthlyExpenses(getDb(), actor);
   const notice = noticeFor(first(sp.notice), NOTICES);
 
@@ -38,7 +39,7 @@ export default async function MonthlyExpensesPage({
         <h1 className="font-display text-2xl font-semibold text-forest">Monthly expenses</h1>
         <ExpensesNav current="monthly" />
       </div>
-      <Notice notice={notice} />
+      <Notice notice={busy ? EXPENSE_ERROR_NOTICES.busy! : notice} />
       <p className="text-sm text-charcoal/80">
         Fixed costs that go off every month, like insurance or phone contracts. The system adds each
         one to your expenses on its day.

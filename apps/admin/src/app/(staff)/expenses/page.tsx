@@ -2,9 +2,7 @@ import {
   formatDateSA,
   formatZAR,
   fromDateString,
-  generateDueMonthlyExpenses,
   getDb,
-  inTx,
   listExpenses,
   listMyExpensesToday,
   PAID_WITH,
@@ -21,6 +19,7 @@ import { EXPENSE_ERROR_NOTICES } from "@/lib/expense-notice";
 import { first } from "@/lib/search-params";
 import { cardClass, primaryLinkClass } from "../jobs/ui";
 import { ExpensesNav } from "./expenses-nav";
+import { addDueMonthlyOrBusy } from "./generate-due";
 
 type Param = string | string[] | undefined;
 
@@ -90,8 +89,8 @@ export default async function ExpensesPage({
   }
 
   // The owner's view adds the monthly expenses that are due first (safe to repeat). It takes a lock, so it
-  // runs inside a transaction (inTx), like the wages actions.
-  await inTx((tx) => generateDueMonthlyExpenses(tx, actor));
+  // runs inside a transaction (inTx, see generate-due.ts). When the database is busy the list still shows.
+  const busy = await addDueMonthlyOrBusy(actor);
   const list = await listExpenses(getDb(), actor, {
     month: first(sp.month) ?? null,
     categoryId: first(sp.category) ?? null,
@@ -104,7 +103,7 @@ export default async function ExpensesPage({
         <h1 className="font-display text-2xl font-semibold text-forest">Expenses</h1>
         <ExpensesNav current="list" />
       </div>
-      <Notice notice={notice} />
+      <Notice notice={busy ? EXPENSE_ERROR_NOTICES.busy! : notice} />
       <Link href="/expenses/new" className={primaryLinkClass}>
         Log an expense
       </Link>
