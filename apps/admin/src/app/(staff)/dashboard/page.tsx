@@ -43,7 +43,7 @@ function Headline({
   label: string;
   cents: number;
   change?: FigureChange;
-  lastMonthLabel: string;
+  lastMonthLabel?: string;
   wide?: boolean;
   children?: ReactNode;
 }) {
@@ -56,7 +56,7 @@ function Headline({
         {label}
       </h2>
       <p className="font-display text-2xl font-semibold text-charcoal">{formatZAR(cents)}</p>
-      {change ? (
+      {change && lastMonthLabel !== undefined ? (
         <p className="text-sm text-charcoal/60">{changeWords(change, lastMonthLabel)}</p>
       ) : null}
       {children}
@@ -137,13 +137,7 @@ export default async function DashboardPage({
             {plural(m.receivedCount, "payment", "payments")}.
           </p>
         </Headline>
-        <Headline
-          id="outstanding"
-          label={FIGURE_WORDS.outstanding}
-          cents={r.owed.totalCents}
-          lastMonthLabel={last}
-          wide
-        >
+        <Headline id="outstanding" label={FIGURE_WORDS.outstanding} cents={r.owed.totalCents} wide>
           <p className={noteClass}>
             {REPORT_NOTES.outstanding}{" "}
             {plural(r.owed.invoiceCount, "unpaid invoice", "unpaid invoices")}.
@@ -196,6 +190,9 @@ export default async function DashboardPage({
           <p className={noteClass}>
             Gross wages, employer UIF and commission, by pay date. {REPORT_NOTES.drafts}
           </p>
+          <Link href={`/reports?month=${r.month}`} className={linkClass}>
+            See staff costs on Reports
+          </Link>
         </Headline>
         <Headline
           id="left"
