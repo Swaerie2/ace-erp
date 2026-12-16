@@ -49,7 +49,7 @@ window (never into chat or a file), and the live keys are kept only in the Verce
       spend a month, in rand).
 - [ ] **You:** at the domain's DNS, add the two website addresses when Vercel asks (phase E). The public website
       `www.acegardens.co.za` is a separate project and is not touched.
-- [ ] **To decide:** the portal address. The docs use `portal.acegardens.co.za`; confirm that is the one you want.
+- [x] **Decided (2026-12-16):** the portal address is `portal.acegardens.co.za` and the staff app is `app.acegardens.co.za`.
 
 ### Phase B: the live database
 
@@ -266,15 +266,16 @@ Sign in as the owner. The pages are in the menu or at the address shown.
       Android and iPhone if you can.
 - [ ] **Location check:** the staff app used to send a security header that switched location off
       (`geolocation=()`), which would make every check in read "location blocked". It is corrected in the
-      `fix-geolocation` change, which must be merged before go-live. On the real phone, the check in must ask for
+      `fix-geolocation` change, which is now merged (PR 18). On the real phone, the check in must ask for
       location. The portal keeps location off on purpose.
 - [ ] **You:** check the Supabase backups are on, then do a **test restore** to confirm it works. Photo files live in
       storage, not in the database; check what the backups cover.
-- [ ] **To decide:** error alerts. The roadmap lists "error alerts" but the docs do not say which tool. Choose one with
-      Claude before go-live, so you hear about a broken page before a client does.
+- [ ] **Decided (2026-12-16): error alerts by email.** The system emails the owner when a page or action fails
+      unexpectedly (through Resend, no new service, no client details, only a few emails an hour). **Still to build
+      before go-live**, then check on the live site that a test failure produces the email.
 - [ ] **You:** update the privacy notice. It must say that **property addresses are sent to Google** to find map
       positions and plan routes. The other services that handle personal data for ACE (Supabase and Vercel for the
-      database and hosting, Resend for email) are not named in the docs, so **to decide** whether to list them too.
+      database and hosting, Resend for email) are named in the notice too (decided 2026-12-16: name all four, with where each keeps data).
 - [ ] **You:** tell every worker **in writing** what is recorded: a selfie and the phone's location at check in and sign
       out, the selfie is deleted after 2 months, the times and places are kept with the payroll records, and nothing
       is tracked in between.
@@ -303,6 +304,23 @@ Sign in as the owner. The pages are in the menu or at the address shown.
 - [ ] **Google:** after the first week, check the Google Cloud bill is within your budget alert.
 
 ## 3. Decisions only you can make
+
+**Decided with the owner on 2026-12-16** (the numbered list below keeps the reasons):
+
+- **1. Commission start date:** leave it empty at go-live. Set it only after every existing client's first live
+  invoice in this system is fully paid.
+- **3. Existing clients' agreements:** a spreadsheet import for agreements will be built (like the customer import),
+  including from which month each is billed. **Still to build before the data load.**
+- **4. Addresses:** `app.acegardens.co.za` (staff) and `portal.acegardens.co.za` (clients).
+- **5. Region:** Cape Town if Supabase offers it when the live project is created. If not, Frankfurt (as in
+  development) and the POPIA section 72 transfer is recorded in the privacy notice and the go-live records.
+- **6. Photos:** job photos and signatures kept 12 months, selfies 2 months.
+- **7. Error alerts:** an email to the owner when something breaks (see phase G). **Still to build.**
+- **8. Privacy notice:** names Google, Supabase, Vercel and Resend.
+- **9. WhatsApp:** staff keep pressing the send button for invoice and report links. Automatic sending stays a later
+  option.
+- **Still open:** 2 is information only. **10. Legal reading** of the quote terms and the basis for imported
+  customers needs a lawyer or the Information Regulator's guidance; it is yours to arrange.
 
 1. **Commission start date (the go-live trap).** "First monthly invoice" means the first invoice **issued in this
    system**. If the start date is set at go-live, every existing client's first live monthly invoice counts as their
