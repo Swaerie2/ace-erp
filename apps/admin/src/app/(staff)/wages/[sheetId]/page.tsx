@@ -2,7 +2,9 @@ import {
   ADJUSTMENT_KIND_WORDS,
   ADJUSTMENT_KINDS,
   bpsToPercent,
+  formatDateSA,
   formatZAR,
+  fromDateString,
   getDb,
   getSheet,
   isAddition,
@@ -31,6 +33,9 @@ import {
   removeAdjustmentAction,
   reopenAction,
 } from "./actions";
+
+/** "2026-01-15" -> "15 Jan 2026". */
+const day = (value: string): string => formatDateSA(fromDateString(value));
 
 type Param = string | string[] | undefined;
 
@@ -265,7 +270,7 @@ function Actions({ sheet, today }: { sheet: SheetView; today: string }) {
   return (
     <section className={cardClass}>
       <p className="text-sm text-charcoal/80">
-        This sheet was paid on {sheet.paidOn}. A paid sheet cannot be changed.
+        This sheet was paid on {day(sheet.paidOn ?? sheet.payDate)}. A paid sheet cannot be changed.
       </p>
     </section>
   );
@@ -296,7 +301,7 @@ export default async function SheetPage({
         </Link>
         <h1 className="font-display text-2xl font-semibold text-forest">{sheet.label}</h1>
         <p className="text-sm text-charcoal/70">
-          {SHEET_STATUS_WORDS[sheet.status]}. Pay date {sheet.payDate}.
+          {SHEET_STATUS_WORDS[sheet.status]}. Pay date {day(sheet.payDate)}.
         </p>
         <WagesNav current="sheets" />
       </div>

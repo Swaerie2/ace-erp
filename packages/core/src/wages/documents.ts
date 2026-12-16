@@ -3,6 +3,7 @@ import { formatCompanyAddress } from "../company/format";
 import { getCompanyProfile } from "../company/profile";
 import { assertRole, OWNER_ONLY, type Actor } from "../customers/access";
 import type { Db } from "../db";
+import { fileNameSlug } from "../file-slug";
 import { formatZAR } from "../money";
 import { formatDateSA, fromDateString, todaySA } from "../quotes/reference";
 import { ADJUSTMENT_KIND_WORDS, isAddition, SHEET_STATUS_WORDS } from "./labels";
@@ -190,14 +191,7 @@ export function buildPayslipDocument(
 export const sheetPdfFilename = (periodStart: string): string => `wages-${periodStart}.pdf`;
 
 export function payslipPdfFilename(periodEnd: string, workerName: string): string {
-  const slug = workerName
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
+  const slug = fileNameSlug(workerName);
   return `payslip-${periodEnd}-${slug === "" ? "worker" : slug}.pdf`;
 }
 

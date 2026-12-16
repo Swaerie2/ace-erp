@@ -1,5 +1,7 @@
 import {
+  formatDateSA,
   formatZAR,
+  fromDateString,
   getDb,
   listRatesByWorker,
   listWorkers,
@@ -8,7 +10,7 @@ import {
   type WorkerRow,
 } from "@ace/core";
 import { inputClass } from "@/components/auth-card";
-import { secondaryButtonClass } from "@/components/form";
+import { dangerButtonClass, secondaryButtonClass } from "@/components/form";
 import { Notice, noticeFor, type NoticeText } from "@/components/notice";
 import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
@@ -18,6 +20,9 @@ import { PendingButton } from "../../invoices/pending-button";
 import { cardClass } from "../../jobs/ui";
 import { WagesNav } from "../wages-nav";
 import { removeRateAction, setJobTitleAction, setPinAction, setRateAction } from "./actions";
+
+/** "2026-01-15" -> "15 Jan 2026". */
+const day = (value: string): string => formatDateSA(fromDateString(value));
 
 type Param = string | string[] | undefined;
 
@@ -108,7 +113,9 @@ function WorkerCard({
           {current ? (
             <>
               {formatZAR(current.dayRateCents)}{" "}
-              <span className="font-normal text-charcoal/70">from {current.effectiveFrom}</span>
+              <span className="font-normal text-charcoal/70">
+                from {day(current.effectiveFrom)}
+              </span>
             </>
           ) : (
             <span className="text-red-800">No day rate yet</span>
@@ -117,18 +124,29 @@ function WorkerCard({
         {rates.length > 0 ? (
           <ul className="space-y-1 text-sm text-charcoal/80">
             {rates.map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-3">
-                <span>
-                  From {r.effectiveFrom}: {formatZAR(r.dayRateCents)}
-                </span>
-                <form action={removeRateAction}>
-                  <input type="hidden" name="rateId" value={r.id} />
-                  <PendingButton
-                    label="Remove"
-                    pendingLabel="Removing..."
-                    className={secondaryButtonClass}
-                  />
-                </form>
+              <li key={r.id}>
+                <details>
+                  <summary className="flex min-h-10 cursor-pointer items-center justify-between gap-3">
+                    <span>
+                      From {day(r.effectiveFrom)}: {formatZAR(r.dayRateCents)}
+                    </span>
+                    <span className="font-semibold text-charcoal">
+                      Remove<span className="sr-only"> the rate from {day(r.effectiveFrom)}</span>
+                    </span>
+                  </summary>
+                  <form action={removeRateAction} className="space-y-2 pb-2">
+                    <p className="text-sm text-charcoal/70">
+                      Draft pay sheets will use the earlier rate instead. Approved sheets keep their
+                      figures.
+                    </p>
+                    <input type="hidden" name="rateId" value={r.id} />
+                    <PendingButton
+                      label="Yes, remove this rate"
+                      pendingLabel="Removing..."
+                      className={dangerButtonClass}
+                    />
+                  </form>
+                </details>
               </li>
             ))}
           </ul>

@@ -182,6 +182,10 @@ describe("file names", () => {
       "payslip-2099-03-31-joel-dlamini.pdf",
     );
     expect(payslipPdfFilename("2099-03-31", "Renée")).toBe("payslip-2099-03-31-renee.pdf");
+    expect(payslipPdfFilename("2099-03-31", "Søren")).toBe("payslip-2099-03-31-soren.pdf");
+    expect(payslipPdfFilename("2099-03-31", "Łukasz Đorđe")).toBe(
+      "payslip-2099-03-31-lukasz-dorde.pdf",
+    );
     expect(payslipPdfFilename("2099-03-31", "???")).toBe("payslip-2099-03-31-worker.pdf");
   });
 });
