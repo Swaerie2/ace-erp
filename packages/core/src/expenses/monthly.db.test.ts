@@ -259,7 +259,7 @@ describe.skipIf(!dbTestsEnabled)("monthly expenses", () => {
         FIXED_NOW,
       );
       const ours = (await listMonthlyExpenses(tx, owner)).filter((m) =>
-        m.name.startsWith("ZZ E2E"),
+        [on.id, off.id].includes(m.id),
       );
       expect(ours.map((m) => m.id)).toEqual([on.id, off.id]);
       await expect(getMonthlyExpense(tx, owner, randomUUID())).rejects.toThrow(E.monthlyNotFound);

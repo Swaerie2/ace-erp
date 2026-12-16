@@ -7,7 +7,7 @@ import { EXPENSE_ERROR_NOTICES } from "@/lib/expense-notice";
 import { first } from "@/lib/search-params";
 import { cardClass, primaryLinkClass } from "../../jobs/ui";
 import { ExpensesNav } from "../expenses-nav";
-import { addDueMonthlyOrBusy } from "../generate-due";
+import { addDueMonthlyOrBusy } from "@/lib/expense-generate";
 import { nextChargeText } from "./next-charge";
 
 type Param = string | string[] | undefined;

@@ -50,6 +50,27 @@ describe("the reports area is owner only", () => {
     );
   });
 
+  it("the Reports page adds the monthly expenses that are due, after the owner check", () => {
+    const text = source(join(ROOT, "page.tsx"));
+    const check = text.indexOf('requireStaff(["OWNER"])');
+    const generate = text.indexOf("addDueMonthlyOrBusy(");
+    const read = text.indexOf("getBusinessReport(getDb()");
+    expect(check).toBeGreaterThan(-1);
+    expect(generate).toBeGreaterThan(check);
+    expect(read).toBeGreaterThan(generate);
+    expect(text).toContain('from "@/lib/expense-generate"');
+    expect(text).toContain("EXPENSE_ERROR_NOTICES.busy");
+  });
+
+  it("the Reports page shows expenses and the new Left over", () => {
+    const text = source(join(ROOT, "page.tsx"));
+    expect(text).toContain("r.expenses.byCategory");
+    expect(text).toContain("y.expensesCents");
+    expect(text).toContain("REPORT_NOTES.leftOver");
+    expect(text).not.toContain("Left after staff costs");
+    expect(text).not.toMatch(/[\u2013\u2014]/);
+  });
+
   for (const file of guarded) {
     const name = file.slice(ROOT.length + 1);
     it(`${name} checks for the owner before anything else`, () => {

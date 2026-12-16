@@ -10,8 +10,11 @@ import {
 import Link from "next/link";
 import { inputClass } from "@/components/auth-card";
 import { secondaryButtonClass } from "@/components/form";
+import { Notice } from "@/components/notice";
 import { toActor } from "@/lib/actor";
 import { requireStaff } from "@/lib/auth";
+import { addDueMonthlyOrBusy } from "@/lib/expense-generate";
+import { EXPENSE_ERROR_NOTICES } from "@/lib/expense-notice";
 import { first } from "@/lib/search-params";
 import { cardClass, formatFullDay } from "../jobs/ui";
 
@@ -41,11 +44,17 @@ export default async function ReportsPage({
 }) {
   const staff = await requireStaff(["OWNER"]);
   const actor = await toActor(staff);
+  // Adds the monthly expenses that are due first (owner only, safe to repeat), so Expenses are current.
+  const busy = await addDueMonthlyOrBusy(actor);
   const sp = await searchParams;
   const r = await getBusinessReport(getDb(), actor, { month: first(sp.month) ?? null });
   const m = r.thisMonth;
   const yearEmpty = r.year.every(
-    (y) => y.billedCents === 0 && y.receivedCents === 0 && y.staffCostCents === 0,
+    (y) =>
+      y.billedCents === 0 &&
+      y.receivedCents === 0 &&
+      y.staffCostCents === 0 &&
+      y.expensesCents === 0,
   );
 
   return (
@@ -75,6 +84,7 @@ export default async function ReportsPage({
             Show
           </button>
         </form>
+        <Notice notice={busy ? (EXPENSE_ERROR_NOTICES.busy ?? null) : null} />
       </div>
 
       <section aria-labelledby="money-heading" className={`${cardClass} space-y-3`}>
@@ -209,6 +219,59 @@ export default async function ReportsPage({
         )}
       </section>
 
+      <section aria-labelledby="expenses-heading" className={`${cardClass} space-y-3`}>
+        <h2 id="expenses-heading" className={headingClass}>
+          Expenses in {r.monthLabel}
+        </h2>
+        <p className="text-sm text-charcoal/70">
+          By the date spent. Voided expenses are not counted.
+        </p>
+        {r.expenses.count === 0 ? (
+          <p className={emptyClass}>No expenses have a date in this month.</p>
+        ) : (
+          <>
+            <dl>
+              <Figure
+                label="Total"
+                value={formatZAR(r.expenses.totalCents)}
+                note={plural(r.expenses.count, "expense", "expenses")}
+              />
+            </dl>
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">Expenses by category, largest first</caption>
+              <thead>
+                <tr className="text-xs text-charcoal/60">
+                  <th scope="col" className={thClass}>
+                    Category
+                  </th>
+                  <th scope="col" className={`${thClass} text-right`}>
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.expenses.byCategory.map((c) => (
+                  <tr key={c.categoryId} className="border-t border-charcoal/10">
+                    <th scope="row" className="py-1.5 pr-3 font-medium text-charcoal">
+                      {c.name}
+                    </th>
+                    <td className={numClass}>{formatZAR(c.amountCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-sm">
+              <Link
+                href={`/expenses?month=${r.month}`}
+                className="font-semibold text-forest underline"
+              >
+                See every expense this month
+              </Link>
+            </p>
+          </>
+        )}
+      </section>
+
       <section aria-labelledby="year-heading" className={`${cardClass} space-y-3`}>
         <h2 id="year-heading" className={headingClass}>
           The last 12 months
@@ -217,10 +280,11 @@ export default async function ReportsPage({
           <p className={emptyClass}>No money in or out in these 12 months yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[36rem] text-left text-sm">
+            <table className="w-full min-w-[42rem] text-left text-sm">
               <caption className="pb-1 text-left text-sm text-charcoal/70">
-                Staff cost is gross wages, employer UIF and commission, by pay date.{" "}
-                {REPORT_NOTES.rough}
+                Staff cost is gross wages, employer UIF and commission, by pay date. Expenses are by
+                the date spent. Left over is Received less Staff cost less Expenses.{" "}
+                {REPORT_NOTES.leftOver}
               </caption>
               <thead>
                 <tr className="text-xs text-charcoal/60">
@@ -237,7 +301,10 @@ export default async function ReportsPage({
                     Staff cost
                   </th>
                   <th scope="col" className={`${thClass} text-right`}>
-                    Left after staff costs
+                    Expenses
+                  </th>
+                  <th scope="col" className={`${thClass} text-right`}>
+                    Left over
                   </th>
                 </tr>
               </thead>
@@ -250,6 +317,7 @@ export default async function ReportsPage({
                     <td className={numClass}>{formatZAR(y.billedCents)}</td>
                     <td className={numClass}>{formatZAR(y.receivedCents)}</td>
                     <td className={numClass}>{formatZAR(y.staffCostCents)}</td>
+                    <td className={numClass}>{formatZAR(y.expensesCents)}</td>
                     <td className={numClass}>{formatZAR(y.leftCents)}</td>
                   </tr>
                 ))}

@@ -42,6 +42,7 @@ const NEW_FOR_MANAGEMENT = [
   "/jobs/routes/moves",
   "/expenses",
 ];
+const NEW_FOR_OWNER_FIRST = ["/dashboard"];
 const NEW_FOR_OWNER_ONLY = [
   "/reports/export",
   "/wages/workers",
@@ -52,6 +53,7 @@ const NEW_FOR_OWNER_ONLY = [
 describe("buildNav: who sees which groups", () => {
   it("gives the owner every group", () => {
     expect(labels("OWNER")).toEqual([
+      "Dashboard",
       "My day",
       "Customers",
       "Sales",
@@ -92,6 +94,7 @@ describe("buildNav: which links each role can reach", () => {
       ...OLD_FOR_MANAGEMENT,
       ...OLD_FOR_OWNER_ONLY,
       ...NEW_FOR_MANAGEMENT,
+      ...NEW_FOR_OWNER_FIRST,
       ...NEW_FOR_OWNER_ONLY,
     ].sort();
     expect(hrefs("OWNER")).toEqual(expected);
@@ -110,8 +113,18 @@ describe("buildNav: which links each role can reach", () => {
 
   it("never gives a manager anything under wages, reports or settings", () => {
     for (const href of hrefs("MANAGER")) {
-      expect(href).not.toMatch(/^\/(wages|reports|settings)(\/|$)/);
+      expect(href).not.toMatch(/^\/(wages|reports|settings|dashboard)(\/|$)/);
     }
+  });
+
+  it("puts Dashboard first, as a plain link, for the owner only", () => {
+    expect(buildNav("OWNER", 0)[0]).toEqual({
+      kind: "link",
+      label: "Dashboard",
+      href: "/dashboard",
+    });
+    expect(hrefs("MANAGER")).not.toContain("/dashboard");
+    expect(hrefs("CREW")).not.toContain("/dashboard");
   });
 
   it("keeps every link the old flat menu had, for the roles that had it", () => {

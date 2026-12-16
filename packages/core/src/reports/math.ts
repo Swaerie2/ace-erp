@@ -2,7 +2,9 @@
 // African dates), money is whole cents.
 
 import { addMonths, firstDayOf, isMonthString, monthOf } from "../invoices/dates";
+import { formatZAR } from "../money";
 import { fromDateString, todaySA } from "../quotes/reference";
+import { UNNAMED_CATEGORY } from "./labels";
 
 /** How many months the picker offers: the current month and the 35 before it. */
 export const REPORT_MONTHS_BACK = 36;
@@ -96,6 +98,9 @@ export type Debtor = {
 export type OwedSummary = {
   totalCents: number;
   invoiceCount: number;
+  /** The part of the total that is past its due date (the three late buckets together). */
+  lateCents: number;
+  lateCount: number;
   buckets: OwedBucket[];
   debtors: Debtor[];
 };
@@ -117,10 +122,16 @@ export function owedNow(
   const debtors = new Map<string, Debtor>();
   let totalCents = 0;
   let invoiceCount = 0;
+  let lateCents = 0;
+  let lateCount = 0;
   for (const inv of invoices) {
     const balance = inv.totalCents - (allocated.get(inv.id) ?? 0);
     if (balance <= 0) continue;
     const late = daysLate(inv.dueDate, today);
+    if (late > 0) {
+      lateCents += balance;
+      lateCount += 1;
+    }
     const bucket = buckets.get(ageingBucket(late));
     if (bucket) {
       bucket.amountCents += balance;
@@ -148,6 +159,8 @@ export function owedNow(
   return {
     totalCents,
     invoiceCount,
+    lateCents,
+    lateCount,
     buckets: AGEING_BUCKETS.map((key) => buckets.get(key) ?? { key, amountCents: 0, count: 0 }),
     debtors: sorted.slice(0, Math.max(0, top)),
   };
@@ -164,6 +177,8 @@ export type YearInputs = {
     netCents: number;
   }[];
   commission: readonly { payDate: string; commissionCents: number }[];
+  /** Expenses that are not voided, grouped by the day they were spent. */
+  expenses: readonly { spentOn: string; amountCents: number; count: number }[];
 };
 
 export type MonthFigures = {
@@ -180,7 +195,10 @@ export type MonthFigures = {
   statementCount: number;
   /** Gross wages plus employer UIF plus commission. */
   staffCostCents: number;
-  /** Received less staff cost. */
+  /** Expenses that are not voided, by the date spent. */
+  expensesCents: number;
+  expenseCount: number;
+  /** Received less staff cost less expenses: a rough cash guide. */
   leftCents: number;
 };
 
@@ -202,6 +220,8 @@ export function assembleYear(endMonth: string, inputs: YearInputs): MonthFigures
         paySheetCount: 0,
         statementCount: 0,
         staffCostCents: 0,
+        expensesCents: 0,
+        expenseCount: 0,
         leftCents: 0,
       },
     ]),
@@ -232,9 +252,15 @@ export function assembleYear(endMonth: string, inputs: YearInputs): MonthFigures
     m.commissionCents += c.commissionCents;
     m.statementCount += 1;
   }
+  for (const e of inputs.expenses) {
+    const m = months.get(monthOf(e.spentOn));
+    if (!m) continue;
+    m.expensesCents += e.amountCents;
+    m.expenseCount += e.count;
+  }
   for (const m of months.values()) {
     m.staffCostCents = m.grossCents + m.uifEmployerCents + m.commissionCents;
-    m.leftCents = m.receivedCents - m.staffCostCents;
+    m.leftCents = m.receivedCents - m.staffCostCents - m.expensesCents;
   }
   return [...months.values()];
 }
@@ -253,4 +279,111 @@ export function clientCounts(
     }
   }
   return out;
+}
+
+export type ExpenseCategoryFigure = {
+  categoryId: string;
+  name: string;
+  amountCents: number;
+  count: number;
+};
+export type ReportExpenses = {
+  totalCents: number;
+  count: number;
+  byCategory: ExpenseCategoryFigure[];
+};
+
+/** The month's expenses by category, largest first (ties by name, then id, so the order never wobbles). */
+export function expensesByCategory(
+  rows: readonly { categoryId: string; amountCents: number; count: number }[],
+  names: ReadonlyMap<string, string>,
+): ReportExpenses {
+  const byCategory = rows
+    .map((r) => ({
+      categoryId: r.categoryId,
+      name: names.get(r.categoryId) ?? UNNAMED_CATEGORY,
+      amountCents: r.amountCents,
+      count: r.count,
+    }))
+    .sort(
+      (a, b) =>
+        b.amountCents - a.amountCents ||
+        a.name.localeCompare(b.name) ||
+        (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0),
+    );
+  return {
+    totalCents: byCategory.reduce((s, c) => s + c.amountCents, 0),
+    count: byCategory.reduce((s, c) => s + c.count, 0),
+    byCategory,
+  };
+}
+
+/**
+ * `part` as a whole percent of `whole`, half up, in whole numbers only (no floating point on money). No answer
+ * (null) when `whole` is zero or below or `part` is below zero.
+ */
+export function wholePercent(part: number, whole: number): number | null {
+  if (whole <= 0 || part < 0) return null;
+  return Math.floor((part * 200 + whole) / (whole * 2));
+}
+
+export const COMPARED_FIGURES = [
+  "billed",
+  "collected",
+  "expenses",
+  "staffCosts",
+  "leftOver",
+] as const;
+export type ComparedFigure = (typeof COMPARED_FIGURES)[number];
+export type FigureChange = {
+  key: ComparedFigure;
+  nowCents: number;
+  lastMonthCents: number;
+  /** Now less last month. */
+  differenceCents: number;
+  direction: "up" | "down" | "same";
+};
+
+const FIGURE_OF: Record<ComparedFigure, (m: MonthFigures) => number> = {
+  billed: (m) => m.billedCents,
+  collected: (m) => m.receivedCents,
+  expenses: (m) => m.expensesCents,
+  staffCosts: (m) => m.staffCostCents,
+  leftOver: (m) => m.leftCents,
+};
+
+/** The last month in `year` (the chosen one) against the month before it. */
+export function compareWithLastMonth(
+  year: readonly MonthFigures[],
+): Record<ComparedFigure, FigureChange> {
+  const now = year.at(-1);
+  const last = year.at(-2);
+  if (!now || !last) throw new Error("Two months are needed to compare.");
+  const one = (key: ComparedFigure): FigureChange => {
+    const nowCents = FIGURE_OF[key](now);
+    const lastMonthCents = FIGURE_OF[key](last);
+    const differenceCents = nowCents - lastMonthCents;
+    return {
+      key,
+      nowCents,
+      lastMonthCents,
+      differenceCents,
+      direction: differenceCents > 0 ? "up" : differenceCents < 0 ? "down" : "same",
+    };
+  };
+  return {
+    billed: one("billed"),
+    collected: one("collected"),
+    expenses: one("expenses"),
+    staffCosts: one("staffCosts"),
+    leftOver: one("leftOver"),
+  };
+}
+
+/** "R200.00 more than October 2099 (R1,000.00)", "... less than ..." or "The same as October 2099 (...)". */
+export function changeWords(change: FigureChange, lastMonthLabel: string): string {
+  const last = `${lastMonthLabel} (${formatZAR(change.lastMonthCents)})`;
+  if (change.direction === "same") return `The same as ${last}`;
+  const word = change.direction === "up" ? "more" : "less";
+  return `${formatZAR(Math.abs(change.differenceCents))} ${word} than ${last}`;
 }

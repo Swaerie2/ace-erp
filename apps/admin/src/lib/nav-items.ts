@@ -116,6 +116,8 @@ export function buildNav(role: StaffRole, waitingReports: number): NavEntry[] {
   ];
 
   return [
+    // The owner's home page comes first (owner only; the page checks for the owner itself).
+    ...(owner ? [link("Dashboard", "/dashboard")] : []),
     link("My day", "/day"),
     link("Customers", "/customers"),
     ...groups.filter((entry): entry is NavGroup => entry !== null),

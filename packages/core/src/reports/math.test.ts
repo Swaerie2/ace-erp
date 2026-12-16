@@ -1,9 +1,14 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ageingBucket,
   assembleYear,
+  changeWords,
   clientCounts,
+  compareWithLastMonth,
   daysLate,
+  expensesByCategory,
   monthDateRange,
   monthInstantRange,
   owedNow,
@@ -11,7 +16,9 @@ import {
   REPORT_MONTHS_BACK,
   reportMonthChoices,
   saMonthOf,
+  wholePercent,
   yearMonths,
+  type MonthFigures,
   type OpenInvoice,
 } from "./math";
 
@@ -112,6 +119,8 @@ describe("what is owed now", () => {
     const o = owedNow([], new Map(), today);
     expect(o.totalCents).toBe(0);
     expect(o.invoiceCount).toBe(0);
+    expect(o.lateCents).toBe(0);
+    expect(o.lateCount).toBe(0);
     expect(o.buckets.map((b) => b.amountCents)).toEqual([0, 0, 0, 0]);
     expect(o.debtors).toEqual([]);
   });
@@ -133,6 +142,8 @@ describe("what is owed now", () => {
     );
     expect(o.totalCents).toBe(6000 + 5000);
     expect(o.invoiceCount).toBe(2);
+    expect(o.lateCents).toBe(5000);
+    expect(o.lateCount).toBe(1);
     expect(o.debtors).toEqual([
       { customerId: "c1", owedCents: 11000, invoiceCount: 2, oldestDaysLate: 30 },
     ]);
@@ -158,6 +169,8 @@ describe("what is owed now", () => {
       { key: "LATE_61_PLUS", amountCents: 600, count: 1 },
     ]);
     expect(o.totalCents).toBe(2100);
+    expect(o.lateCents).toBe(2000);
+    expect(o.lateCount).toBe(5);
     expect(o.debtors[0]?.oldestDaysLate).toBe(61);
   });
 
@@ -184,14 +197,16 @@ describe("the twelve months", () => {
       payments: [],
       paySheets: [],
       commission: [],
+      expenses: [],
     });
     expect(year).toHaveLength(12);
     expect(year.every((m) => m.billedCents === 0 && m.leftCents === 0)).toBe(true);
+    expect(year.every((m) => m.expensesCents === 0 && m.expenseCount === 0)).toBe(true);
     expect(year[0]?.month).toBe("2026-01");
     expect(year.at(-1)?.month).toBe("2026-12");
   });
 
-  it("puts each amount in its month and works out staff cost and what is left", () => {
+  it("puts each amount in its month and works out staff cost, expenses and what is left", () => {
     const year = assembleYear("2027-01", {
       invoices: [
         // 23:30 UTC on 31 December is 1 January in South Africa.
@@ -213,6 +228,13 @@ describe("the twelve months", () => {
         // A month with only a clawback: commission goes below zero.
         { payDate: "2026-12-15", commissionCents: -300 },
       ],
+      expenses: [
+        { spentOn: "2027-01-01", amountCents: 100, count: 1 },
+        { spentOn: "2027-01-31", amountCents: 400, count: 2 },
+        { spentOn: "2026-12-31", amountCents: 250, count: 1 },
+        // Before the twelve months (they start in February 2026): ignored.
+        { spentOn: "2026-01-31", amountCents: 99999, count: 9 },
+      ],
     });
     const jan = year.at(-1);
     const dec = year.at(-2);
@@ -229,7 +251,9 @@ describe("the twelve months", () => {
       paySheetCount: 2,
       statementCount: 1,
       staffCostCents: 4840,
-      leftCents: 2160,
+      expensesCents: 500,
+      expenseCount: 3,
+      leftCents: 1660,
     });
     expect(dec).toMatchObject({
       month: "2026-12",
@@ -238,9 +262,12 @@ describe("the twelve months", () => {
       receivedCents: 1000,
       commissionCents: -300,
       staffCostCents: -300,
-      leftCents: 1300,
+      expensesCents: 250,
+      expenseCount: 1,
+      leftCents: 1050,
     });
     expect(year.reduce((s, m) => s + m.billedCents, 0)).toBe(12000);
+    expect(year.reduce((s, m) => s + m.expensesCents, 0)).toBe(750);
   });
 });
 
@@ -253,5 +280,144 @@ describe("client counts", () => {
       ]),
     ).toEqual({ LEAD: 1, ACTIVE: 4, PAUSED: 0, ARCHIVED: 0 });
     expect(clientCounts([])).toEqual({ LEAD: 0, ACTIVE: 0, PAUSED: 0, ARCHIVED: 0 });
+  });
+});
+
+const fig = (month: string, over: Partial<MonthFigures> = {}): MonthFigures => ({
+  month,
+  billedCents: 0,
+  billedCount: 0,
+  receivedCents: 0,
+  receivedCount: 0,
+  grossCents: 0,
+  uifEmployerCents: 0,
+  netCents: 0,
+  commissionCents: 0,
+  paySheetCount: 0,
+  statementCount: 0,
+  staffCostCents: 0,
+  expensesCents: 0,
+  expenseCount: 0,
+  leftCents: 0,
+  ...over,
+});
+
+describe("expenses by category", () => {
+  const names = new Map([
+    ["c1", "Diesel"],
+    ["c2", "Tools"],
+    ["c3", "Insurance"],
+    ["c4", "Airtime"],
+  ]);
+
+  it("is empty with no rows", () => {
+    expect(expensesByCategory([], names)).toEqual({ totalCents: 0, count: 0, byCategory: [] });
+  });
+
+  it("puts the largest first, then by name, then by id, and adds up", () => {
+    const r = expensesByCategory(
+      [
+        { categoryId: "c1", amountCents: 500, count: 2 },
+        { categoryId: "c2", amountCents: 900, count: 1 },
+        { categoryId: "c3", amountCents: 500, count: 1 },
+        { categoryId: "c4", amountCents: 500, count: 3 },
+      ],
+      names,
+    );
+    expect(r.byCategory.map((c) => c.name)).toEqual(["Tools", "Airtime", "Diesel", "Insurance"]);
+    expect(r.totalCents).toBe(2400);
+    expect(r.count).toBe(7);
+    expect(r.byCategory[0]).toEqual({
+      categoryId: "c2",
+      name: "Tools",
+      amountCents: 900,
+      count: 1,
+    });
+  });
+
+  it("names a category it cannot find plainly", () => {
+    const r = expensesByCategory([{ categoryId: "gone", amountCents: 1, count: 1 }], names);
+    expect(r.byCategory[0]?.name).toBe("Unnamed category");
+  });
+});
+
+describe("whole percent, half up", () => {
+  it("has no answer when the whole is zero or below, or the part is below zero", () => {
+    expect(wholePercent(0, 0)).toBeNull();
+    expect(wholePercent(500, 0)).toBeNull();
+    expect(wholePercent(5, -10)).toBeNull();
+    expect(wholePercent(-1, 10)).toBeNull();
+  });
+
+  it("rounds half up to a whole percent", () => {
+    expect(wholePercent(0, 100)).toBe(0);
+    expect(wholePercent(1, 2)).toBe(50);
+    expect(wholePercent(1, 3)).toBe(33);
+    expect(wholePercent(2, 3)).toBe(67);
+    expect(wholePercent(1, 200)).toBe(1); // 0.5 goes up
+    expect(wholePercent(1, 201)).toBe(0); // 0.497 goes down
+    expect(wholePercent(199, 200)).toBe(100); // 99.5 goes up
+    expect(wholePercent(1, 400)).toBe(0);
+    expect(wholePercent(150, 100)).toBe(150); // more collected than billed
+    expect(wholePercent(123_456_789_00, 123_456_789_00)).toBe(100);
+  });
+});
+
+describe("this month against last month", () => {
+  const year = [
+    ...Array.from({ length: 10 }, (_, i) => fig(`2098-${String(i + 1).padStart(2, "0")}`)),
+    fig("2099-10", {
+      billedCents: 1000,
+      receivedCents: 800,
+      expensesCents: 300,
+      staffCostCents: 200,
+      leftCents: 300,
+    }),
+    fig("2099-11", {
+      billedCents: 1500,
+      receivedCents: 800,
+      expensesCents: 100,
+      staffCostCents: 900,
+      leftCents: -200,
+    }),
+  ];
+
+  it("compares the last month in the list with the one before it", () => {
+    const c = compareWithLastMonth(year);
+    expect(c.billed).toEqual({
+      key: "billed",
+      nowCents: 1500,
+      lastMonthCents: 1000,
+      differenceCents: 500,
+      direction: "up",
+    });
+    expect(c.collected).toMatchObject({ differenceCents: 0, direction: "same" });
+    expect(c.expenses).toMatchObject({ nowCents: 100, differenceCents: -200, direction: "down" });
+    expect(c.staffCosts).toMatchObject({ nowCents: 900, lastMonthCents: 200, direction: "up" });
+    expect(c.leftOver).toMatchObject({
+      nowCents: -200,
+      lastMonthCents: 300,
+      differenceCents: -500,
+    });
+  });
+
+  it("needs two months", () => {
+    expect(() => compareWithLastMonth([fig("2099-11")])).toThrow();
+  });
+
+  it("says the change in plain words", () => {
+    const c = compareWithLastMonth(year);
+    expect(changeWords(c.billed, "October 2099")).toBe("R5.00 more than October 2099 (R10.00)");
+    expect(changeWords(c.expenses, "October 2099")).toBe("R2.00 less than October 2099 (R3.00)");
+    expect(changeWords(c.collected, "October 2099")).toBe("The same as October 2099 (R8.00)");
+    expect(changeWords(c.leftOver, "October 2099")).toBe("R5.00 less than October 2099 (R3.00)");
+  });
+});
+
+describe("the report words", () => {
+  it("hold no dash characters", () => {
+    for (const f of ["labels.ts", "math.ts"]) {
+      expect(readFileSync(join(__dirname, f), "utf8")).not.toMatch(/[\u2013\u2014]/);
+    }
   });
 });
