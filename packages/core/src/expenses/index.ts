@@ -54,3 +54,5 @@ export {
   updateMonthlyExpense,
   type MonthlyExpenseView,
 } from "./monthly";
+export { supabaseExpenseSlipStorage } from "./slip-bucket";
+export { readExpenseSlip, setExpenseSlip } from "./slips";

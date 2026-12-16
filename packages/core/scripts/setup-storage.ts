@@ -1,5 +1,5 @@
 /**
- * Creates the PRIVATE storage buckets for job photos and check-in selfies in the Supabase project, if they are not there yet:
+ * Creates the PRIVATE storage buckets for job photos, check-in selfies and expense slips in the Supabase project, if they are not there yet:
  *
  *     npm run storage:setup -w @ace/core
  *
@@ -10,6 +10,7 @@
 import path from "node:path";
 import { config } from "dotenv";
 import { ATTENDANCE_BUCKET, ATTENDANCE_PHOTO_MAX_BYTES } from "../src/attendance/config";
+import { EXPENSE_SLIP_BUCKET, SLIP_MAX_BYTES } from "../src/expenses/config";
 import { PHOTO_BUCKET } from "../src/jobs/config";
 import { PHOTO_MAX_BYTES } from "../src/jobs/photo-rules";
 import { getSupabaseAdmin } from "../src/supabase-admin";
@@ -71,6 +72,8 @@ async function main() {
 
   await ensureBucket(supabase, PHOTO_BUCKET, PHOTO_MAX_BYTES);
   await ensureBucket(supabase, ATTENDANCE_BUCKET, ATTENDANCE_PHOTO_MAX_BYTES);
+  // Expense slips are kept for 5 years (tax records). Nothing in the app ever removes one.
+  await ensureBucket(supabase, EXPENSE_SLIP_BUCKET, SLIP_MAX_BYTES);
 }
 
 main().catch(() => {
