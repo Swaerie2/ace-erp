@@ -53,7 +53,7 @@ window (never into chat or a file), and the live keys are kept only in the Verce
 
 ### Phase B: the live database
 
-All 19 migrations must be applied to the **empty** live database, in this order. One command does it, and it applies
+All 20 migrations must be applied to the **empty** live database, in this order. One command does it, and it applies
 them in order by itself:
 
 1. `20261118000000_init`
@@ -75,6 +75,7 @@ them in order by itself:
 17. `20261215120000_attendance`
 18. `20261216120000_wages`
 19. `20261217120000_commission`
+20. `20261218120000_expenses`
 
 The database must be ready **before** either app is deployed. Your terminal window holds the live address only while
 it stays open; nothing is written to a file, and the development settings file never overrides these values.
@@ -94,7 +95,7 @@ npm run db:deploy
 ```
 
 - [ ] **You:** tell Claude the result (success or the error text, with no passwords in it). Close the window.
-- [ ] **Claude:** gives you read-only check queries to paste in the Supabase SQL editor: all 19 migrations are
+- [ ] **Claude:** gives you read-only check queries to paste in the Supabase SQL editor: all 20 migrations are
       recorded, every table has Row Level Security on, and the `anon` and `authenticated` logins (and PUBLIC) have no
       access to any table. You paste the results back; Claude checks them.
 - [ ] **You:** give the client portal its own database login. In the Supabase SQL editor, type this yourself with a new
@@ -138,8 +139,12 @@ npm run staff:create
 
 ### Phase C: private storage buckets
 
-Two private buckets are needed: `job-photos` (JPEG only, at most 1 MB a file) and `attendance-photos` (JPEG only,
-at most 600,000 bytes a file). They must never be public.
+Three private buckets are needed. They must never be public.
+
+- `job-photos`: JPEG only, at most 1 MB a file.
+- `attendance-photos`: JPEG only, at most 600,000 bytes a file.
+- `expense-slips`: expense slip photos. Private, JPEG only, at most 1 MB a file. Kept for 5 years (tax
+  records); never empty it. `npm run storage:setup -w @ace/core` creates it with the others.
 
 - [ ] **You:** open a new terminal window, then set the two values it needs (the same project URL and secret key as
       above):
@@ -152,16 +157,16 @@ $env:NEXT_PUBLIC_SUPABASE_URL = Read-Host "Paste the Supabase project URL"
 $env:SUPABASE_SERVICE_ROLE_KEY = Read-Host "Paste the secret (service role) key"
 ```
 
-- [ ] **You:** create both buckets. The command refuses to touch a bucket that is public, and leaves an existing
+- [ ] **You:** create all three buckets. The command refuses to touch a bucket that is public, and leaves an existing
       private one alone.
 
 ```powershell
 npm run storage:setup -w @ace/core
 ```
 
-- [ ] **You:** close the window. (Alternative: create the two buckets by hand in the Supabase dashboard with the same
+- [ ] **You:** close the window. (Alternative: create the three buckets by hand in the Supabase dashboard with the same
       settings.)
-- [ ] **Claude:** checks that both buckets are private: a photo address opened without signing in must fail.
+- [ ] **Claude:** checks that all three buckets are private: a photo address opened without signing in must fail.
 
 ### Phase D: environment variables
 
@@ -234,6 +239,13 @@ Sign in as the owner. The pages are in the menu or at the address shown.
       employee, 1% employer) and how long selfies are kept (default 2 months).
 - [ ] **Commission settings** (`/wages/settings`): leave commission **off** until you have read decisions 1 and 2 in
       section 3. It stays off until both a manager and a start date are set.
+- [ ] **Expenses:** open Money, Expenses, Monthly expenses and add the fixed monthly costs (insurance, phone
+      contracts and so on) with their first month. Check the categories under Expenses, Categories.
+- [ ] **Expenses, the slip rule:** tell the manager that diesel and petrol need a photo of the slip, every time. He
+      can fix his own entry only on the day he logged it; after that, the owner does.
+- [ ] **Expenses, what is not included:** the system does not read the slip photos for you yet (that is stage 10b and
+      needs an `ANTHROPIC_API_KEY`), and the owner Dashboard comes in stage 10c. Neither is part of this go-live. Slip
+      photos are kept for 5 years (tax records); never empty the `expense-slips` bucket.
 - [ ] **Brought in by** (on each customer): set it only for clients the manager really brought in, and only where
       their first year should start at the first invoice issued in this system. Everyone else stays on the owner.
 

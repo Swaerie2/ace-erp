@@ -51,6 +51,7 @@ Each module is built, tested and approved before the next begins.
 | 7   | Route optimization               | 7a, 7b and 7c built: route places (positions, allowed days and times, drive and walk times from Google); the day plan (one bakkie, joint visits, the Plan page, the next stop on the phone); route moves (changes of weekday or team)          |
 | 8   | Attendance, wages and commission | 8a, 8b and 8c built: daily check in and out by PIN with selfie and location (done by the manager); fortnightly pay sheets with UIF, payslips and pay lines; manager commission statements (owner only)                                         |
 | 9+  | Extras                           | 9a Reports and 9b accounting export built; card payments, field app and WhatsApp still to do                                                                                                                                                   |
+| 10a | Expenses                         | Done (branch `expenses-10a`): log with slip photo, monthly expenses, categories                                                                                                                                                                |
 
 Requirements carried forward to later modules:
 
@@ -1763,6 +1764,40 @@ migration. The manager and crew cannot open the page or any of the downloads.
 - The wages and commission files hold staff pay details; the page says so.
 - The reasons payments were voided are not exported.
 - Paid to date, balances and statuses are as they stand at the moment of download, not as at the end of the range.
+
+## Module 10a: Expenses
+
+The owner and the manager log business expenses from a phone; the owner sees, filters, totals, changes and
+voids them, and sets up monthly expenses that add themselves. Reading the slip photo by machine (10b, needs an
+`ANTHROPIC_API_KEY`) and the owner Dashboard (10c) are not part of this module.
+
+- **Code:** `packages/core/src/expenses/` (pure rules in `rules.ts` and `months.ts`, zod in `schemas.ts`,
+  `categories.ts`, `expenses.ts`, `monthly.ts`, `slips.ts`, the bucket in `slip-bucket.ts`). Pages under
+  `apps/admin/src/app/(staff)/expenses/`; uploads through `POST /api/expenses` and
+  `/api/expenses/<id>/slip` (GET shows the slip). One menu link, Expenses, under Money (owner and manager); the
+  owner reaches Monthly expenses and Categories through tabs on the Expenses page.
+- **Tables:** `expense_categories` (nine seeded; switched off, never deleted), `expenses` (never deleted;
+  voided with a reason; `forMonth` and the unique key `(monthlyExpenseId, forMonth)` stop a month being
+  added twice), `monthly_expenses` (never deleted; switching off is final). RLS on, `anon` and
+  `authenticated` revoked, nothing granted to `ace_portal`. Guard triggers refuse deletes and changes to a
+  voided expense's amount or category.
+- **Who:** owner everything; manager logs (date up to 60 days back, never ahead), sees only what he logged
+  today, fixes his own entry the same day (date stays or becomes today), adds a slip to it. Every core entry
+  point asserts its role first (`roles.test.ts` scans for it).
+- **Slips:** private bucket `expense-slips`, JPEG only. The phone redraws the photo (long side 1600, at most
+  1 MB, rotation applied, so no place or time data survives) and the server runs `cleanJpeg` again. A
+  replaced slip keeps its old file. Slips are kept 5 years (tax records); nothing removes them.
+- **Monthly generation:** lazy, when the owner opens `/expenses` or `/expenses/monthly` (10c adds the
+  Dashboard and Reports). `generateDueMonthlyExpenses` holds advisory lock salt 12
+  (`hashtextextended('expenses', 12)`); salts 6 to 11 belong to earlier modules. A change or switch off first
+  adds every month already due with the old values.
+- **Audit:** `expense.created`, `expense.generated`, `expense.edited` (field names; old and new values except
+  the note), `expense.voided`, `expense.slip_added`, `expense.slip_replaced`, `expense_monthly.created`,
+  `expense_monthly.changed`, `expense_monthly.switched_off`, `expense_category.created`,
+  `expense_category.changed`.
+- **Known limits:** a slip file whose row could not be written is removed on a best-effort basis; a file
+  that cannot be removed then stays as an orphan in the private bucket. Totals are per month; the profit view
+  comes in 10b.
 
 ## Staff menu
 
