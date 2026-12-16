@@ -19,7 +19,7 @@ import { requireStaff } from "@/lib/auth";
 import { EXPENSE_ERROR_NOTICES } from "@/lib/expense-notice";
 import { PendingButton } from "../../../invoices/pending-button";
 import { backLinkClass, cardClass } from "../../../jobs/ui";
-import { addDueMonthlyOrBusy } from "../../generate-due";
+import { addDueMonthlyOrBusy } from "@/lib/expense-generate";
 import { switchOffMonthlyAction, updateMonthlyAction } from "../actions";
 import { MonthlyForm } from "../monthly-form";
 

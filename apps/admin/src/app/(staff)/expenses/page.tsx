@@ -19,7 +19,7 @@ import { EXPENSE_ERROR_NOTICES } from "@/lib/expense-notice";
 import { first } from "@/lib/search-params";
 import { cardClass, primaryLinkClass } from "../jobs/ui";
 import { ExpensesNav } from "./expenses-nav";
-import { addDueMonthlyOrBusy } from "./generate-due";
+import { addDueMonthlyOrBusy } from "@/lib/expense-generate";
 
 type Param = string | string[] | undefined;
 
@@ -89,7 +89,7 @@ export default async function ExpensesPage({
   }
 
   // The owner's view adds the monthly expenses that are due first (safe to repeat). It takes a lock, so it
-  // runs inside a transaction (inTx, see generate-due.ts). When the database is busy the list still shows.
+  // runs inside a transaction (inTx, see lib/expense-generate.ts). When the database is busy the list still shows.
   const busy = await addDueMonthlyOrBusy(actor);
   const list = await listExpenses(getDb(), actor, {
     month: first(sp.month) ?? null,
