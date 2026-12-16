@@ -52,6 +52,7 @@ Each module is built, tested and approved before the next begins.
 | 8   | Attendance, wages and commission | 8a, 8b and 8c built: daily check in and out by PIN with selfie and location (done by the manager); fortnightly pay sheets with UIF, payslips and pay lines; manager commission statements (owner only)                                         |
 | 9+  | Extras                           | 9a Reports and 9b accounting export built; card payments, field app and WhatsApp still to do                                                                                                                                                   |
 | 10a | Expenses                         | 10a built: log with slip photo, monthly expenses, categories                                                                                                                                                                                   |
+| 10c | Owner dashboard                  | 10c built: the owner's home page with Billed, Collected, Still outstanding, Expenses, Staff costs and Left over against last month, and a 12 month strip                                                                                       |
 
 Requirements carried forward to later modules:
 
@@ -1691,11 +1692,16 @@ no migration. The manager and crew cannot open it (the page and the core both ch
      wages, employer UIF and net pay (added up from the frozen pay sheet lines). Approved or paid commission
      statements with a pay date in the month: the commission (clawback lines reduce it). Drafts are not counted.
   6. **The last 12 months**, oldest first, ending at the picked month: Billed, Received, Staff cost (gross wages,
-     employer UIF and commission, by pay date) and Left after staff costs (Received less Staff cost), with the
-     note that it is a rough guide only and leaves out other costs such as fuel, tools and the bakkie.
+     employer UIF and commission, by pay date), Expenses and Left over, where Left over is Received less Staff
+     cost less Expenses (changed in 10c; it was Received less Staff cost), with the note "A rough guide to cash
+     left. It does not include tax, assets or money owed to suppliers."
+  7. **Expenses in the month:** the total of expenses that are not voided, by the date spent, by category (largest
+     first), with a link to the owner's expense list.
 - **Safety.** `getBusinessReport` starts with `assertRole(actor, OWNER_ONLY)` before it reads anything. The page
   calls `requireStaff(["OWNER"])`, and a source scan test (`reports/owner-only.test.ts`) fails if any page, route
   or action under `reports/` stops checking for the owner, or if the Reports menu link stops being owner only.
+  Opening Reports first adds the monthly expenses that are due (`addDueMonthlyOrBusy`,
+  `apps/admin/src/lib/expense-generate.ts`); when the database is busy the page still shows, with a notice.
 - **Reads.** Grouped and narrow: payments, pay sheet lines, commission lines, customers and visits are grouped in
   the database; invoices are read with only the few columns needed (never their lines).
 - **Where the code lives.** `packages/core/src/reports/` (math, labels, store, business) and the page in
@@ -1769,7 +1775,7 @@ migration. The manager and crew cannot open the page or any of the downloads.
 
 The owner and the manager log business expenses from a phone; the owner sees, filters, totals, changes and
 voids them, and sets up monthly expenses that add themselves. Reading the slip photo by machine (10b, needs an
-`ANTHROPIC_API_KEY`) and the owner Dashboard (10c) are not part of this module.
+`ANTHROPIC_API_KEY`) is not part of this module.
 
 - **Code:** `packages/core/src/expenses/` (pure rules in `rules.ts` and `months.ts`, zod in `schemas.ts`,
   `categories.ts`, `expenses.ts`, `monthly.ts`, `slips.ts`, the bucket in `slip-bucket.ts`). Pages under
@@ -1787,8 +1793,8 @@ voids them, and sets up monthly expenses that add themselves. Reading the slip p
 - **Slips:** private bucket `expense-slips`, JPEG only. The phone redraws the photo (long side 1600, at most
   1 MB, rotation applied, so no place or time data survives) and the server runs `cleanJpeg` again. A
   replaced slip keeps its old file. Slips are kept 5 years (tax records); nothing removes them.
-- **Monthly generation:** lazy, when the owner opens `/expenses` or `/expenses/monthly` (10c adds the
-  Dashboard and Reports). `generateDueMonthlyExpenses` holds advisory lock salt 12
+- **Monthly generation:** lazy, when the owner opens `/expenses`, `/expenses/monthly`, the Dashboard or
+  Reports. `generateDueMonthlyExpenses` holds advisory lock salt 12
   (`hashtextextended('expenses', 12)`); salts 6 to 11 belong to earlier modules. A change or switch off first
   adds every month already due with the old values.
 - **Audit:** `expense.created`, `expense.generated`, `expense.edited` (field names; old and new values except
@@ -1799,17 +1805,62 @@ voids them, and sets up monthly expenses that add themselves. Reading the slip p
   that cannot be removed then stays as an orphan in the private bucket. If the connection drops exactly as a
   slip is being saved, the database may keep the entry while the new slip file was already removed, so the
   owner should check an entry that shows no slip after an error (very rare). `/expenses` lists the last 36
-  months; an entry dated before that is reachable only by its direct link. Totals are per month; the profit
-  view comes in 10c (the owner Dashboard).
+  months; an entry dated before that is reachable only by its direct link. Totals are per month; the Dashboard
+  (10c) shows the month's expenses against money collected.
+
+## Module 10c: Owner dashboard
+
+Stage 10c gives the owner a Dashboard at `/dashboard`: one page that answers "how is the business doing this
+month?". It is read only, adds no table and needs no migration.
+
+- **Who and where.** Owner only. It is the owner's landing page after signing in (`homePathFor` in
+  `apps/admin/src/lib/home.ts`; `(staff)/page.tsx` sends the owner here) and the first link in his menu. The
+  manager and crew still land on Customers, do not see the link and are refused if they open the address.
+- **The month.** The same small month form as Reports (`?month=YYYY-MM`, the current month and the 35 before it;
+  anything else shows the current month).
+- **The figures.** Money is whole cents shown as rand; dates are South African dates.
+  1. **Billed:** ISSUED invoices (not draft, not void) with an issue date in the month, with the count.
+  2. **Collected:** payments that are not voided, by the date received, with the count and, when something was
+     billed, a whole percent of Billed (half up; no percentage when Billed is zero).
+  3. **Still outstanding:** what customers owe as at today, whatever month is picked: the total, the late part
+     (due date before today, with its count) and the four ageing buckets. It has no last month comparison, because
+     it cannot be known for a past day. A link goes to Reports for the list of who owes the most.
+  4. **Expenses:** expenses that are not voided, by the date spent, with the total and each category (largest
+     first), and a link to that month on the owner's expense list.
+  5. **Staff costs:** gross wages, employer UIF and commission, by pay date, as on Reports. Drafts are not counted.
+  6. **Left over:** Collected less Expenses less Staff costs, shown as a rough guide to cash left. It does not
+     include tax, assets or money owed to suppliers.
+- **Against last month.** Billed, Collected, Expenses, Staff costs and Left over each show, in plain words, how
+  they compare with the month before (for example "R200.00 more than October 2099 (R1,000.00)", "less than" or "The
+  same as"). It is taken from the 12 months already read, so there is no extra query. The wording is neutral and
+  has no green or red, because "more" is good for Collected and bad for Expenses.
+- **The 12 months.** A table, oldest first and ending at the picked month (highlighted): Billed, Collected,
+  Expenses, Staff costs and Left over. It slides sideways on a phone.
+- **Safety.** `getBusinessReport` starts with `assertRole(actor, OWNER_ONLY)` before it reads anything. The page
+  calls `requireStaff(["OWNER"])` before it adds the due monthly expenses and before it reads, and a source scan
+  test (`dashboard/owner-only.test.ts`) fails if that order changes, if the manager is named, or if the menu
+  link is shown to anyone but the owner. When the database is busy while the due monthly expenses are added, the
+  figures still show with a notice and the rest appear on the next visit.
+- **Where the code lives.** The maths, words and report are in `packages/core/src/reports/` (`math.ts`,
+  `labels.ts`, `business.ts`; the page does no maths). The page is
+  `apps/admin/src/app/(staff)/dashboard/page.tsx`.
+
+### Known limits
+
+- Still outstanding cannot be shown for a past day (that needs stored snapshots, a later stage).
+- Left over is cash in less cash out recorded here. It is not profit: it leaves out tax, assets, money owed to
+  suppliers and money owed to ACE.
+- Staff costs are by pay date and expenses by the date spent, so a month can look high or low when a pay date or a
+  large purchase falls near its edge.
 
 ## Staff menu
 
-The top menu of the staff app is a row of plain links (My day, Customers) and drop-down groups: Sales, Work, Money,
+The top menu of the staff app is a row of plain links (Dashboard for the owner only, My day, Customers) and drop-down groups: Sales, Work, Money,
 People, Reports and Settings. Reports has its own group because the owner asked for it that way.
 
 - **Where the rules live.** `apps/admin/src/lib/nav-items.ts` is the one place that decides who sees which link
   (`buildNav(role, waitingReports)` returns plain data). A group with no visible items is left out, so a crew member
-  sees only My day and Customers. The menu hides links for convenience only; every page and action still checks the
+  sees only My day and Customers, and only the owner gets the Dashboard link, first in the row. The menu hides links for convenience only; every page and action still checks the
   role itself.
 - **How to add a link.** Add it to `buildNav` under the right group and the right role test, then add the href to the
   lists in `apps/admin/src/lib/nav-items.test.ts`. That test fails if the href has no `page.tsx`, and if a manager
