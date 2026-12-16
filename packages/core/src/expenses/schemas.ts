@@ -28,6 +28,12 @@ const id = (message: string) => z.uuid({ error: message });
 
 /** Rand as typed ("1234.50", "1,234.50", "R1234.5") to whole cents, above 0 and at most R1,000,000. */
 const amount = z.string({ error: E.amountRule }).transform((text, ctx) => {
+  // A comma is only a thousands separator ("1,234.50"); "12,50" is a decimal comma, so refuse it.
+  const plain = text.trim().replace(/^R\s*/i, "");
+  if (plain.includes(",") && !/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(plain)) {
+    ctx.addIssue({ code: "custom", message: E.amountRule });
+    return z.NEVER;
+  }
   let cents: number;
   try {
     cents = randToCents(text);
@@ -58,7 +64,7 @@ const supplier = z
 
 /** An optional note: empty becomes null. */
 const note = z
-  .string()
+  .string({ error: E.noteRule })
   .optional()
   .transform((text, ctx) => {
     const trimmed = (text ?? "").trim();
@@ -71,7 +77,7 @@ const note = z
 
 /** Optional litres as typed, in thousandths; empty becomes null. */
 const litres = z
-  .string()
+  .string({ error: E.litresRule })
   .optional()
   .transform((text, ctx) => {
     const milli = parseLitres(text ?? "");

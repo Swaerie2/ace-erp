@@ -54,6 +54,29 @@ describe("expenseFieldsSchema", () => {
     }
   });
 
+  it("takes a comma only as a thousands separator, never as a decimal mark", () => {
+    for (const bad of ["12,50", "450,00", "1,23", "1,2345", "12,345.5,0", ",500"]) {
+      expect(firstMessage(expenseFieldsSchema.safeParse({ ...GOOD, amount: bad })), bad).toBe(
+        E.amountRule,
+      );
+    }
+    const good: [string, number][] = [
+      ["1,234.50", 123450],
+      ["1,000", 100000],
+      ["999,999", 99999900],
+      ["12.50", 1250],
+      ["R1,234.5", 123450],
+    ];
+    for (const [text, cents] of good) {
+      expect(expenseFieldsSchema.parse({ ...GOOD, amount: text }).amount, text).toBe(cents);
+    }
+  });
+
+  it("gives the plain sentence when note or litres is not text", () => {
+    expect(firstMessage(expenseFieldsSchema.safeParse({ ...GOOD, note: 5 }))).toBe(E.noteRule);
+    expect(firstMessage(expenseFieldsSchema.safeParse({ ...GOOD, litres: 5 }))).toBe(E.litresRule);
+  });
+
   it("names the problem with each other box", () => {
     expect(firstMessage(expenseFieldsSchema.safeParse({ ...GOOD, categoryId: "x" }))).toBe(
       E.categoryNotFound,
