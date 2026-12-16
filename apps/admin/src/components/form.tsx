@@ -49,9 +49,11 @@ export function TextField({
   inputMode,
   autoComplete,
   autoFocus,
+  max,
   ...common
 }: Common & {
   type?: string;
+  max?: string;
   defaultValue?: string | undefined;
   inputMode?: "text" | "tel" | "email" | "numeric" | "decimal" | "url";
   autoComplete?: string;
@@ -67,6 +69,7 @@ export function TextField({
         inputMode={inputMode}
         autoComplete={autoComplete}
         autoFocus={autoFocus}
+        max={max}
         aria-invalid={common.error ? true : undefined}
         className={inputClass}
       />

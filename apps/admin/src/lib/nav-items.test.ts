@@ -40,6 +40,7 @@ const NEW_FOR_MANAGEMENT = [
   "/jobs/routes",
   "/jobs/routes/day",
   "/jobs/routes/moves",
+  "/expenses",
 ];
 const NEW_FOR_OWNER_ONLY = [
   "/reports/export",
@@ -150,6 +151,7 @@ describe("buildNav: the group contents", () => {
       "Invoices",
       "Payments",
       "Statements",
+      "Expenses",
     ]);
     expect(linkLabels(group("OWNER", "Reports").items)).toEqual([
       "Reports",

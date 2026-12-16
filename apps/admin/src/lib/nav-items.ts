@@ -74,6 +74,7 @@ export function buildNav(role: StaffRole, waitingReports: number): NavEntry[] {
               ? link("Payments", "/payments")
               : { ...link("Payments", "/payments"), badge: waiting },
             link("Statements", "/statements"),
+            link("Expenses", "/expenses"),
           ]
         : [],
       waiting,

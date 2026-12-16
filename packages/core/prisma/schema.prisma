@@ -71,6 +71,8 @@ model StaffUser {
   broughtCustomers     Customer[]            @relation("CustomerBroughtBy")
   commissionStatements CommissionStatement[]
   commissionSettings   WagesSettings[]       @relation("CommissionManager")
+  /// Module 10a: expenses this person logged (or whose page view added a monthly expense).
+  expensesLogged       Expense[]             @relation("ExpenseLoggedBy")
 
   @@map("staff_users")
 }
@@ -1621,4 +1623,97 @@ model CommissionLine {
   @@index([customerId])
   @@index([invoiceId])
   @@map("commission_lines")
+}
+
+enum ExpensePaidWith {
+  CASH
+  CARD
+  EFT
+}
+
+enum ExpenseSource {
+  MANUAL
+  MONTHLY
+}
+
+/// Module 10a: what an expense is for. Never deleted (a database trigger); switched off instead. A name is
+/// unique among switched on categories, ignoring case (a partial unique index in the SQL migration).
+model ExpenseCategory {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  slipRequired Boolean  @default(false)
+  asksLitres   Boolean  @default(false)
+  active       Boolean  @default(true)
+  sortOrder    Int
+  createdAt    DateTime @default(now())
+
+  expenses        Expense[]
+  monthlyExpenses MonthlyExpense[]
+
+  @@index([sortOrder])
+  @@map("expense_categories")
+}
+
+/// Module 10a: one business expense. Never deleted: a wrong one is voided with a reason. A monthly row has
+/// `monthlyExpenseId` and `forMonth` (the 1st of its month); the unique key below means a month is never added
+/// twice (Postgres treats NULLs as distinct, so manual rows are not bound by it). CHECKs and a guard trigger
+/// are in the SQL migration.
+model Expense {
+  id               String          @id @default(uuid()) @db.Uuid
+  categoryId       String          @db.Uuid
+  amountCents      Int
+  spentOn          DateTime        @db.Date
+  supplier         String
+  paidWith         ExpensePaidWith
+  /// Thousandths of a litre (fuel only).
+  litresMilli      Int?
+  note             String?
+  /// Storage key in the private `expense-slips` bucket: slips/<expenseId>/<slipId>.jpg.
+  slipKey          String?
+  slipAddedAt      DateTime?
+  source           ExpenseSource   @default(MANUAL)
+  monthlyExpenseId String?         @db.Uuid
+  forMonth         DateTime?       @db.Date
+  loggedById       String          @db.Uuid
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  voidedAt         DateTime?
+  voidReason       String?
+  voidedById       String?         @db.Uuid
+
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  monthlyExpense MonthlyExpense? @relation(fields: [monthlyExpenseId], references: [id], onDelete: Restrict)
+  loggedBy       StaffUser       @relation("ExpenseLoggedBy", fields: [loggedById], references: [id], onDelete: Restrict)
+
+  @@unique([monthlyExpenseId, forMonth])
+  @@index([spentOn])
+  @@index([categoryId])
+  @@index([loggedById, createdAt])
+  @@map("expenses")
+}
+
+/// Module 10a: a fixed expense the system adds by itself every month (owner only). Never deleted; switching it
+/// off is final (a database trigger).
+model MonthlyExpense {
+  id          String          @id @default(uuid()) @db.Uuid
+  name        String
+  supplier    String
+  categoryId  String          @db.Uuid
+  amountCents Int
+  paidWith    ExpensePaidWith
+  dayOfMonth  Int
+  startsMonth DateTime        @db.Date
+  endsMonth   DateTime?       @db.Date
+  active      Boolean         @default(true)
+  note        String?
+  createdById String          @db.Uuid
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  category ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  expenses Expense[]
+
+  @@index([active])
+  @@index([categoryId])
+  @@map("monthly_expenses")
 }
