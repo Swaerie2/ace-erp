@@ -167,6 +167,7 @@ export async function getBusinessReport(
       payDate: toDateString(s.payDate),
       commissionCents: statementTotals.get(s.id) ?? 0,
     })),
+    expenses: [],
   });
 
   const owed = owedNow(

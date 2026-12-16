@@ -220,7 +220,7 @@ export default async function ReportsPage({
             <table className="w-full min-w-[36rem] text-left text-sm">
               <caption className="pb-1 text-left text-sm text-charcoal/70">
                 Staff cost is gross wages, employer UIF and commission, by pay date.{" "}
-                {REPORT_NOTES.rough}
+                {REPORT_NOTES.leftOver}
               </caption>
               <thead>
                 <tr className="text-xs text-charcoal/60">
