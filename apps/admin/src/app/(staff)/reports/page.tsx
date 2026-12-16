@@ -56,7 +56,7 @@ export default async function ReportsPage({
           How the business is doing. Nothing here can be changed. Today is {formatFullDay(r.today)}.
         </p>
         <p className="text-sm">
-          <Link href="/reports/export" className="text-forest hover:underline">
+          <Link href="/reports/export" className="font-semibold text-forest underline">
             Download for your accountant
           </Link>
         </p>

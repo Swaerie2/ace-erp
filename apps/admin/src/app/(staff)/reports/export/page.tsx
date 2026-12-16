@@ -23,7 +23,7 @@ export default async function ExportPage({
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="space-y-2">
         <p className="text-sm">
-          <Link href="/reports" className="text-forest hover:underline">
+          <Link href="/reports" className="font-semibold text-forest underline">
             Back to Reports
           </Link>
         </p>
