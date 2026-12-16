@@ -1782,7 +1782,7 @@ People, Reports and Settings. Reports has its own group because the owner asked 
   badge, shown as 99+ above 99.
 - **Behaviour.** A mouse opens a group on hover (it closes 150 ms after the pointer leaves) and a click keeps it open
   until it is clicked again, Escape is pressed, or the person clicks elsewhere. On a touch screen there is no hover:
-  a tap opens or closes the group. Sub-menus (Routes, Wages) fly out to the right on wide screens and open inline,
+  a tap opens or closes the group. Sub-menus (Routes, Wages) fly out to the right on wide screens (1024 px and up) and open inline,
   indented, on narrow ones. ArrowDown on a group opens it and moves into it; the arrow keys, Home and End move between
   items, Right and Left enter and leave a sub-menu, Escape closes and returns to the button.
 - **Without JavaScript** the drop-downs cannot open, so the component also writes every group link as a flat list

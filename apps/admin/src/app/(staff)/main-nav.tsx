@@ -16,8 +16,8 @@ import {
 /** How long a hover-opened menu waits before it closes, so a small wobble does not snap it shut. */
 const CLOSE_DELAY_MS = 150;
 
-/** Tailwind's `sm` breakpoint. Fly-outs only fly out at this width and above. */
-const WIDE_QUERY = "(min-width: 40rem)";
+/** Tailwind's `lg` breakpoint. Fly-outs only fly out at this width and above; below it they open inline. */
+const WIDE_QUERY = "(min-width: 64rem)";
 
 const isWide = (): boolean => window.matchMedia(WIDE_QUERY).matches;
 
@@ -262,7 +262,7 @@ export function MainNav({ entries }: { entries: NavEntry[] }) {
     const triggerId = subButtonId(group.label, item.label);
     const hasActive = item.items.some((link) => link.href === active.href);
     return (
-      <li key={item.label} role="none" className="sm:relative">
+      <li key={item.label} role="none" className="lg:relative">
         <button
           type="button"
           id={triggerId}
@@ -287,7 +287,7 @@ export function MainNav({ entries }: { entries: NavEntry[] }) {
           className={`${ITEM} ${hasActive ? "text-forest" : "text-charcoal/80"}`}
         >
           {item.label}
-          <Chevron className={`${open ? "rotate-180" : ""} sm:-rotate-90`} />
+          <Chevron className={`${open ? "rotate-180" : ""} lg:-rotate-90`} />
         </button>
         <ul
           id={id}
@@ -296,7 +296,7 @@ export function MainNav({ entries }: { entries: NavEntry[] }) {
           hidden={!open}
           data-submenu=""
           data-button={triggerId}
-          className="ml-4 border-l border-charcoal/10 sm:absolute sm:-top-1.5 sm:left-full sm:z-50 sm:-ml-1 sm:w-60 sm:rounded-xl sm:border sm:bg-white sm:py-1.5 sm:shadow-lg"
+          className="ml-4 border-l border-charcoal/10 lg:absolute lg:-top-1.5 lg:left-full lg:z-50 lg:-ml-1 lg:w-60 lg:rounded-xl lg:border lg:bg-white lg:py-1.5 lg:shadow-lg"
         >
           {item.items.map((link) => renderLink(link, true))}
         </ul>
@@ -310,7 +310,7 @@ export function MainNav({ entries }: { entries: NavEntry[] }) {
     return (
       <div
         key={group.label}
-        className="sm:relative"
+        className="lg:relative"
         onPointerEnter={(event) => {
           if (event.pointerType !== "mouse") return;
           clearCloseTimer();
@@ -359,7 +359,7 @@ export function MainNav({ entries }: { entries: NavEntry[] }) {
           role="menu"
           aria-labelledby={buttonId(group.label)}
           hidden={!open}
-          className={`${MENU_CARD} absolute inset-x-0 top-full mt-1 sm:inset-x-auto sm:left-0 sm:w-60`}
+          className={`${MENU_CARD} absolute inset-x-0 top-full mt-1 max-w-sm lg:inset-x-auto lg:left-0 lg:w-60 lg:max-w-none`}
         >
           {group.items.map((item) =>
             item.kind === "link" ? renderLink(item, false) : renderSubmenu(item, group),
@@ -379,7 +379,7 @@ export function MainNav({ entries }: { entries: NavEntry[] }) {
       onPointerDown={(event) => {
         lastPointer.current = event.pointerType;
       }}
-      className="relative flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-0 text-sm font-semibold sm:flex-none sm:gap-x-6 sm:gap-y-2"
+      className="relative flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-0 text-sm font-semibold sm:gap-x-6 sm:gap-y-2"
     >
       <span className="font-display text-forest">ACE</span>
       {entries.map((entry) =>
