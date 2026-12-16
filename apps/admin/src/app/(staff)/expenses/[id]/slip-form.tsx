@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { inputClass } from "@/components/auth-card";
 import { FormMessage, secondaryButtonClass } from "@/components/form";
-import { shrinkSlip } from "../shrink-slip";
+import { shrinkProblem, shrinkSlip, SIGNED_OUT } from "../shrink-slip";
 
 const FAILED = "The slip could not be saved. Check your signal and try again.";
+const PHOTO = "That photo could not be read. Take it again.";
 
 /** Adds or replaces the slip photo of one entry through /api/expenses/<id>/slip. */
 export function SlipForm({ expenseId, hasSlip }: { expenseId: string; hasSlip: boolean }) {
@@ -25,14 +26,25 @@ export function SlipForm({ expenseId, hasSlip }: { expenseId: string; hasSlip: b
     }
     setBusy(true);
     setError(undefined);
+    const data = new FormData();
     try {
-      const data = new FormData();
       data.append("photo", await shrinkSlip(file), "slip.jpg");
+    } catch (problem) {
+      setError(shrinkProblem(problem, PHOTO));
+      setBusy(false);
+      return;
+    }
+    try {
       const response = await fetch(`/api/expenses/${expenseId}/slip`, {
         method: "POST",
         body: data,
         redirect: "manual",
       });
+      if (response.type === "opaqueredirect") {
+        setError(SIGNED_OUT);
+        setBusy(false);
+        return;
+      }
       const answer = (await response.json().catch(() => null)) as {
         ok?: boolean;
         error?: string;
@@ -45,15 +57,16 @@ export function SlipForm({ expenseId, hasSlip }: { expenseId: string; hasSlip: b
         router.refresh();
         return;
       }
-      setError(answer?.error ?? FAILED);
-    } catch (problem) {
-      setError(problem instanceof Error && problem.message ? problem.message : FAILED);
+      // Not JSON: the sign-in page or a gateway answered, so the staff sign-in has ended.
+      setError(answer ? (answer.error ?? FAILED) : SIGNED_OUT);
+    } catch {
+      setError(FAILED);
     }
     setBusy(false);
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3">
+    <form method="post" onSubmit={submit} className="space-y-3">
       <label className="block text-sm font-medium text-charcoal">
         {hasSlip ? "Replace the slip photo" : "Add a slip photo"}
         <input name="photo" type="file" accept="image/*" className={inputClass} />

@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { buttonClass, inputClass } from "@/components/auth-card";
 import { FormMessage } from "@/components/form";
-import { shrinkSlip } from "./shrink-slip";
+import { shrinkProblem, shrinkSlip, SIGNED_OUT } from "./shrink-slip";
 
 export type CategoryChoice = {
   id: string;
@@ -16,6 +16,9 @@ export type CategoryChoice = {
 const label = "block text-sm font-medium text-charcoal";
 const hint = "mt-1 block text-xs font-normal text-charcoal/60";
 const FAILED = "The expense could not be saved. Check your signal and try again.";
+const PHOTO = "That photo could not be read. Take it again.";
+
+const noSubscription = () => () => undefined;
 
 /**
  * Log an expense on a phone. Sends the boxes and the shrunk slip to /api/expenses; core checks everything
@@ -39,6 +42,13 @@ export function ExpenseForm({
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const router = useRouter();
+  // The button stays off until this component is live, so a tap before then cannot reach the browser's own
+  // submit (which would not run the handler below). False on the server and while hydrating.
+  const hydrated = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
   const category = categories.find((c) => c.id === categoryId);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -46,18 +56,29 @@ export function ExpenseForm({
     if (busy) return;
     setBusy(true);
     setError(undefined);
-    try {
-      const data = new FormData(event.currentTarget);
-      const file = data.get("photo");
-      data.delete("photo");
-      if (file instanceof File && file.size > 0) {
+    const data = new FormData(event.currentTarget);
+    const file = data.get("photo");
+    data.delete("photo");
+    if (file instanceof File && file.size > 0) {
+      try {
         data.append("photo", await shrinkSlip(file), "slip.jpg");
+      } catch (problem) {
+        setError(shrinkProblem(problem, PHOTO));
+        setBusy(false);
+        return;
       }
+    }
+    try {
       const response = await fetch("/api/expenses", {
         method: "POST",
         body: data,
         redirect: "manual",
       });
+      if (response.type === "opaqueredirect") {
+        setError(SIGNED_OUT);
+        setBusy(false);
+        return;
+      }
       const answer = (await response.json().catch(() => null)) as {
         ok?: boolean;
         id?: string;
@@ -68,15 +89,16 @@ export function ExpenseForm({
         router.refresh();
         return;
       }
-      setError(answer?.error ?? FAILED);
-    } catch (problem) {
-      setError(problem instanceof Error && problem.message ? problem.message : FAILED);
+      // Not JSON: the sign-in page or a gateway answered, so the staff sign-in has ended.
+      setError(answer ? (answer.error ?? FAILED) : SIGNED_OUT);
+    } catch {
+      setError(FAILED);
     }
     setBusy(false);
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form method="post" onSubmit={submit} className="space-y-4">
       <label className={label}>
         Category
         <select
@@ -145,7 +167,11 @@ export function ExpenseForm({
         ) : null}
       </label>
       <FormMessage error={error} />
-      <button type="submit" disabled={busy} className={`${buttonClass} w-full disabled:opacity-60`}>
+      <button
+        type="submit"
+        disabled={busy || !hydrated}
+        className={`${buttonClass} w-full disabled:opacity-60`}
+      >
         {busy ? "Saving..." : "Save expense"}
       </button>
     </form>

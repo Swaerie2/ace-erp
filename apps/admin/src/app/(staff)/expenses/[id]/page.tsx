@@ -36,7 +36,7 @@ const NOTICES: Record<string, NoticeText> = {
   logged: { text: "The expense is saved.", ok: true },
   saved: { text: "The changes are saved.", ok: true },
   slipSaved: { text: "The slip photo is saved.", ok: true },
-  voided: { text: "The expense is voided. It is no longer counted.", ok: true },
+  voidDone: { text: "The expense is voided. It is no longer counted.", ok: true },
 };
 
 export default async function ExpensePage({
@@ -164,9 +164,9 @@ export default async function ExpensePage({
             }}
             categories={categories}
             paidWith={PAID_WITH.map((p) => ({ value: p, label: PAID_WITH_WORDS[p] }))}
-            showLitres={expense.asksLitres || expense.litres !== null}
             fix={expense.managerFix}
             today={today}
+            startDateWords={formatDateSA(fromDateString(expense.spentOn))}
           />
         </section>
       ) : null}

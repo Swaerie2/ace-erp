@@ -8,31 +8,32 @@ import { updateExpenseAction } from "../actions";
 
 /**
  * The owner's change form, or the manager's fix form (`fix`: the date can only stay or become today).
- * The litres box shows when the entry has litres or its category asks for them.
+ * The litres box is always there, so an entry can be moved to a fuel category; core clears litres for others.
  */
 export function EditExpenseForm({
   expenseId,
   start,
   categories,
   paidWith,
-  showLitres,
   fix,
   today,
+  startDateWords,
 }: {
   expenseId: string;
   start: Record<string, string>;
   categories: { value: string; label: string }[];
   paidWith: { value: string; label: string }[];
-  showLitres: boolean;
   fix: boolean;
   today: string;
+  /** The entry's date in words, for the "Keep the date" choice. */
+  startDateWords: string;
 }) {
   const [state, action, pending] = useActionState(updateExpenseAction, undefined);
   const formRef = useRef<HTMLFormElement>(null);
   useFocusOnFeedback(formRef, state?.nonce);
   const values = state?.values ?? start;
   const dateChoices = [
-    { value: start.spentOn ?? today, label: "Keep the date" },
+    { value: start.spentOn ?? today, label: `Keep the date (${startDateWords})` },
     ...(start.spentOn === today ? [] : [{ value: today, label: "Today" }]),
   ];
 
@@ -66,6 +67,7 @@ export function EditExpenseForm({
             label="Date"
             name="spentOn"
             type="date"
+            max={today}
             defaultValue={values.spentOn}
             required
           />
@@ -78,15 +80,13 @@ export function EditExpenseForm({
           defaultValue={values.paidWith}
           required
         />
-        {showLitres ? (
-          <TextField
-            label="Litres"
-            name="litres"
-            inputMode="decimal"
-            defaultValue={values.litres}
-            hint="Needed for fuel. For example 45.5"
-          />
-        ) : null}
+        <TextField
+          label="Litres"
+          name="litres"
+          inputMode="decimal"
+          defaultValue={values.litres}
+          hint="Only for diesel and petrol. Leave empty for anything else."
+        />
         <TextAreaField label="Note" name="note" defaultValue={values.note} />
       </div>
       <FormMessage error={state?.error} />
