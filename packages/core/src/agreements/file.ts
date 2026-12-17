@@ -23,7 +23,7 @@ export const AGREEMENT_HEADER = [
   "First month",
 ] as const;
 
-export type SheetRow = {
+export type AgreementSheetRow = {
   propertyId: string;
   customerNumber: number;
   customerName: string;
@@ -45,7 +45,7 @@ export type AgreementRawRow = {
 const STATUS_WORDS = { LEAD: "Lead", ACTIVE: "Active", PAUSED: "Paused", ARCHIVED: "Archived" };
 const TIMING_WORDS = { PRE: "In advance", POST: "At month end" };
 
-export function buildAgreementSheet(rows: readonly SheetRow[]): string {
+export function buildAgreementSheet(rows: readonly AgreementSheetRow[]): string {
   return buildCsv(
     AGREEMENT_HEADER,
     rows.map((r) => [

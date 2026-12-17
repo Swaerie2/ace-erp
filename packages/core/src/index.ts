@@ -42,6 +42,7 @@ export * from "./commission";
 export * from "./reports";
 export * from "./export";
 export * from "./expenses";
+export * from "./agreements";
 export { recordAudit } from "./audit";
 export type { AuditEntry } from "./audit";
 export { computeTotals, formatZAR, randToCents, sumCents } from "./money";
