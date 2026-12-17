@@ -11,8 +11,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!z.uuid().safeParse(id).success) return new Response("Not found", { status: 404 });
   const actor = await toActor(staff);
   const quote = await getQuote(getDb(), actor, id);
-  // A draft has no number and is not a document yet.
-  if (!quote || quote.status === "DRAFT") return new Response("Not found", { status: 404 });
+  // A draft has no number and is not a document yet; an imported agreement never was one.
+  if (!quote || quote.status === "DRAFT" || quote.importedAt) {
+    return new Response("Not found", { status: 404 });
+  }
 
   const { doc } = await loadDocument(quote, actor);
   // Made with the logo when there is one; a bad logo falls back to a PDF without it.

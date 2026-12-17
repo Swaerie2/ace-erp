@@ -13,7 +13,7 @@ import { requireStaff } from "@/lib/auth";
 import { first, nonNegativeInt, positiveInt } from "@/lib/search-params";
 
 type Param = string | string[] | undefined;
-type Search = { q?: Param; status?: Param; page?: Param; imported?: Param };
+type Search = { q?: Param; status?: Param; page?: Param; imported?: Param; agreements?: Param };
 
 const MAX_QUERY = 100;
 const MAX_PAGE = 10_000;
@@ -34,6 +34,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const q = (first(sp.q) ?? "").trim().slice(0, MAX_QUERY);
   const page = positiveInt(sp.page, MAX_PAGE) ?? 1;
   const imported = nonNegativeInt(sp.imported);
+  const agreements = nonNegativeInt(sp.agreements);
   const isCrew = staff.role === "CREW";
 
   const rawStatus = first(sp.status);
@@ -60,7 +61,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-forest">Customers</h1>
         {isCrew ? null : (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {staff.role === "OWNER" ? (
+              <Link href="/customers/import-agreements" className={secondaryButtonClass}>
+                Import agreements
+              </Link>
+            ) : null}
             <Link href="/customers/import" className={secondaryButtonClass}>
               Import CSV
             </Link>
@@ -77,6 +83,13 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       {imported !== undefined ? (
         <p role="status" className="mt-4 rounded-lg bg-forest/10 px-3 py-2 text-sm text-forest">
           Import finished: {imported} {imported === 1 ? "customer" : "customers"} added.
+        </p>
+      ) : null}
+
+      {agreements !== undefined ? (
+        <p role="status" className="mt-4 rounded-lg bg-forest/10 px-3 py-2 text-sm text-forest">
+          Import finished: {agreements} monthly {agreements === 1 ? "agreement" : "agreements"}{" "}
+          added.
         </p>
       ) : null}
 
