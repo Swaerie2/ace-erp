@@ -71,7 +71,7 @@ describe("buildAgreementSheet", () => {
     const [header, row] = sheet.replace(/^﻿/, "").split("\r\n");
     expect(header).toBe(HEADER);
     expect(row).toBe(
-      `${ID},7,'=ZZ E2E Formula,"Home, back","1 Example Road, Exampleville",Active,In advance,,,`,
+      `${ID},C-0007,'=ZZ E2E Formula,"Home, back","1 Example Road, Exampleville",Active,In advance,,,`,
     );
   });
 

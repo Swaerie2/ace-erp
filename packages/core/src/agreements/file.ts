@@ -3,6 +3,7 @@
 
 import Papa from "papaparse";
 import { guessDelimiter, MAX_IMPORT_ROWS } from "../customers/csv";
+import { formatCustomerNumber } from "../customers/number";
 import { buildCsv } from "../export/csv";
 import { addMonths, isMonthString } from "../invoices/dates";
 import { randToCents } from "../money";
@@ -50,7 +51,7 @@ export function buildAgreementSheet(rows: readonly AgreementSheetRow[]): string 
     AGREEMENT_HEADER,
     rows.map((r) => [
       r.propertyId,
-      String(r.customerNumber),
+      formatCustomerNumber(r.customerNumber),
       r.customerName,
       r.propertyLabel,
       r.address,
