@@ -1922,6 +1922,25 @@ service and no new package: it uses the Resend email setup that already sends si
 - For page renders Next.js does not wait for the hook, so such an alert may occasionally be delayed or lost on
   Vercel (see Fail-safe above).
 
+## Importing existing agreements
+
+For go-live: the owner loads the monthly agreements of clients ACE already looks after. Design:
+`docs/superpowers/specs/2026-12-17-agreements-import-design.md`.
+
+- **Screen:** `/customers/import-agreements`, owner only. Choose the first month of service to bill, download a list
+  of properties without a monthly agreement, fill in prices, upload, preview (with the total per month), confirm. All
+  good rows are created in one transaction, or none. Nothing is sent to anyone.
+- **Stored as:** an `ACCEPTED` quote with one priced monthly line, a normal quote number, `importedAt` and
+  `billFromMonth`. Its start date is the earlier of the import day and the 1st of the first billed month, so visits
+  can be scheduled at once. Code: `packages/core/src/agreements/`.
+- **Invoicing:** a property is never billed (run or catch-up) for a month before its `billFromMonth`, also through a
+  later quote that replaced the imported one, and is never billed a part month.
+- **Clients:** hidden from the portal. No link, no PDF.
+- **Staff:** shown as "Imported agreement". It cannot be revised, linked or reversed; a price change is a new quote.
+  The owner can remove it while no invoice that is not void uses it.
+- **Commission:** a customer with an accepted imported agreement never earns the first-invoice share. The manager's
+  monthly share on customers the manager brought in is unchanged.
+
 ## Staff menu
 
 The top menu of the staff app is a row of plain links (Dashboard for the owner only, My day, Customers) and drop-down groups: Sales, Work, Money,

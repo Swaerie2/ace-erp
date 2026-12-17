@@ -1,6 +1,12 @@
 import { assertRole, DomainError, MANAGEMENT, type Actor } from "../customers/access";
 import { findEditableCustomer, lockCustomer } from "../customers/store";
-import { findQuote, lockQuote, logQuoteEvent, type QuoteStore } from "./store";
+import {
+  findQuote,
+  IMPORTED_AGREEMENT_MESSAGE,
+  lockQuote,
+  logQuoteEvent,
+  type QuoteStore,
+} from "./store";
 import { generateLinkToken } from "./token";
 
 const LINKABLE = ["ISSUED", "ACCEPTED", "DECLINED"];
@@ -18,6 +24,7 @@ export async function createQuoteLink(
 ): Promise<{ token: string }> {
   assertRole(actor, MANAGEMENT);
   const first = await findQuote(store, id);
+  if (first.importedAt) throw new DomainError(IMPORTED_AGREEMENT_MESSAGE);
   if (!LINKABLE.includes(first.status)) throw new DomainError(NOT_LINKABLE);
   // Lock order: customer, then quote, so a concurrent anonymise cannot slip in between.
   await findEditableCustomer(store, first.customerId);

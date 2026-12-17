@@ -21,6 +21,10 @@ export type QuoteStore = Pick<
   | "$queryRaw"
 >;
 
+/** An imported agreement was never a quote, so it cannot be copied, linked or put back to "issued". */
+export const IMPORTED_AGREEMENT_MESSAGE =
+  "This is an imported agreement, not a quote that was sent. To change the price, make a new quote.";
+
 /** Two people saved the same draft; the later one must reload instead of overwriting. */
 export class DraftConflictError extends DomainError {
   constructor() {

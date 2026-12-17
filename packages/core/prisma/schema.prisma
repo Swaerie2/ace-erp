@@ -432,6 +432,10 @@ model Quote {
   /// Module 4: the signed-in contact who accepted in the portal. The agency is implied when that contact's
   /// customer is not the quote's customer.
   acceptedByContactId   String?            @db.Uuid
+  /// Set when this is an existing client's agreement loaded from a spreadsheet, not a quote that was sent.
+  importedAt            DateTime?
+  /// Imported agreements only: the 1st of the first service month this system may invoice.
+  billFromMonth         DateTime?          @db.Date
 
   customer   Customer         @relation(fields: [customerId], references: [id])
   property   Property         @relation(fields: [propertyId], references: [id])

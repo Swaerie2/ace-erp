@@ -25,6 +25,7 @@ import { QuoteBuilder } from "./builder";
 import type { BuilderInitial } from "./builder-types";
 import { loadDocument } from "./document-input";
 import { QuoteHistory } from "./history";
+import { ImportedAgreementView } from "./imported-view";
 import { LinkPanel } from "./link-panel";
 import { QuoteDocumentView } from "@ace/ui/quote-document";
 import { QuoteFacts } from "./quote-facts";
@@ -37,6 +38,10 @@ const NOTICES: Record<string, string> = {
     "Accepted. Invoice drafts were created for this client, one per month that was missed: see Invoices.",
   cannot:
     "That could not be done. The quote may have changed. Check its status below and try again.",
+  removed: "Removed. The property is on the import list again.",
+  invoiced:
+    "An invoice already uses this agreement. Delete the draft invoice first, or change the price with a new quote.",
+  replaced: "A later quote has replaced this agreement, so it cannot be removed.",
 };
 
 export default async function QuotePage({
@@ -74,6 +79,29 @@ export default async function QuotePage({
           </button>
         </form>
       </div>
+    );
+  }
+  if (quote.importedAt) {
+    // Never a quote: no document, link, PDF or quote actions.
+    const code = first((await searchParams).notice);
+    const state = quote.agreementEndedAt
+      ? "replaced"
+      : quote.status === "ACCEPTED"
+        ? "current"
+        : "removed";
+    return (
+      <ImportedAgreementView
+        id={quote.id}
+        reference={formatQuoteReference(quote) ?? ""}
+        customer={{ id: quote.customer.id, name: quote.customer.displayName }}
+        propertyLabel={quote.property.label}
+        lines={quote.lines}
+        billFromMonth={quote.billFromMonth}
+        importedAt={quote.importedAt}
+        state={state}
+        canRemove={staff.role === "OWNER" && state === "current"}
+        notice={code && Object.hasOwn(NOTICES, code) ? NOTICES[code] : undefined}
+      />
     );
   }
   const { doc } = await loadDocument(quote, actor);

@@ -36,7 +36,7 @@ export const IMPORT_TEMPLATE = `${IMPORT_COLUMNS.join(",")}\nperson,Sample Custo
 export type RawImportRow = Record<string, string>;
 
 /** Comma, semicolon, tab or pipe: whichever appears most in the header line (comma if none). */
-function guessDelimiter(text: string): string {
+export function guessDelimiter(text: string): string {
   const header = text.split(/\r?\n/, 1)[0] ?? "";
   let best = ",";
   let bestCount = 0;

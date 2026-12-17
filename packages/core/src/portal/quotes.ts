@@ -38,6 +38,8 @@ export async function getPortalQuote(
       id: quoteId,
       customerId: { in: [...scope.customerIds] },
       status: { in: [...PORTAL_VISIBLE_STATUSES] },
+      // An imported agreement was never sent to the client, so it is not their quote to see.
+      importedAt: null,
     },
     select: PUBLIC_QUOTE_SELECT,
   });
@@ -54,6 +56,8 @@ async function findActable(store: PortalStore, scope: PortalScope, quoteId: stri
       id: quoteId,
       customerId: { in: [...scope.customerIds] },
       status: { in: [...PORTAL_VISIBLE_STATUSES] },
+      // An imported agreement was never sent to the client, so it is not their quote to see.
+      importedAt: null,
     },
     select: {
       id: true,

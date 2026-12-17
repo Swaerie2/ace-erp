@@ -119,7 +119,13 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
                       {formatCustomerNumber(item.customer.number)}
                     </span>
                     <span className="block text-sm text-charcoal/60">
-                      {[item.siteLabel, amounts, `valid until ${formatDate(item.validUntil)}`]
+                      {[
+                        item.siteLabel,
+                        amounts,
+                        item.imported
+                          ? "Imported agreement"
+                          : `valid until ${formatDate(item.validUntil)}`,
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>

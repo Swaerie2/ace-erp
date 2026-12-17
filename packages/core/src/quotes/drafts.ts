@@ -288,6 +288,7 @@ export async function listQuotes(store: QuoteStore, actor: Actor, query: QuoteLi
       validUntil: true,
       issuedAt: true,
       acceptedAt: true,
+      importedAt: true,
       siteLabel: true,
       property: { select: { label: true } },
       customer: { select: { id: true, number: true, displayName: true } },
@@ -305,6 +306,8 @@ export async function listQuotes(store: QuoteStore, actor: Actor, query: QuoteLi
     customer: r.customer,
     siteLabel: r.siteLabel ?? r.property.label,
     totals: quoteTotals(r.lines),
+    /** An agreement loaded from the spreadsheet, not a quote that was sent. */
+    imported: r.importedAt !== null,
   }));
   return { items, total, page, pageSize };
 }

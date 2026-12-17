@@ -31,6 +31,8 @@ export type RuleInput = {
   broughtById: string | null;
   /** The one staff member who earns on owner-brought clients and once-offs. */
   commissionManagerId: string;
+  /** The client's agreement was loaded from the spreadsheet, so their first invoice here is not their first. */
+  existingClient: boolean;
   /** The client's earliest issued monthly invoice. */
   firstMonthly: { invoiceId: string; month: string } | null;
   rates: {
@@ -64,6 +66,7 @@ export function chooseRule(input: RuleInput): RuleChoice {
     if (months < 0 || months >= rates.firstYearMonths || rates.managerMonthlyBps <= 0) return null;
     return { rule: "MANAGER_MONTHLY", earnerId: input.broughtById, bps: rates.managerMonthlyBps };
   }
+  if (input.existingClient) return null;
   if (input.invoiceId !== input.firstMonthly.invoiceId || rates.ownerFirstInvoiceBps <= 0)
     return null;
   return {

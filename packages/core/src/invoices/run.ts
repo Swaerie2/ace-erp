@@ -10,12 +10,13 @@ import { lockCustomer } from "../customers/store";
 import type { Prisma } from "../generated/prisma/client";
 import type { TxRunner } from "../portal/access";
 import { agreementStartDate, MONTHLY_AGREEMENT } from "../quotes/agreement-filters";
-import { fromDateString, todaySA } from "../quotes/reference";
+import { fromDateString, toDateString, todaySA } from "../quotes/reference";
 import {
   dueDateFor,
   firstDayOf,
   formatDayMonth,
   lastDayOf,
+  monthOf,
   proRata,
   runMonthAllowed,
   serviceMonthFor,
@@ -103,6 +104,7 @@ export async function loadAgreements(tx: InvoiceStore, customerId: string, servi
       acceptedStartDate: true,
       agreementEndedAt: true,
       agreementReplacedById: true,
+      billFromMonth: true,
       property: { select: { label: true } },
       lines: {
         orderBy: { sortOrder: "asc" },
@@ -133,10 +135,21 @@ export async function loadAgreements(tx: InvoiceStore, customerId: string, servi
   const byProperty = new Map<string, typeof usable>();
   for (const q of usable)
     byProperty.set(q.propertyId, [...(byProperty.get(q.propertyId) ?? []), q]);
-  const inForce = [...byProperty.values()].flatMap((list) => {
+  // Existing clients loaded from the spreadsheet: a property is never billed for a month before the first one
+  // the owner chose, whichever quote is in force by then. Read from every quote, superseded ones included.
+  const floors = new Map<string, string>();
+  for (const q of started) {
+    if (!q.billFromMonth) continue;
+    const month = monthOf(toDateString(q.billFromMonth));
+    if (month > (floors.get(q.propertyId) ?? "")) floors.set(q.propertyId, month);
+  }
+  const inForce = [...byProperty].flatMap(([propertyId, list]) => {
+    const floor = floors.get(propertyId);
+    if (floor && serviceMonth < floor) return [];
     const current = list.filter((q) => q.start <= monthEnd).sort(laterFirst)[0];
     if (!current) return [];
-    const partMonth = !list.some((q) => q.id !== current.id && q.start < current.start);
+    // An existing client is never billed a part month.
+    const partMonth = !floor && !list.some((q) => q.id !== current.id && q.start < current.start);
     return [{ ...current, partMonth }];
   });
   return inForce.sort((a, b) =>
