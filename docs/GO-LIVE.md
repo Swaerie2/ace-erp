@@ -226,6 +226,9 @@ Sign in as the owner. The pages are in the menu or at the address shown.
 - [ ] **Customers:** import the real clients from a CSV spreadsheet (the app shows a preview first and saves nothing
       until you confirm). Imported customers have no consent date, so record the lawful basis (an existing customer
       relationship) first.
+- [ ] **Monthly agreements** (Customers, Import agreements, owner only), after the customers: choose the first month
+      of service this system must bill, download the list, type each monthly price, upload, and compare the total per
+      month in the preview with what you bill today before you confirm. Nothing is sent to clients.
 - [ ] **Contacts:** tick "OK to message on WhatsApp" only for people who agreed to it (and who have a cell number).
       Check the "Receives job reports" ticks, especially for complexes and managing agencies, before the first job is
       completed.
@@ -315,10 +318,11 @@ Sign in as the owner. The pages are in the menu or at the address shown.
 
 **Decided with the owner on 2026-12-16** (the numbered list below keeps the reasons):
 
-- **1. Commission start date:** leave it empty at go-live. Set it only after every existing client's first live
-  invoice in this system is fully paid.
-- **3. Existing clients' agreements:** a spreadsheet import for agreements will be built (like the customer import),
-  including from which month each is billed. **Still to build before the data load.**
+- **1. Commission start date:** clients loaded with the agreement import never earn the first-invoice 10%, so the
+  start date no longer has to wait for their first invoices (changed 2026-12-17). Enter an existing client's
+  agreement through the import, not as a new quote, or the 10% applies.
+- **3. Existing clients' agreements:** the spreadsheet import is built (Customers, Import agreements), with one first
+  billed month for everyone and an optional different month per row.
 - **4. Addresses:** `app.acegardens.co.za` (staff) and `portal.acegardens.co.za` (clients).
 - **5. Region:** Cape Town if Supabase offers it when the live project is created. If not, Frankfurt (as in
   development) and the POPIA section 72 transfer is recorded in the privacy notice and the go-live records.
@@ -331,7 +335,8 @@ Sign in as the owner. The pages are in the menu or at the address shown.
 - **Still open:** 2 is information only. **10. Legal reading** of the quote terms and the basis for imported
   customers needs a lawyer or the Information Regulator's guidance; it is yours to arrange.
 
-1. **Commission start date (the go-live trap).** "First monthly invoice" means the first invoice **issued in this
+1. **Commission start date (the go-live trap).** (Handled for imported agreements, see above. It still applies to
+   any existing client entered as a new quote.) "First monthly invoice" means the first invoice **issued in this
    system**. If the start date is set at go-live, every existing client's first live monthly invoice counts as their
    first, so the manager earns 10% on clients he did not bring in (about R6,000 for 40 clients at R1,500 a month). A
    long-standing client marked "Brought in by" the manager would also earn 15% for 12 months from its first invoice
@@ -341,9 +346,7 @@ Sign in as the owner. The pages are in the menu or at the address shown.
    start date that is not yet on an approved statement, including payments that earned nothing before. Example: an
    owner client paying R1,500 a month from April, set to the manager in January, gives the next draft nine months at
    15%, which is R2,025. Once a statement is approved, a change only affects later statements.
-3. **Existing clients' current agreements.** The docs cover importing customers by spreadsheet and accepting quotes in
-   the app. **To decide** how each existing monthly agreement is entered (as an accepted quote), and from which month
-   the new system bills it.
+3. **Existing clients' current agreements.** Decided and built: the agreement import (phase F).
 4. **Portal address.** The docs use `portal.acegardens.co.za`. Confirm.
 5. **Region.** If Supabase has no Cape Town region, record the POPIA section 72 basis for the transfer.
 6. **How long to keep photos** (job photos 6 or 12 months; selfies 2 months by default).
