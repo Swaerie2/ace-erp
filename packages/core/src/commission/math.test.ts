@@ -40,6 +40,7 @@ const base = (over: Partial<RuleInput>): RuleInput => ({
   serviceMonth: "2099-01-01",
   broughtById: null,
   commissionManagerId: M,
+  existingClient: false,
   firstMonthly: FIRST,
   rates: RATES,
   ...over,
@@ -117,5 +118,21 @@ describe("chooseRule: nothing to earn", () => {
         }),
       ),
     ).toBeNull();
+  });
+});
+
+describe("chooseRule: clients imported with an existing agreement", () => {
+  it("never earns the first-invoice share for them", () => {
+    expect(chooseRule(base({ existingClient: true }))).toBeNull();
+  });
+  it("still earns the manager's monthly share on a client the manager brought in", () => {
+    expect(chooseRule(base({ existingClient: true, broughtById: X }))?.rule).toBe(
+      "MANAGER_MONTHLY",
+    );
+  });
+  it("still earns on once-off work", () => {
+    expect(chooseRule(base({ existingClient: true, invoiceKind: "ONCE_OFF" }))?.rule).toBe(
+      "ONCE_OFF",
+    );
   });
 });

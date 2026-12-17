@@ -233,6 +233,7 @@ const EXPECTED_PORTAL_GRANTS: string[] = [
   "public.quotes.firstViewedAt:SELECT",
   "public.quotes.firstViewedAt:UPDATE",
   "public.quotes.id:SELECT",
+  "public.quotes.importedAt:SELECT",
   "public.quotes.issuedAt:SELECT",
   "public.quotes.lastViewedAt:SELECT",
   "public.quotes.lastViewedAt:UPDATE",

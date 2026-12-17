@@ -63,7 +63,17 @@ export async function computeDraft(store: DraftStore, input: DraftInput): Promis
           serviceMonth: true,
           totalCents: true,
           customerId: true,
-          customer: { select: { broughtById: true } },
+          customer: {
+            select: {
+              broughtById: true,
+              // An accepted imported agreement marks an existing client (a removed one is WITHDRAWN).
+              quotes: {
+                where: { importedAt: { not: null }, status: "ACCEPTED" },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          },
           lines: { where: { kind: "LATE_FEE" }, select: { amountCents: true } },
         },
       },
@@ -107,6 +117,7 @@ export async function computeDraft(store: DraftStore, input: DraftInput): Promis
       serviceMonth: inv.serviceMonth ? toDateString(inv.serviceMonth) : null,
       broughtById: inv.customer.broughtById,
       commissionManagerId: settings.managerId,
+      existingClient: inv.customer.quotes.length > 0,
       firstMonthly: inv.kind === "MONTHLY" ? await firstMonthly(inv.customerId) : null,
       rates: settings.rates,
     });

@@ -161,7 +161,11 @@ export async function getPortalHome(
     ids.length === 0
       ? []
       : await store.quote.findMany({
-          where: { customerId: { in: ids }, status: { in: [...PORTAL_VISIBLE_STATUSES] } },
+          where: {
+            customerId: { in: ids },
+            status: { in: [...PORTAL_VISIBLE_STATUSES] },
+            importedAt: null,
+          },
           orderBy: { issuedAt: "desc" },
           select: {
             id: true,

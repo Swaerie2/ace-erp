@@ -11,7 +11,14 @@ import {
   yearSA,
 } from "./reference";
 import { validateForIssue } from "./schemas";
-import { findQuote, lockQuote, logQuoteEvent, requireQuotable, type QuoteStore } from "./store";
+import {
+  findQuote,
+  IMPORTED_AGREEMENT_MESSAGE,
+  lockQuote,
+  logQuoteEvent,
+  requireQuotable,
+  type QuoteStore,
+} from "./store";
 import { generateLinkToken } from "./token";
 import { readQuoteWording } from "./wording";
 import { snapshotWording } from "./wording-schema";
@@ -220,6 +227,7 @@ export async function reviseQuote(
   const allowed = ["ISSUED", "ACCEPTED", "DECLINED"];
   const first = await findQuote(store, id);
   if (!allowed.includes(first.status)) throw new DomainError("This quote cannot be revised.");
+  if (first.importedAt) throw new DomainError(IMPORTED_AGREEMENT_MESSAGE);
   // Lock order: customer, then quote. An anonymised customer's quote is never copied into a draft.
   await findEditableCustomer(store, first.customerId);
   await lockCustomer(store, first.customerId);

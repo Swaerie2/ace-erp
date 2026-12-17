@@ -6,7 +6,13 @@ import { MONTHLY_AGREEMENT, ONCE_OFF_AGREEMENT } from "./agreement-filters";
 import { formatQuoteReference } from "./reference";
 import type { AcceptInput, DeclineInput } from "./schemas";
 import { acceptCore, declineCore } from "./acceptance";
-import { findQuote, lockQuote, logQuoteEvent, type QuoteStore } from "./store";
+import {
+  findQuote,
+  IMPORTED_AGREEMENT_MESSAGE,
+  lockQuote,
+  logQuoteEvent,
+  type QuoteStore,
+} from "./store";
 import { acceptedTotals } from "./totals";
 
 export async function acceptQuote(
@@ -59,6 +65,7 @@ export async function reverseAcceptance(
   if (!text) throw new DomainError("Say why the acceptance is being reversed.");
   if (text.length > 300) throw new DomainError("Keep the reason to 300 characters or fewer.");
   const check = (q: Awaited<ReturnType<typeof findQuote>>) => {
+    if (q.importedAt) throw new DomainError(IMPORTED_AGREEMENT_MESSAGE);
     if (q.status !== "ACCEPTED") throw new DomainError("Only an accepted quote can be reversed.");
     if (q.agreementEndedAt) {
       throw new DomainError("A later quote has replaced this agreement. Reverse that one first.");
@@ -108,6 +115,7 @@ const AGREEMENT_SELECT = {
   revision: true,
   acceptedAt: true,
   acceptedStartDate: true,
+  billFromMonth: true,
   scopeItems: {
     where: { included: true },
     orderBy: { sortOrder: "asc" },
@@ -135,6 +143,8 @@ function toAgreement(row: AgreementRow) {
     reference: formatQuoteReference(row),
     acceptedAt: row.acceptedAt,
     acceptedStartDate: row.acceptedStartDate,
+    /** Set only on an imported agreement: the first month this system bills it. */
+    billFromMonth: row.billFromMonth,
     scope: row.scopeItems,
     lines: row.lines.filter((l) => l.lineKind !== "OPTIONAL" || l.chosen),
     totals: acceptedTotals(row.lines),
