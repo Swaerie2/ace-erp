@@ -132,6 +132,8 @@ const QUOTE: Record<string, Rule> = {
   reversalNote: "scrubbed",
   agreementEndedAt: "kept: timestamp",
   agreementReplacedById: "kept: identifier",
+  importedAt: "kept: timestamp",
+  billFromMonth: "kept: the first month this system invoices",
   linkToken: "scrubbed",
   linkCreatedAt: "kept: timestamp",
   firstViewedAt: "kept: timestamp",
